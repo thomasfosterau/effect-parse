@@ -3,8 +3,8 @@ rules:
   dependabot-cooldown:
     config:
       days: 1
-  # `uses:` pins exact release tags; .github/workflows/actions.lock pins their commits.
+  # Every action is pinned to a full commit SHA, with its version in a comment.
   unpinned-uses:
     config:
       policies:
-        "*": ref-pin
+        "*": hash-pin
