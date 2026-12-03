@@ -7,7 +7,7 @@
  */
 import { Buffer } from "node:buffer"
 import * as Fs from "node:fs"
-import * as Predicate from "effect/Predicate"
+import * as P from "effect/Predicate"
 import * as Result from "effect/Result"
 
 // Loaded on first use: these built-ins take milliseconds to load, and most
@@ -68,7 +68,7 @@ const inflate = (format: string, decode: () => Uint8Array): Result.Result<Uint8A
   Result.try({
     try: () => new Uint8Array(decode()),
     catch: (cause) =>
-      `${format}: ${Predicate.hasProperty(cause, "message") && Predicate.isString(cause.message) ? cause.message : String(cause)}`
+      `${format}: ${P.hasProperty(cause, "message") && P.isString(cause.message) ? cause.message : String(cause)}`
   })
 
 const run = (

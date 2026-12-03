@@ -15,7 +15,7 @@
  * `state.pos` kept in sync.
  */
 import * as Arr from "effect/Array"
-import * as Predicate from "effect/Predicate"
+import * as P from "effect/Predicate"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import type { Encoding } from "../../Encoding.js"
@@ -274,9 +274,9 @@ class Emitter {
   /** A JavaScript literal for simple values, otherwise a constant. */
   lit(value: unknown): string {
     if (value === undefined) return "void 0"
-    if (value === null || Predicate.isBoolean(value)) return String(value)
-    if (Predicate.isNumber(value) && Number.isFinite(value) && !Object.is(value, -0)) return String(value)
-    if (Predicate.isString(value) && value.length < 64) return JSON.stringify(value)
+    if (value === null || P.isBoolean(value)) return String(value)
+    if (P.isNumber(value) && Number.isFinite(value) && !Object.is(value, -0)) return String(value)
+    if (P.isString(value) && value.length < 64) return JSON.stringify(value)
     return this.const(value)
   }
 
@@ -336,7 +336,7 @@ class Emitter {
    */
   gen(p: ParserLike, used: boolean, out: string | null, fail: string, fn: Fn, depth: number): string {
     const node = nodeOf(p)
-    if (Predicate.isTagged(node, "Suspend")) return this.call(this.rule(node.resolve(), used), out, fail)
+    if (P.isTagged(node, "Suspend")) return this.call(this.rule(node.resolve(), used), out, fail)
     if (!isLeaf(node) && (((this.refs.get(p) ?? 0) > 1 && !isSmall(p)) || depth > 32)) {
       return this.call(this.rule(p, used), out, fail)
     }
@@ -509,7 +509,7 @@ class Emitter {
       case "FilterMap": {
         const t = this.v(fn)
         const r = this.v(fn)
-        const [tag, field] = Predicate.isTagged(node, "TryMap") ? ["Success", "success"] : ["Some", "value"]
+        const [tag, field] = P.isTagged(node, "TryMap") ? ["Success", "success"] : ["Some", "value"]
         return (
           this.gen(node.self, true, t, fail, fn, d) +
           `${r}=${this.const(node.f)}(${t});if(${r}._tag!=="${tag}"){${BT}${fail}}${set(`${r}.${field}`)}`
@@ -563,7 +563,7 @@ class Emitter {
       case "WithSpan": {
         const st = this.v(fn)
         const t = this.v(fn)
-        const extra = Predicate.isTagged(node, "WithSpan") ? `{start:${st},end:p}` : `$S.slice(${st},p)`
+        const extra = P.isTagged(node, "WithSpan") ? `{start:${st},end:p}` : `$S.slice(${st},p)`
         return `${st}=p;` + this.gen(node.self, true, t, fail, fn, d) + set(`[${t},${extra}]`)
       }
       case "MapSpan": {
@@ -604,8 +604,8 @@ class Emitter {
         const ok = this.label()
         const bad = this.label()
         const t = out === null ? null : this.v(fn)
-        const some = Predicate.isTagged(node, "Opt") ? `R.some(${t})` : `${t}`
-        const orElse = Predicate.isTagged(node, "Opt") ? "R.none()" : `${this.const(node.value)}()`
+        const some = P.isTagged(node, "Opt") ? `R.some(${t})` : `${t}`
+        const orElse = P.isTagged(node, "Opt") ? "R.none()" : `${this.const(node.value)}()`
         return (
           `${st}=p;${ok}:{${bad}:{${this.gen(node.self, used, t, `break ${bad};`, fn, d)}${set(some)}break ${ok};}` +
           `if($S.mode!=="Backtrack"){${fail}}p=${st};${set(orElse)}}`
@@ -659,8 +659,7 @@ class Emitter {
       case "Repeat":
       case "Fold": {
         // A run of a character set whose characters are not kept is a `takeWhile`
-        const run =
-          out === null && Predicate.isTagged(node, "Repeat") ? this.repeatRun(p, node, fail, fn, d) : undefined
+        const run = out === null && P.isTagged(node, "Repeat") ? this.repeatRun(p, node, fail, fn, d) : undefined
         return run ?? this.repeat(node, used, out, fail, fn, d)
       }
       case "Separated":
@@ -700,7 +699,7 @@ class Emitter {
   seq(node: NodeOf<"Seq">, used: boolean, out: string | null, fail: string, fn: Fn, d: number): string {
     const output = node.output
     if (out === null || !used) return node.parsers.map((q) => this.gen(q, false, null, fail, fn, d)).join("")
-    if (Predicate.isNumber(output)) {
+    if (P.isNumber(output)) {
       return node.parsers.map((q, i) => this.gen(q, i === output, i === output ? out : null, fail, fn, d)).join("")
     }
     const keep = (i: number) => output === "tuple" || output.includes(i)
@@ -794,7 +793,7 @@ class Emitter {
       return code + `default:{$S.pos=p;${r}=${q}.step($S);if(${r}===F){${fail}}p=$S.pos;}}`
     }
     const { node: sel, peek } = selectorOf(node.selector)
-    if (!Predicate.isTagged(sel, "Any") || !this.native(sel.encoding)) return general(true)
+    if (!P.isTagged(sel, "Any") || !this.native(sel.encoding)) return general(true)
     const enc = sel.encoding
     const r = enc === undefined ? undefined : this.reader(enc)
     const limit = r === undefined ? (this.kind === 0 ? 0xd800 : TableSize) : Math.min(r.fast, 0xd800)
@@ -844,7 +843,7 @@ class Emitter {
   private repeatRun(p: ParserLike, node: NodeOf<"Repeat">, fail: string, fn: Fn, d: number): string | undefined {
     if (this.kind === 2) return undefined
     const element = nodeOf(node.self)
-    if (Predicate.isTagged(element, "OneOf") && this.native(element.encoding)) {
+    if (P.isTagged(element, "OneOf") && this.native(element.encoding)) {
       const { encoding, negate, set } = element
       return this.leaf(
         p,
@@ -855,12 +854,12 @@ class Emitter {
         fn
       )
     }
-    if (this.resumable || node.min > 1 || node.max !== Infinity || !Predicate.isTagged(element, "Alt")) return undefined
+    if (this.resumable || node.min > 1 || node.max !== Infinity || !P.isTagged(element, "Alt")) return undefined
     const [first, ...rest] = element.parsers
     const head = first === undefined ? undefined : nodeOf(first)
     if (
       head === undefined ||
-      !Predicate.isTagged(head, "OneOf") ||
+      !P.isTagged(head, "OneOf") ||
       !this.native(head.encoding) ||
       Arr.isReadonlyArrayEmpty(rest)
     ) {
@@ -888,7 +887,7 @@ class Emitter {
     const bad = this.label()
     const n = this.v(fn)
     const st = this.v(fn)
-    const isFold = Predicate.isTagged(node, "Fold")
+    const isFold = P.isTagged(node, "Fold")
     const cond = isFold ? node.while : undefined
     const keep = out !== null && used && collect === undefined
     // `while` needs the accumulator even when the output is unused
@@ -1026,7 +1025,7 @@ class Emitter {
    */
   private entries(p: ParserLike, out: string, fail: string, fn: Fn, d: number): string {
     const node = nodeOf(p)
-    if (Predicate.isTagged(node, "Mode")) {
+    if (P.isTagged(node, "Mode")) {
       const ok = this.label()
       const bad = this.label()
       return (
@@ -1034,14 +1033,14 @@ class Emitter {
         `if($S.mode===${JSON.stringify(node.from)})$S.mode=${JSON.stringify(node.to)};${fail}}`
       )
     }
-    if (Predicate.isTagged(node, "Seq")) {
+    if (P.isTagged(node, "Seq")) {
       // SAFETY: `buildsEntries` passes through a sequence only when it keeps one output, by index
       const i = node.output as number
       return node.parsers
         .map((q, j) => (j === i ? this.entries(q, out, fail, fn, d) : this.gen(q, false, null, fail, fn, d)))
         .join("")
     }
-    if (Predicate.isTagged(node, "Repeat") || Predicate.isTagged(node, "Separated")) {
+    if (P.isTagged(node, "Repeat") || P.isTagged(node, "Separated")) {
       const pair = pairOf(node.self)
       if (pair === undefined) {
         // Not reached (`buildsEntries` found the pair): build the pairs, then the object
@@ -1075,7 +1074,7 @@ class Emitter {
         saved: `def:${deferred},`,
         restore: `${deferred}=cp.def;`
       }
-      return Predicate.isTagged(node, "Repeat")
+      return P.isTagged(node, "Repeat")
         ? this.repeat(node, true, out, fail, fn, d, collect)
         : this.separated(node, true, out, fail, fn, d, collect)
     }
@@ -1160,13 +1159,13 @@ class Emitter {
           // SAFETY: a `Literal` with an encoding is a `Text` literal, which records the string it encodes
           const encoded = enc.encode(lit as string)
           return (
-            this.literalUnits(Predicate.isString(encoded) ? unitsOf(encoded) : Array.from(encoded), false, fail) +
+            this.literalUnits(P.isString(encoded) ? unitsOf(encoded) : Array.from(encoded), false, fail) +
             set(this.lit(lit))
           )
         }
-        const literalKind = Predicate.isString(lit) ? 0 : lit instanceof Uint8Array ? 1 : 2
+        const literalKind = P.isString(lit) ? 0 : lit instanceof Uint8Array ? 1 : 2
         let codes: Array<number>
-        if (Predicate.isString(lit)) codes = kind === 0 ? unitsOf(lit) : Array.from(new TextEncoder().encode(lit))
+        if (P.isString(lit)) codes = kind === 0 ? unitsOf(lit) : Array.from(new TextEncoder().encode(lit))
         else if (kind === 1 && lit instanceof Uint8Array) codes = Array.from(lit)
         else return undefined
         const len = codes.length

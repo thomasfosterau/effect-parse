@@ -9,7 +9,7 @@
 import * as Arr from "effect/Array"
 import * as Match from "effect/Match"
 import * as Option from "effect/Option"
-import * as Predicate from "effect/Predicate"
+import * as P from "effect/Predicate"
 import * as Schema from "effect/Schema"
 import * as Result from "effect/Result"
 import { Ascii, Parser, Token } from "@thomasfosterau/effect-parse"
@@ -91,7 +91,7 @@ const ok = (atom: Atom): Result.Result<Atom, EvalError> => Result.succeed(atom)
 
 /** Applies a built-in function to its evaluated arguments. */
 const apply = (op: BuiltIn, args: ReadonlyArray<number | boolean>): Result.Result<Atom, EvalError> => {
-  const nums = () => (args.every(Predicate.isNumber) ? args : undefined)
+  const nums = () => (args.every(P.isNumber) ? args : undefined)
   return Match.value(op).pipe(
     Match.when(Match.is("+", "*"), (op) => {
       const ns = nums()
@@ -113,7 +113,7 @@ const apply = (op: BuiltIn, args: ReadonlyArray<number | boolean>): Result.Resul
     }),
     Match.when("=", () => ok({ _tag: "Bool", value: args.every((a) => a === args[0]) })),
     Match.when("not", () =>
-      args.length === 1 && Predicate.isBoolean(args[0])
+      args.length === 1 && P.isBoolean(args[0])
         ? ok({ _tag: "Bool", value: !args[0] })
         : fail("`not` expects one boolean")
     ),

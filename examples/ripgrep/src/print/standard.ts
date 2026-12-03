@@ -5,7 +5,7 @@
  *
  * @since 0.0.0
  */
-import * as Predicate from "effect/Predicate"
+import * as P from "effect/Predicate"
 import type { Match } from "../regex/compile.ts"
 import type { Lines, SearchResult, Sink } from "../search/searcher.ts"
 import * as Color from "./color.ts"
@@ -84,12 +84,12 @@ export const standardPrinter = (o: StandardOptions, out: Output): Printer => {
   const colored = (target: Color.ColorTarget, text: string | Uint8Array) => {
     const spec = o.colors?.get(target)
     if (spec === undefined) {
-      if (Predicate.isString(text)) out.text(text)
+      if (P.isString(text)) out.text(text)
       else out.bytes(text)
       return
     }
     out.text(Color.start(spec))
-    if (Predicate.isString(text)) out.text(text)
+    if (P.isString(text)) out.text(text)
     else out.bytes(text)
     out.text(Color.reset)
   }

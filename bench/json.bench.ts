@@ -12,7 +12,7 @@
  *
  * Run with `pnpm build && pnpm bench`.
  */
-import * as Predicate from "effect/Predicate"
+import * as P from "effect/Predicate"
 import { Compiler, Encoding, Parser, Text } from "@thomasfosterau/effect-parse"
 import { json } from "../examples/json.ts"
 import { jsonGrammar as fastJsonGrammar } from "../examples/json-fast.ts"
@@ -57,7 +57,7 @@ const grammars = [
  * it copied into its memory, which the same string parsed again would reuse).
  */
 const twin = (input: string | Uint8Array): string | Uint8Array =>
-  Predicate.isString(input) ? JSON.parse(JSON.stringify(input)) : input.slice()
+  P.isString(input) ? JSON.parse(JSON.stringify(input)) : input.slice()
 let turn = 0
 
 for (const [group, grammar, input] of grammars) {

@@ -4,7 +4,7 @@
  * happens. A lazy combinator must report exactly what its eager reference
  * does: the same failure, furthest failure and hint.
  */
-import * as Predicate from "effect/Predicate"
+import * as P from "effect/Predicate"
 import type { Expression } from "../src/index.js"
 import { Input, Parser } from "../src/index.js"
 
@@ -44,11 +44,9 @@ export const eagerExpression = <A>(options: {
 }): Parser.Parser<A, unknown> => {
   type Op = Expression.Operator<A, unknown>
   const operand = options.operand.step
-  const prefixes = options.operators.filter((o): o is Expression.Prefix<A, unknown> => Predicate.isTagged(o, "Prefix"))
-  const postfixes = options.operators.filter((o): o is Expression.Postfix<A, unknown> =>
-    Predicate.isTagged(o, "Postfix")
-  )
-  const infixes = options.operators.filter((o): o is Expression.Infix<A, unknown> => Predicate.isTagged(o, "Infix"))
+  const prefixes = options.operators.filter((o): o is Expression.Prefix<A, unknown> => P.isTagged(o, "Prefix"))
+  const postfixes = options.operators.filter((o): o is Expression.Postfix<A, unknown> => P.isTagged(o, "Postfix"))
+  const infixes = options.operators.filter((o): o is Expression.Infix<A, unknown> => P.isTagged(o, "Infix"))
 
   // Shared by every nested call, as in the original
   let matched: unknown

@@ -20,7 +20,7 @@
  *
  * @since 0.1.0
  */
-import * as Predicate from "effect/Predicate"
+import * as P from "effect/Predicate"
 import type { Input, Slice, State, Token } from "./Input.js"
 import {
   advance,
@@ -272,7 +272,7 @@ export const literalImpl = (lit: Input, caseless: boolean): Parser<any, never, n
   const expected = [caseless ? `${description} (case insensitive)` : description]
   // A string literal may also be matched against byte input (as UTF-8)
   let asBytes: Uint8Array | undefined
-  const literalKind = Predicate.isString(lit) ? 0 : lit instanceof Uint8Array ? 1 : 2
+  const literalKind = P.isString(lit) ? 0 : lit instanceof Uint8Array ? 1 : 2
   return described(
     (state: State<Input>) => {
       const pos = state.pos
@@ -482,7 +482,7 @@ export const takeUntil: TakeUntilFn = (lit: Input, r?: Range): Parser<any, never
   untilParser(
     (state, from) => indexOf(state, lit, from),
     // A string literal is up to three bytes per unit of UTF-8
-    (state) => lit.length * (Predicate.isString(lit) && state.inputKind === 1 ? 3 : 1),
+    (state) => lit.length * (P.isString(lit) && state.inputKind === 1 ? 3 : 1),
     [describeLiteral(lit)],
     r,
     "takeUntil",

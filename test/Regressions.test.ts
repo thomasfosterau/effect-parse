@@ -1,4 +1,4 @@
-import * as Predicate from "effect/Predicate"
+import * as P from "effect/Predicate"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
@@ -80,7 +80,7 @@ describe("takeUntil stops at State.end", () => {
       const saved = state.end
       state.end = state.pos + n
       const a = p.step(state)
-      const out = { result: Predicate.isSymbol(a) ? "Fail" : a, pos: state.pos }
+      const out = { result: P.isSymbol(a) ? "Fail" : a, pos: state.pos }
       state.end = saved
       return out
     })
@@ -216,7 +216,7 @@ describe("deeply nested input reports TooDeep instead of throwing", () => {
     result: Result.Result<unknown, ParseError.ParseError<unknown> | ParserStream.BufferLimitError>
   ) => {
     if (Result.isSuccess(result)) return assert.fail("expected failure")
-    assert(Predicate.isTagged(result.failure, "ParseError"))
+    assert(P.isTagged(result.failure, "ParseError"))
     expect(result.failure.kind).toBe("TooDeep")
     expect(result.failure.mode).toBe("Cut")
     expect(result.failure.offset).toBeGreaterThan(0)

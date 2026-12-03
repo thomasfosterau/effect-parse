@@ -4,7 +4,7 @@
  * split, while parsing as the chunks arrive.
  */
 import * as Arr from "effect/Array"
-import * as Predicate from "effect/Predicate"
+import * as P from "effect/Predicate"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as Formatter from "effect/Formatter"
@@ -81,7 +81,7 @@ const same = <I extends string | Uint8Array>(
 ): Effect.Effect<void> => {
   const expected = outcome(Parser.parse(p, input))
   const random = rng(seed)
-  const empty = Predicate.isString(input) ? "" : new Uint8Array(0)
+  const empty = P.isString(input) ? "" : new Uint8Array(0)
   return Effect.forEach(
     [1, 3, 17, 4096],
     (max) => {
@@ -504,7 +504,7 @@ describe("buffer limits and linear re-parsing", () => {
       const error = yield* Effect.flip(
         Stream.fromIterable(chunks).pipe(ParserStream.parseMany(line, { maxBufferSize: 64 }), Stream.runCollect)
       )
-      assert(Predicate.isTagged(error, "BufferLimitError"))
+      assert(P.isTagged(error, "BufferLimitError"))
       expect(error.limit).toBe(64)
       expect(error.size).toBe(70)
       expect(error.message).toBe("the input is larger than maxBufferSize: 70 tokens, limit 64")
@@ -542,7 +542,7 @@ describe("buffer limits and linear re-parsing", () => {
       const all = yield* Effect.flip(
         Stream.make("ab\n", "cd\n", "ef\n").pipe(ParserStream.parseAll(Parser.repeat(line), { maxBufferSize: 8 }))
       )
-      assert(Predicate.isTagged(all, "BufferLimitError"))
+      assert(P.isTagged(all, "BufferLimitError"))
       expect(all).toMatchObject({ limit: 8, size: 9 })
       expect(
         yield* Stream.make("ab\n", "cd\n", "ef\n").pipe(
@@ -571,7 +571,7 @@ describe("buffer limits and linear re-parsing", () => {
       const error = yield* Effect.flip(
         ParserStream.parseResponse(response, Parser.repeat(byteLine), { maxBufferSize: 1024 })
       )
-      assert(Predicate.isTagged(error, "BufferLimitError"))
+      assert(P.isTagged(error, "BufferLimitError"))
       expect(error).toMatchObject({ limit: 1024, size: 1_000_000 })
       expect(response.bodyUsed).toBe(false)
       // A length that is absent, malformed or of an encoded body decides nothing: the bytes read do

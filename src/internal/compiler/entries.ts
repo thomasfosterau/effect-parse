@@ -2,7 +2,7 @@
  * The shapes of `map(p, Object.fromEntries)` that the compilers build
  * directly (see `internal/entries.ts`).
  */
-import * as Predicate from "effect/Predicate"
+import * as P from "effect/Predicate"
 import type { Node, NodeOf, ParserLike } from "../node.js"
 import { nodeOf } from "../node.js"
 
@@ -17,10 +17,10 @@ export interface EntryPair {
 export const pairOf = (p: ParserLike): EntryPair | undefined => {
   let node = nodeOf(p)
   while (isDiagnostic(node)) node = nodeOf(node.self)
-  if (!Predicate.isTagged(node, "Seq")) return undefined
+  if (!P.isTagged(node, "Seq")) return undefined
   const output = node.output
   if (output === "tuple") return node.parsers.length === 2 ? { parsers: node.parsers, key: 0, value: 1 } : undefined
-  if (Predicate.isNumber(output) || output[0] === output[1]) return undefined
+  if (P.isNumber(output) || output[0] === output[1]) return undefined
   return { parsers: node.parsers, key: output[0], value: output[1] }
 }
 
@@ -28,14 +28,14 @@ export const pairOf = (p: ParserLike): EntryPair | undefined => {
 export const isDiagnostic = (
   node: Node
 ): node is NodeOf<"Context" | "Expected" | "Quiet" | "MapError" | "OrFail" | "Trace" | "Syntax" | "RetryAfter"> =>
-  Predicate.isTagged(node, "Context") ||
-  Predicate.isTagged(node, "Expected") ||
-  Predicate.isTagged(node, "Quiet") ||
-  Predicate.isTagged(node, "MapError") ||
-  Predicate.isTagged(node, "OrFail") ||
-  Predicate.isTagged(node, "Trace") ||
-  Predicate.isTagged(node, "Syntax") ||
-  Predicate.isTagged(node, "RetryAfter")
+  P.isTagged(node, "Context") ||
+  P.isTagged(node, "Expected") ||
+  P.isTagged(node, "Quiet") ||
+  P.isTagged(node, "MapError") ||
+  P.isTagged(node, "OrFail") ||
+  P.isTagged(node, "Trace") ||
+  P.isTagged(node, "Syntax") ||
+  P.isTagged(node, "RetryAfter")
 
 /**
  * Whether `map(p, Object.fromEntries)` can build its object directly: `p`
@@ -45,10 +45,7 @@ export const isDiagnostic = (
  */
 export const buildsEntries = (p: ParserLike): boolean => {
   const node = nodeOf(p)
-  if (isDiagnostic(node) || Predicate.isTagged(node, "Mode")) return buildsEntries(node.self)
-  if (Predicate.isTagged(node, "Seq"))
-    return Predicate.isNumber(node.output) && buildsEntries(node.parsers[node.output])
-  return (
-    (Predicate.isTagged(node, "Repeat") || Predicate.isTagged(node, "Separated")) && pairOf(node.self) !== undefined
-  )
+  if (isDiagnostic(node) || P.isTagged(node, "Mode")) return buildsEntries(node.self)
+  if (P.isTagged(node, "Seq")) return P.isNumber(node.output) && buildsEntries(node.parsers[node.output])
+  return (P.isTagged(node, "Repeat") || P.isTagged(node, "Separated")) && pairOf(node.self) !== undefined
 }

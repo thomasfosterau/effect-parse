@@ -14,7 +14,7 @@ import * as Os from "node:os"
 import * as Path from "node:path"
 import * as Arr from "effect/Array"
 import * as Order from "effect/Order"
-import * as Predicate from "effect/Predicate"
+import * as P from "effect/Predicate"
 import * as Result from "effect/Result"
 import type { Args } from "../cli/args.ts"
 import * as Ignore from "./ignore.ts"
@@ -65,9 +65,9 @@ const osMessages: ReadonlyMap<string, string> = new Map([
 
 /** ripgrep's wording of an I/O error, including the OS error number. */
 export const describeError = (error: unknown): string => {
-  const code = Predicate.hasProperty(error, "code") ? String(error.code) : ""
-  const errno = Predicate.hasProperty(error, "errno") ? Math.abs(Number(error.errno)) : 0
-  const text = osMessages.get(code) ?? (Predicate.hasProperty(error, "message") ? String(error.message) : String(error))
+  const code = P.hasProperty(error, "code") ? String(error.code) : ""
+  const errno = P.hasProperty(error, "errno") ? Math.abs(Number(error.errno)) : 0
+  const text = osMessages.get(code) ?? (P.hasProperty(error, "message") ? String(error.message) : String(error))
   return errno > 0 ? `${text} (os error ${errno})` : text
 }
 

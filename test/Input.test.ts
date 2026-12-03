@@ -2,7 +2,7 @@ import * as Arr from "effect/Array"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
-import * as Record from "effect/Record"
+import * as R from "effect/Record"
 
 import * as Result from "effect/Result"
 import * as Stream from "effect/Stream"
@@ -167,7 +167,7 @@ describe("State.reset", () => {
 
     state.reset(2)
     const fresh = new Input.State(bytes, { offset: 2 })
-    Record.keys(fresh).forEach((key) => {
+    R.keys(fresh).forEach((key) => {
       expect([key, state[key]]).toEqual([key, fresh[key]])
     })
     expect(state.context).toBe(fresh.context)
