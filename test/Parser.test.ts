@@ -1,8 +1,9 @@
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
-import { describe, expect, it } from "vite-plus/test"
+import { describe, expect, it, layer } from "@effect/vitest"
 import { Ascii, Compiler, Input, Parser, Token } from "../src/index.js"
 import { eagerPermutation } from "./eager.js"
 import { allStrings } from "./generators.js"
@@ -664,15 +665,20 @@ describe("Parser", () => {
       expect(Parser.parse(number, "11", { context: Context.make(Radix, 2) })).toEqual(Result.succeed(3))
     })
 
-    it("parseEffect takes services from the Effect context", () => {
-      const program = Parser.parseEffect(number, "777").pipe(Effect.provideService(Radix, 8))
-      expect(Effect.runSync(program)).toBe(511)
+    layer(Layer.succeed(Radix, 8))((it) => {
+      it.effect("parseEffect takes services from the Effect context", () =>
+        Effect.gen(function* () {
+          expect(yield* Parser.parseEffect(number, "777")).toBe(511)
+        })
+      )
     })
 
-    it("ParseError is yieldable", () => {
-      const exit = Effect.runSyncExit(Effect.flip(Parser.parseEffect(Token.literal("x"), "y")))
-      expect(exit._tag).toBe("Success")
-    })
+    it.effect("ParseError is yieldable", () =>
+      Effect.gen(function* () {
+        const exit = yield* Effect.exit(Effect.flip(Parser.parseEffect(Token.literal("x"), "y")))
+        expect(exit._tag).toBe("Success")
+      })
+    )
   })
 
   describe("running", () => {

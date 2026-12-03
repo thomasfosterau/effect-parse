@@ -194,6 +194,9 @@ catalogs:
     '@effect/tsgo':
       specifier: 0.73.4
       version: 0.73.4
+    '@effect/vitest':
+      specifier: 4.1.5
+      version: 4.1.5
     '@enfect/oxlint':
       specifier: ^0.10.0
       version: 0.10.0
@@ -268,6 +271,9 @@ importers:
       '@effect/tsgo':
         specifier: 'catalog:'
         version: 0.73.4
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(vitest@5.1.1)
       '@enfect/oxlint':
         specifier: 'catalog:'
         version: 0.10.0
@@ -517,6 +523,12 @@ packages:
   '@effect/tsgo@0.73.4':
     resolution: {integrity: sha512-geduC9fV5lEU14M7xo1av2wZx7zNbSslyAAxob3UMGUh3wUGJLme5emsjXULSILBbByt3HpMPaI0HaRFVPJBhg==}
     hasBin: true
+
+  '@effect/vitest@4.1.5':
+    resolution: {integrity: sha512-18u1013wkJtSelk1ZYLc/5aUnluTQyDfi2hAemkJW1GQ9qXw4mtPSiSf0AXZPhesmGCvG1Dk2C4JYD2sz+R72w==}
+    peerDependencies:
+      effect: 4.1.5
+      vitest: 5.1.1
 
   '@emnapi/core@2.0.0-beta.2':
     resolution: {integrity: sha512-MzCVoWtcg4Pm2B3je5mMvYMvj3MmBKw+fU7vbsJc9/iT8ip6/eYIHo/Dsm/mr+wsHB6SEyJDuxB09Yy6r/8+4A==}
@@ -2656,6 +2668,11 @@ snapshots:
       '@effect/tsgo-linux-x64': 0.73.4
       '@effect/tsgo-win32-arm64': 0.73.4
       '@effect/tsgo-win32-x64': 0.73.4
+
+  '@effect/vitest@4.1.5(effect@4.1.5)(vitest@5.1.1)':
+    dependencies:
+      effect: 4.1.5
+      vitest: 5.1.1(@types/node@26.6.11)(@vitest/browser-preview@5.1.1)(@vitest/coverage-istanbul@5.1.1)(@vitest/ui@5.1.1)(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.11)(@typescript/typescript6@6.0.2)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1))
 
   '@emnapi/core@2.0.0-beta.2':
     dependencies:

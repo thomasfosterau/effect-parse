@@ -55,7 +55,7 @@ Every version lives in the `pnpm-workspace.yaml` catalog; `package.json` uses `c
 
 ### Tests
 
-- Tests import from `vite-plus/test`, never `vitest`. `test/<Module>.test.ts` covers a module; `test/*.types.ts` holds compile-time assertions.
+- Tests import from `@effect/vitest` (Vitest plus Effect's test API), never `vitest` or `vite-plus/test`; the ripgrep example, which has no Effect runtime, keeps `vite-plus/test`. A test that runs an Effect is an `it.effect` that yields it (`it.live` where it needs the real clock, `layer(...)` to provide services), never `Effect.runSync` / `runPromise` in a plain `it`. `test/<Module>.test.ts` covers a module; `test/*.types.ts` holds compile-time assertions.
 - Test logic, edge cases and regressions; don't test what the type system already enforces, or trivial code.
 - The examples in [guide.md](guide.md) are run by `test/guide.test.ts`; change both together.
 

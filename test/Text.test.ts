@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Stream from "effect/Stream"
-import { describe, expect, it } from "vite-plus/test"
+import { describe, expect, it } from "@effect/vitest"
 import { Compiler, Encoding, Parser, ParserStream, Text, Token } from "../src/index.js"
 import { jsonGrammar } from "../examples/json-text.js"
 import { expectFailure, expectSuccess, peek } from "./utils.js"
@@ -292,14 +292,16 @@ describe("Text over bytes", () => {
     expect(Encoding.sniff(new Uint8Array([0x41]))).toEqual(Option.none())
   })
 
-  it("streams bytes split inside characters", () => {
-    const bytes = encoders.utf8("αβγ\nδεζ\nηθ")
-    // One byte per chunk: every multi-byte character is split
-    const chunks = Array.from(bytes, (b) => new Uint8Array([b]))
-    const word = Parser.terminated(Text.utf8.alpha1, Text.utf8.multispace0)
-    const program = Stream.fromIterable(chunks).pipe(ParserStream.parseMany(word), Stream.runCollect)
-    expect(Effect.runSync(program)).toEqual(["αβγ", "δεζ", "ηθ"])
-  })
+  it.effect("streams bytes split inside characters", () =>
+    Effect.gen(function* () {
+      const bytes = encoders.utf8("αβγ\nδεζ\nηθ")
+      // One byte per chunk: every multi-byte character is split
+      const chunks = Array.from(bytes, (b) => new Uint8Array([b]))
+      const word = Parser.terminated(Text.utf8.alpha1, Text.utf8.multispace0)
+      const program = Stream.fromIterable(chunks).pipe(ParserStream.parseMany(word), Stream.runCollect)
+      expect(yield* program).toEqual(["αβγ", "δεζ", "ηθ"])
+    })
+  )
 })
 
 describe("UTF-8 strings sliced from a decoded ASCII run", () => {
@@ -353,12 +355,13 @@ describe("UTF-8 strings sliced from a decoded ASCII run", () => {
     )
   })
 
-  it.each(docs.map((d, i) => [i, d] as const))("document %i, streamed", (_, doc) => {
+  it.effect.each(docs.map((d, i) => [i, d] as const))("document %i, streamed", ([, doc]) => {
     const bytes = Encoding.utf8.encode(text(doc))
     const chunks = Array.from({ length: Math.ceil(bytes.length / 97) }, (_, i) => bytes.subarray(i * 97, (i + 1) * 97))
-    variants.forEach((v) => {
-      const out = Effect.runSync(Stream.fromIterable(chunks).pipe(ParserStream.parseAll(v)))
-      expect(out).toEqual(doc)
-    })
+    return Effect.forEach(
+      variants,
+      (v) => Effect.map(Stream.fromIterable(chunks).pipe(ParserStream.parseAll(v)), (out) => expect(out).toEqual(doc)),
+      { concurrency: 1, discard: true }
+    )
   })
 })
