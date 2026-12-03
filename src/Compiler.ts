@@ -42,10 +42,12 @@
  *
  * **Callbacks should be pure.** On an input that fails, the callbacks given
  * to `map`, `filter`, `tryMap`, `tap`, `fold`, ... may run twice, once
- * compiled and once interpreted. Callbacks whose results are discarded
- * (a `map` inside `taken` or `preceded`, for example) may not run at all,
- * nor those of a branch that is certain to fail, and token-set predicates
- * may be called once per character code and cached.
+ * compiled and once interpreted; with {@link wasm} they may also run twice
+ * on an input that succeeds, when its trace outgrows WebAssembly memory
+ * part-way through and the JIT parses it again. Callbacks whose results
+ * are discarded (a `map` inside `taken` or `preceded`, for example) may not
+ * run at all, nor those of a branch that is certain to fail, and token-set
+ * predicates may be called once per character code and cached.
  *
  * `Parser.parsePartial`, `ParserStream.parseAll` and
  * `ParserStream.parseMany` run a build that handles partial input;
@@ -74,7 +76,9 @@ import { prepare } from "./internal/run.js"
  * `new Function` then builds the value from what the scan recorded, with
  * the same callbacks and the same objects as the JIT. Parts of the grammar
  * with no WebAssembly form (such as `Parser.make`, `flatMap`, or `filter`
- * on a value) run their JIT-compiled code from inside the scan.
+ * on a value) run their JIT-compiled code from inside the scan. An input
+ * whose trace outgrows WebAssembly memory part-way through is parsed again
+ * by the JIT from where it started, so callbacks that already ran run again.
  *
  * It uses the JIT (see {@link jit}) for array input, for the streaming build
  * of `Parser.parsePartial` and `ParserStream`, and where `WebAssembly` or
