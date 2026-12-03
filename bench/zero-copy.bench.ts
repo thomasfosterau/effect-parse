@@ -25,7 +25,7 @@
  * Run with `vp run bench:zero-copy`.
  */
 import * as Effect from "effect/Effect"
-import * as Predicate from "effect/Predicate"
+import * as P from "effect/Predicate"
 import * as Result from "effect/Result"
 import * as Allocator from "@thomasfosterau/effect-ext/Allocator"
 import * as Layout from "@thomasfosterau/effect-ext/Layout"
@@ -126,9 +126,9 @@ const tapeUses = {
 const encoder = new TextEncoder()
 /** Every number and every string (keys included) of a value: the same sum as the tape's walk. */
 const walk = (value: Json): number => {
-  if (Predicate.isNumber(value)) return value
-  if (Predicate.isString(value)) return value === "" ? 1 : 2
-  if (value === null || Predicate.isBoolean(value)) return 0
+  if (P.isNumber(value)) return value
+  if (P.isString(value)) return value === "" ? 1 : 2
+  if (value === null || P.isBoolean(value)) return 0
   let sum = 0
   if (Array.isArray(value)) {
     for (const element of value) sum += walk(element)

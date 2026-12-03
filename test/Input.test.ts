@@ -2,11 +2,11 @@ import * as Arr from "effect/Array"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
-import * as Record from "effect/Record"
+import * as R from "effect/Record"
 
 import * as Result from "effect/Result"
 import * as Stream from "effect/Stream"
-import { describe, expect, it, onTestFinished, vi } from "vite-plus/test"
+import { describe, expect, it, onTestFinished, vi } from "@effect/vitest"
 import { Ascii, Binary, Compiler, Input, Parser, ParseError, ParserStream, Text, Token } from "../src/index.js"
 import { Checkpoints } from "../src/internal/resume.js"
 
@@ -44,20 +44,22 @@ describe("binary inputs", () => {
     expect(Input.fromSource("abc")).toBe("abc")
   })
 
-  it("runners accept ArrayBuffers, typed arrays and DataViews for byte parsers", () => {
-    const buffer = new Uint8Array([0x12, 0x34]).buffer
-    expect(Parser.parse(Binary.beU16, buffer)).toEqual(Result.succeed(0x1234))
-    expect(Parser.parseSync(Binary.leU16, new DataView(buffer))).toBe(0x3412)
-    expect(Parser.parse(Ascii.bytes.decUint, encode("42").buffer)).toEqual(Result.succeed(42))
-    expect(Parser.parsePeek(Binary.u8, buffer)).toEqual(Result.succeed([new Uint8Array([0x34]), 0x12]))
-    expect(Parser.parsePartial(Binary.beU32, buffer)).toEqual(
-      Result.succeed({ _tag: "Incomplete", needed: expect.anything() })
-    )
-    expect(Effect.runSync(Parser.parseEffect(Binary.beU16, buffer))).toBe(0x1234)
-    expect(Parser.parseRecoverable(Binary.beU16, buffer).errors).toEqual([])
-    const err = Parser.parse(Token.literal(new Uint8Array([0x12, 0x99])), buffer)
-    expect(Result.isFailure(err) && err.failure.input).toEqual(new Uint8Array([0x12, 0x34]))
-  })
+  it.effect("runners accept ArrayBuffers, typed arrays and DataViews for byte parsers", () =>
+    Effect.gen(function* () {
+      const buffer = new Uint8Array([0x12, 0x34]).buffer
+      expect(Parser.parse(Binary.beU16, buffer)).toEqual(Result.succeed(0x1234))
+      expect(Parser.parseSync(Binary.leU16, new DataView(buffer))).toBe(0x3412)
+      expect(Parser.parse(Ascii.bytes.decUint, encode("42").buffer)).toEqual(Result.succeed(42))
+      expect(Parser.parsePeek(Binary.u8, buffer)).toEqual(Result.succeed([new Uint8Array([0x34]), 0x12]))
+      expect(Parser.parsePartial(Binary.beU32, buffer)).toEqual(
+        Result.succeed({ _tag: "Incomplete", needed: expect.anything() })
+      )
+      expect(yield* Parser.parseEffect(Binary.beU16, buffer)).toBe(0x1234)
+      expect(Parser.parseRecoverable(Binary.beU16, buffer).errors).toEqual([])
+      const err = Parser.parse(Token.literal(new Uint8Array([0x12, 0x99])), buffer)
+      expect(Result.isFailure(err) && err.failure.input).toEqual(Option.some(new Uint8Array([0x12, 0x34])))
+    })
+  )
 
   it("text parsers read binary data", () => {
     const text = "naïve café, ünïcödé text long enough for TextDecoder"
@@ -75,18 +77,17 @@ describe("binary inputs", () => {
     expect(Result.isFailure(r) && r.failure.message).toContain("1 | abc!")
   })
 
-  it("streams of binary chunks", () => {
-    const chunks = [encode("αβ").buffer, new DataView(encode("γ\nδ").buffer), encode("\n")]
-    const line = Parser.terminated(Text.utf8.alpha1, Text.utf8.newline)
-    expect(Effect.runSync(Stream.fromIterable(chunks).pipe(ParserStream.parseMany(line), Stream.runCollect))).toEqual([
-      "αβγ",
-      "δ"
-    ])
-    expect(Effect.runSync(Stream.fromIterable(chunks).pipe(ParserStream.parseAll(Parser.repeat(line))))).toEqual([
-      "αβγ",
-      "δ"
-    ])
-  })
+  it.effect("streams of binary chunks", () =>
+    Effect.gen(function* () {
+      const chunks = [encode("αβ").buffer, new DataView(encode("γ\nδ").buffer), encode("\n")]
+      const line = Parser.terminated(Text.utf8.alpha1, Text.utf8.newline)
+      expect(yield* Stream.fromIterable(chunks).pipe(ParserStream.parseMany(line), Stream.runCollect)).toEqual([
+        "αβγ",
+        "δ"
+      ])
+      expect(yield* Stream.fromIterable(chunks).pipe(ParserStream.parseAll(Parser.repeat(line)))).toEqual(["αβγ", "δ"])
+    })
+  )
 })
 
 describe("State.reset", () => {
@@ -167,7 +168,7 @@ describe("State.reset", () => {
 
     state.reset(2)
     const fresh = new Input.State(bytes, { offset: 2 })
-    Record.keys(fresh).forEach((key) => {
+    R.keys(fresh).forEach((key) => {
       expect([key, state[key]]).toEqual([key, fresh[key]])
     })
     expect(state.context).toBe(fresh.context)

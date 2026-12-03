@@ -1,10 +1,10 @@
-import * as Predicate from "effect/Predicate"
+import * as P from "effect/Predicate"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Stream from "effect/Stream"
 import type { ParseError } from "../src/index.js"
-import { assert, describe, expect, it } from "vite-plus/test"
+import { assert, describe, expect, it } from "@effect/vitest"
 import { Ascii, Compiler, Expression, Parser, ParserStream, Syntax, Text, Token } from "../src/index.js"
 import { expectFailure, expectSuccess, peek } from "./utils.js"
 
@@ -32,23 +32,25 @@ describe("regressions", () => {
     expect(Result.isFailure(Parser.parsePeek(Ascii.tillLineEnding, "ab\r"))).toBe(true)
   })
 
-  it("surrogate pairs split across partial chunks are incomplete", () => {
-    const incomplete = Result.succeed({ _tag: "Incomplete", needed: Option.some(1) })
-    expect(Parser.parsePartial(Token.any, "\uD83D")).toEqual(incomplete)
-    expect(Parser.parsePartial(Token.take(1), "\uD83D")).toEqual(incomplete)
-    expect(Parser.parsePartial(Token.oneOf("😀"), "\uD83D")).toEqual(incomplete)
-    expect(
-      Parser.parsePartial(
-        Token.takeWhile(() => true),
-        "a\uD83D"
+  it.effect("surrogate pairs split across partial chunks are incomplete", () =>
+    Effect.gen(function* () {
+      const incomplete = Result.succeed({ _tag: "Incomplete", needed: Option.some(1) })
+      expect(Parser.parsePartial(Token.any, "\uD83D")).toEqual(incomplete)
+      expect(Parser.parsePartial(Token.take(1), "\uD83D")).toEqual(incomplete)
+      expect(Parser.parsePartial(Token.oneOf("😀"), "\uD83D")).toEqual(incomplete)
+      expect(
+        Parser.parsePartial(
+          Token.takeWhile(() => true),
+          "a\uD83D"
+        )
+      ).toEqual(incomplete)
+      const program = Stream.fromIterable(["a\uD83D", "\uDE00b"]).pipe(
+        ParserStream.parseMany(Token.any),
+        Stream.runCollect
       )
-    ).toEqual(incomplete)
-    const program = Stream.fromIterable(["a\uD83D", "\uDE00b"]).pipe(
-      ParserStream.parseMany(Token.any),
-      Stream.runCollect
-    )
-    expect(Effect.runSync(program)).toEqual(["a", "😀", "b"])
-  })
+      expect(yield* program).toEqual(["a", "😀", "b"])
+    })
+  )
 
   it("takeUntil checks the range of the first occurrence (winnow semantics)", () => {
     expectFailure(Parser.allConsuming(Token.takeUntil("x", { min: 2 })), "axbx")
@@ -78,7 +80,7 @@ describe("takeUntil stops at State.end", () => {
       const saved = state.end
       state.end = state.pos + n
       const a = p.step(state)
-      const out = { result: Predicate.isSymbol(a) ? "Fail" : a, pos: state.pos }
+      const out = { result: P.isSymbol(a) ? "Fail" : a, pos: state.pos }
       state.end = saved
       return out
     })
@@ -214,7 +216,7 @@ describe("deeply nested input reports TooDeep instead of throwing", () => {
     result: Result.Result<unknown, ParseError.ParseError<unknown> | ParserStream.BufferLimitError>
   ) => {
     if (Result.isSuccess(result)) return assert.fail("expected failure")
-    assert(Predicate.isTagged(result.failure, "ParseError"))
+    assert(P.isTagged(result.failure, "ParseError"))
     expect(result.failure.kind).toBe("TooDeep")
     expect(result.failure.mode).toBe("Cut")
     expect(result.failure.offset).toBeGreaterThan(0)
@@ -222,19 +224,21 @@ describe("deeply nested input reports TooDeep instead of throwing", () => {
     expect(result.failure.message).toContain("nested too deeply")
   }
 
-  it("interpreted", () => {
-    const p = braced()
-    expect(Result.isSuccess(Parser.parse(p, "{".repeat(500) + "}".repeat(500)))).toBe(true)
-    expectTooDeep(Parser.parse(p, deep))
-    expectTooDeep(Parser.parse(p, deep + "}".repeat(100_000)))
-    expectTooDeep(Parser.parsePeek(p, deep))
-    expectTooDeep(Parser.parsePartial(p, deep))
-    expect(() => Parser.parseSync(p, deep)).toThrow(/nested too deeply/)
-    expectTooDeep(Effect.runSync(Effect.result(Parser.parseEffect(p, deep))))
-    const recoverable = Parser.parseRecoverable(p, deep)
-    expect(Option.isNone(recoverable.value)).toBe(true)
-    expect(recoverable.errors.at(-1)?.kind).toBe("TooDeep")
-  })
+  it.effect("interpreted", () =>
+    Effect.gen(function* () {
+      const p = braced()
+      expect(Result.isSuccess(Parser.parse(p, "{".repeat(500) + "}".repeat(500)))).toBe(true)
+      expectTooDeep(Parser.parse(p, deep))
+      expectTooDeep(Parser.parse(p, deep + "}".repeat(100_000)))
+      expectTooDeep(Parser.parsePeek(p, deep))
+      expectTooDeep(Parser.parsePartial(p, deep))
+      expect(() => Parser.parseSync(p, deep)).toThrow(/nested too deeply/)
+      expectTooDeep(yield* Effect.result(Parser.parseEffect(p, deep)))
+      const recoverable = Parser.parseRecoverable(p, deep)
+      expect(Option.isNone(recoverable.value)).toBe(true)
+      expect(recoverable.errors.at(-1)?.kind).toBe("TooDeep")
+    })
+  )
 
   ;(["closure", "jit", "wasm"] as const).forEach((backend) => {
     it(`compiled (${backend})`, () => {
@@ -246,14 +250,14 @@ describe("deeply nested input reports TooDeep instead of throwing", () => {
     })
   })
 
-  it("streaming", () => {
-    const p = Compiler.jit(braced())
-    const chunks = Array.from({ length: 10 }, () => "{".repeat(10_000))
-    expectTooDeep(Effect.runSync(Effect.result(Stream.fromIterable(chunks).pipe(ParserStream.parseAll(p)))))
-    expectTooDeep(
-      Effect.runSync(Effect.result(Stream.runCollect(Stream.make(deep).pipe(ParserStream.parseMany(braced())))))
-    )
-  })
+  it.effect("streaming", () =>
+    Effect.gen(function* () {
+      const p = Compiler.jit(braced())
+      const chunks = Array.from({ length: 10 }, () => "{".repeat(10_000))
+      expectTooDeep(yield* Effect.result(Stream.fromIterable(chunks).pipe(ParserStream.parseAll(p))))
+      expectTooDeep(yield* Effect.result(Stream.runCollect(Stream.make(deep).pipe(ParserStream.parseMany(braced())))))
+    })
+  )
 
   it("syntax trees", () => {
     const tree = Syntax.parse(Syntax.node(braced(), "braced"), deep)

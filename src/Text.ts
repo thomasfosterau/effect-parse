@@ -36,7 +36,7 @@
  *
  * @since 0.1.0
  */
-import * as Predicate from "effect/Predicate"
+import * as P from "effect/Predicate"
 import type { Encoding } from "./Encoding.js"
 import * as Encodings from "./Encoding.js"
 import type { State } from "./Input.js"
@@ -48,10 +48,10 @@ import * as internal from "./internal/text.js"
 import { Key } from "./internal/key.js"
 import type { Node } from "./internal/node.js"
 import * as Resume from "./internal/resume.js"
-import { bounds, checkCount, controlCode } from "./internal/node.js"
+import { bounds, checkCount, controlCode, labelOf } from "./internal/node.js"
 import type { ErrorKind } from "./ParseError.js"
-import type { Parser, Range } from "./Parser.js"
-import * as P from "./Parser.js"
+import type { Range } from "./Parser.js"
+import * as Parser from "./Parser.js"
 import type { StringTokenSet } from "./Token.js"
 
 // -----------------------------------------------------------------------------
@@ -67,7 +67,7 @@ import type { StringTokenSet } from "./Token.js"
  */
 export type CharPredicate = (char: string | number) => boolean
 
-const toCodePoint = (c: string | number): number => (Predicate.isNumber(c) ? c : (c.codePointAt(0) ?? -1))
+const toCodePoint = (c: string | number): number => (P.isNumber(c) ? c : (c.codePointAt(0) ?? -1))
 
 const makePredicate = (name: string, re: RegExp): CharPredicate => {
   // Results for the Basic Multilingual Plane are cached: a table lookup is
@@ -241,98 +241,98 @@ export interface TextParsers<I extends string | Uint8Array> {
   // Tokens
 
   /** Any single character (code point). */
-  readonly any: Parser<string, never, never, I>
+  readonly any: Parser.Parser<string, never, never, I>
   /**
    * A literal string, returned as written. On byte inputs it is matched in
    * its encoded form.
    */
-  readonly literal: <const L extends string>(literal: L) => Parser<L, never, never, I>
+  readonly literal: <const L extends string>(literal: L) => Parser.Parser<L, never, never, I>
   /**
    * A literal string, ignoring case (by simple Unicode case folding, so
    * `"straße"` matches `"STRAßE"` but not `"STRASSE"`). Returns the input as
    * written.
    */
-  readonly caseless: (literal: string) => Parser<string, never, never, I>
+  readonly caseless: (literal: string) => Parser.Parser<string, never, never, I>
   /** One character belonging to a set (the characters of a string, a range, a predicate, or an array of these). */
-  readonly oneOf: (set: StringTokenSet) => Parser<string, never, never, I>
+  readonly oneOf: (set: StringTokenSet) => Parser.Parser<string, never, never, I>
   /** One character *not* belonging to a set. */
-  readonly noneOf: (set: StringTokenSet) => Parser<string, never, never, I>
+  readonly noneOf: (set: StringTokenSet) => Parser.Parser<string, never, never, I>
   /** An optional byte order mark, U+FEFF. Returns whether one was present. */
-  readonly bom: Parser<boolean, never, never, I>
+  readonly bom: Parser.Parser<boolean, never, never, I>
 
   // Slices
 
   /** Exactly `count` characters. */
-  readonly take: (count: number) => Parser<string, never, never, I>
+  readonly take: (count: number) => Parser.Parser<string, never, never, I>
   /** The longest run of characters belonging to a set, with a count in `range` (default: any). */
-  readonly takeWhile: (set: StringTokenSet, range?: Range) => Parser<string, never, never, I>
+  readonly takeWhile: (set: StringTokenSet, range?: Range) => Parser.Parser<string, never, never, I>
   /** The longest run of characters *not* belonging to a set, with a count in `range`. */
-  readonly takeTill: (set: StringTokenSet, range?: Range) => Parser<string, never, never, I>
+  readonly takeTill: (set: StringTokenSet, range?: Range) => Parser.Parser<string, never, never, I>
   /** Characters up to (not including) the first occurrence of a literal. */
-  readonly takeUntil: (literal: string, range?: Range) => Parser<string, never, never, I>
+  readonly takeUntil: (literal: string, range?: Range) => Parser.Parser<string, never, never, I>
   /** The rest of the input. */
-  readonly rest: Parser<string, never, never, I>
+  readonly rest: Parser.Parser<string, never, never, I>
   /**
    * Runs a parser and returns the text it consumed (`Parser.taken`, decoded
    * to a `string`).
    */
-  readonly taken: <A, E, R>(self: Parser<A, E, R, I>) => Parser<string, E, R, I>
+  readonly taken: <A, E, R>(self: Parser.Parser<A, E, R, I>) => Parser.Parser<string, E, R, I>
 
   // Character classes
 
   /** Zero or more alphabetic characters ({@link isAlphabetic}). */
-  readonly alpha0: Parser<string, never, never, I>
+  readonly alpha0: Parser.Parser<string, never, never, I>
   /** One or more alphabetic characters ({@link isAlphabetic}). */
-  readonly alpha1: Parser<string, never, never, I>
+  readonly alpha1: Parser.Parser<string, never, never, I>
   /** Zero or more decimal digits of any script ({@link isDecimalDigit}). */
-  readonly digit0: Parser<string, never, never, I>
+  readonly digit0: Parser.Parser<string, never, never, I>
   /** One or more decimal digits of any script ({@link isDecimalDigit}). */
-  readonly digit1: Parser<string, never, never, I>
+  readonly digit1: Parser.Parser<string, never, never, I>
   /** Zero or more alphanumeric characters ({@link isAlphanumeric}). */
-  readonly alphanumeric0: Parser<string, never, never, I>
+  readonly alphanumeric0: Parser.Parser<string, never, never, I>
   /** One or more alphanumeric characters ({@link isAlphanumeric}). */
-  readonly alphanumeric1: Parser<string, never, never, I>
+  readonly alphanumeric1: Parser.Parser<string, never, never, I>
   /** Zero or more non-breaking whitespace characters ({@link isSpace}). */
-  readonly space0: Parser<string, never, never, I>
+  readonly space0: Parser.Parser<string, never, never, I>
   /** One or more non-breaking whitespace characters ({@link isSpace}). */
-  readonly space1: Parser<string, never, never, I>
+  readonly space1: Parser.Parser<string, never, never, I>
   /** Zero or more whitespace characters, including line breaks ({@link isWhitespace}). */
-  readonly multispace0: Parser<string, never, never, I>
+  readonly multispace0: Parser.Parser<string, never, never, I>
   /** One or more whitespace characters, including line breaks ({@link isWhitespace}). */
-  readonly multispace1: Parser<string, never, never, I>
+  readonly multispace1: Parser.Parser<string, never, never, I>
   /**
    * An identifier: an {@link isIdStart} character or `_`, then any
    * {@link isIdContinue} characters (UAX #31 default identifiers).
    */
-  readonly identifier: Parser<string, never, never, I>
+  readonly identifier: Parser.Parser<string, never, never, I>
 
   // Line endings
 
   /** `\n` */
-  readonly newline: Parser<"\n", never, never, I>
+  readonly newline: Parser.Parser<"\n", never, never, I>
   /** `\r\n` */
-  readonly crlf: Parser<"\r\n", never, never, I>
+  readonly crlf: Parser.Parser<"\r\n", never, never, I>
   /** `\t` */
-  readonly tab: Parser<"\t", never, never, I>
+  readonly tab: Parser.Parser<"\t", never, never, I>
   /** `\n` or `\r\n`. */
-  readonly lineEnding: Parser<"\n" | "\r\n", never, never, I>
+  readonly lineEnding: Parser.Parser<"\n" | "\r\n", never, never, I>
   /** Everything up to (not including) a line ending. A `\r` not followed by `\n` is an error. */
-  readonly tillLineEnding: Parser<string, never, never, I>
+  readonly tillLineEnding: Parser.Parser<string, never, never, I>
 
   // Numbers (ASCII digits, as in most languages)
 
   /** An unsigned decimal integer of ASCII digits. Fails if it is not a safe integer. */
-  readonly decUint: Parser<number, string, never, I>
+  readonly decUint: Parser.Parser<number, string, never, I>
   /** A signed decimal integer of ASCII digits. Fails if it is not a safe integer. */
-  readonly decInt: Parser<number, string, never, I>
+  readonly decInt: Parser.Parser<number, string, never, I>
   /** An unsigned decimal integer of ASCII digits, as a `bigint`. */
-  readonly decBigUint: Parser<bigint, never, never, I>
+  readonly decBigUint: Parser.Parser<bigint, never, never, I>
   /** A signed decimal integer of ASCII digits, as a `bigint`. */
-  readonly decBigInt: Parser<bigint, never, never, I>
+  readonly decBigInt: Parser.Parser<bigint, never, never, I>
   /** A hexadecimal unsigned integer, without prefix. Fails if it is not a safe integer. */
-  readonly hexUint: Parser<number, string, never, I>
+  readonly hexUint: Parser.Parser<number, string, never, I>
   /** A floating point number, as accepted by `Ascii.float`. */
-  readonly float: Parser<number, never, never, I>
+  readonly float: Parser.Parser<number, never, never, I>
 
   // Escapes
 
@@ -341,19 +341,19 @@ export interface TextParsers<I extends string | Uint8Array> {
    * `Ascii.takeEscaped`). `control` is the escape character.
    */
   readonly takeEscaped: <A, E, R, B, E2, R2>(
-    normal: Parser<A, E, R, I>,
+    normal: Parser.Parser<A, E, R, I>,
     control: string,
-    escapable: Parser<B, E2, R2, I>
-  ) => Parser<string, E | E2, R | R2, I>
+    escapable: Parser.Parser<B, E2, R2, I>
+  ) => Parser.Parser<string, E | E2, R | R2, I>
   /**
    * Parses text containing escape sequences, returning it unescaped (see
    * `Ascii.escaped`). `control` is the escape character.
    */
   readonly escaped: <E, R, E2, R2>(
-    normal: Parser<string, E, R, I>,
+    normal: Parser.Parser<string, E, R, I>,
     control: string,
-    escape: Parser<string, E2, R2, I>
-  ) => Parser<string, E | E2, R | R2, I>
+    escape: Parser.Parser<string, E2, R2, I>
+  ) => Parser.Parser<string, E | E2, R | R2, I>
 }
 
 const normalize = (r: Range | undefined): [number, number] => {
@@ -424,7 +424,7 @@ export const make = <I extends string | Uint8Array>(encoding: Encoding<I>): Text
     kind: ErrorKind,
     hint: boolean,
     set: unknown = test
-  ): Parser<string, never, never, I> => {
+  ): Parser.Parser<string, never, never, I> => {
     const [min, max] = normalize(r)
     const key = new Key()
     /** Ends a scan entered at `start` that passed `count` characters, up to `offset`. */
@@ -462,7 +462,7 @@ export const make = <I extends string | Uint8Array>(encoding: Encoding<I>): Text
       internal.scan(enc, state, test, negate, max - done, from, fast)
       return finish(state, start, internal.scanOffset, done + internal.scanCount, resumed)
     }
-    return P.described<string, never, never, I>(
+    return Parser.described<string, never, never, I>(
       (state: State<any>) => {
         if (state.inputKind === 1) state.encoding = enc
         const start = state.pos
@@ -485,7 +485,7 @@ export const make = <I extends string | Uint8Array>(encoding: Encoding<I>): Text
     )
   }
 
-  const any: Parser<string, never, never, I> = P.described<string, never, never, I>(
+  const any: Parser.Parser<string, never, never, I> = Parser.described<string, never, never, I>(
     (state: State<any>) => {
       if (state.inputKind === 1) state.encoding = enc
       const cp = internal.next(enc, state)
@@ -497,15 +497,15 @@ export const make = <I extends string | Uint8Array>(encoding: Encoding<I>): Text
     { _tag: "Any", encoding: enc }
   )
 
-  const literal = <const L extends string>(lit: L): Parser<L, never, never, I> => {
+  const literal = <const L extends string>(lit: L): Parser.Parser<L, never, never, I> => {
     const encoded = enc.encode(lit)
     const len = encoded.length
     const expected = [JSON.stringify(lit)]
     const node: Node = { _tag: "Literal", literal: lit, caseless: false, encoding: enc }
     if (len === 1) {
       // Single unit literals (punctuation, mostly) are compared directly
-      const unit = Predicate.isString(encoded) ? encoded.charCodeAt(0) : encoded[0]
-      return P.described<L, never, never, I>(
+      const unit = P.isString(encoded) ? encoded.charCodeAt(0) : encoded[0]
+      return Parser.described<L, never, never, I>(
         (state: State<any>) => {
           const pos = state.pos
           if (state.inputKind === 1) state.encoding = enc
@@ -522,7 +522,7 @@ export const make = <I extends string | Uint8Array>(encoding: Encoding<I>): Text
         node
       )
     }
-    return P.described<L, never, never, I>(
+    return Parser.described<L, never, never, I>(
       (state: State<any>) => {
         if (state.inputKind === 1) state.encoding = enc
         const r = matchLiteral(state, encoded, false)
@@ -539,10 +539,10 @@ export const make = <I extends string | Uint8Array>(encoding: Encoding<I>): Text
     )
   }
 
-  const caseless = (lit: string): Parser<string, never, never, I> => {
+  const caseless = (lit: string): Parser.Parser<string, never, never, I> => {
     const folded = Array.from(lit, (c) => internal.fold(internal.firstCodePoint(c)))
     const expected = [`${JSON.stringify(lit)} (case insensitive)`]
-    return P.described<string, never, never, I>(
+    return Parser.described<string, never, never, I>(
       (state: State<any>) => {
         if (state.inputKind === 1) state.encoding = enc
         const start = state.pos
@@ -566,12 +566,12 @@ export const make = <I extends string | Uint8Array>(encoding: Encoding<I>): Text
     )
   }
 
-  const oneOfImpl = (set: StringTokenSet, negate: boolean): Parser<string, never, never, I> => {
+  const oneOfImpl = (set: StringTokenSet, negate: boolean): Parser.Parser<string, never, never, I> => {
     const m = compile(set, "string")
     const test = m.code
     const expected = [negate ? `anything but ${m.description}` : m.description]
     const kind: ErrorKind = negate ? "NoneOf" : "OneOf"
-    return P.described<string, never, never, I>(
+    return Parser.described<string, never, never, I>(
       (state: State<any>) => {
         if (state.inputKind === 1) state.encoding = enc
         const cp = internal.next(enc, state)
@@ -586,10 +586,10 @@ export const make = <I extends string | Uint8Array>(encoding: Encoding<I>): Text
     )
   }
 
-  const take = (count: number): Parser<string, never, never, I> => {
+  const take = (count: number): Parser.Parser<string, never, never, I> => {
     checkCount(count)
     const expected = [count === 1 ? "1 character" : `${count} characters`]
-    return P.described<string, never, never, I>(
+    return Parser.described<string, never, never, I>(
       (state: State<any>) => {
         if (state.inputKind === 1) state.encoding = enc
         const start = state.pos
@@ -608,7 +608,7 @@ export const make = <I extends string | Uint8Array>(encoding: Encoding<I>): Text
     )
   }
 
-  const takeUntil = (lit: string, r?: Range): Parser<string, never, never, I> => {
+  const takeUntil = (lit: string, r?: Range): Parser.Parser<string, never, never, I> => {
     const [min, max] = normalize(r)
     const needle = enc.encode(lit)
     const unit = enc.unit
@@ -616,7 +616,7 @@ export const make = <I extends string | Uint8Array>(encoding: Encoding<I>): Text
     // Streaming, the next search starts where an occurrence could straddle the end of the input so far
     const overlap = Math.max(0, needle.length - 1)
     const key = new Key()
-    return P.described<string, never, never, I>(
+    return Parser.described<string, never, never, I>(
       (state: State<any>) => {
         if (state.inputKind === 1) state.encoding = enc
         const start = state.pos
@@ -653,7 +653,7 @@ export const make = <I extends string | Uint8Array>(encoding: Encoding<I>): Text
   }
 
   const always = () => true
-  const rest: Parser<string, never, never, I> = P.described<string, never, never, I>(
+  const rest: Parser.Parser<string, never, never, I> = Parser.described<string, never, never, I>(
     (state: State<any>) => {
       if (state.inputKind === 1) state.encoding = enc
       const start = state.pos
@@ -668,16 +668,16 @@ export const make = <I extends string | Uint8Array>(encoding: Encoding<I>): Text
     { _tag: "Rest", encoding: enc }
   )
 
-  const taken = <A, E, R>(self: Parser<A, E, R, I>): Parser<string, E, R, I> => {
+  const taken = <A, E, R>(self: Parser.Parser<A, E, R, I>): Parser.Parser<string, E, R, I> => {
     const step = self.step
-    return P.described<string, E, R, I>(
+    return Parser.described<string, E, R, I>(
       (state: State<any>) => {
         if (state.inputKind === 1) state.encoding = enc
         const start = state.pos
         if (step(state) === Fail) return Fail
         return textOf(state, start, state.pos, "Slice", expectedAny)
       },
-      self.name,
+      labelOf(self),
       { _tag: "Taken", self, encoding: enc }
     )
   }
@@ -686,7 +686,7 @@ export const make = <I extends string | Uint8Array>(encoding: Encoding<I>): Text
     takeWhileText(test, { min }, false, `${kind.toLowerCase()}${min}`, [description], kind, hint)
 
   const identifierStart = (cp: number) => cp === 95 || isIdStart(cp)
-  const identifier: Parser<string, never, never, I> = P.described<string, never, never, I>(
+  const identifier: Parser.Parser<string, never, never, I> = Parser.described<string, never, never, I>(
     (state: State<any>) => {
       if (state.inputKind === 1) state.encoding = enc
       const start = state.pos
@@ -706,7 +706,7 @@ export const make = <I extends string | Uint8Array>(encoding: Encoding<I>): Text
   )
 
   // Decoded rather than matched as a literal, as not every encoding can encode it
-  const bom: Parser<boolean, never, never, I> = P.described<boolean, never, never, I>(
+  const bom: Parser.Parser<boolean, never, never, I> = Parser.described<boolean, never, never, I>(
     (state: State<any>) => {
       if (state.inputKind === 1) state.encoding = enc
       const cp = internal.next(enc, state)
@@ -732,7 +732,7 @@ export const make = <I extends string | Uint8Array>(encoding: Encoding<I>): Text
     if (state.resume !== undefined) Resume.save(state, lineKey, start, offset)
     return state.incomplete(1, expectedLineEnding)
   }
-  const tillLineEnding: Parser<string, never, never, I> = P.described<string, never, never, I>(
+  const tillLineEnding: Parser.Parser<string, never, never, I> = Parser.described<string, never, never, I>(
     (state: State<any>) => {
       if (state.inputKind === 1) state.encoding = enc
       const start = state.pos
@@ -775,16 +775,18 @@ export const make = <I extends string | Uint8Array>(encoding: Encoding<I>): Text
     "HexDigit",
     true
   )
-  const sign = P.opt(oneOfImpl("+-", false))
-  const signed = taken(P.seq(sign, asciiDigits))
+  const sign = Parser.opt(oneOfImpl("+-", false))
+  const signed = taken(Parser.seq(sign, asciiDigits))
 
-  const exponent = P.opt(P.seq(oneOfImpl("eE", false), sign, asciiDigits))
-  const unsignedFloat = P.alt(
-    P.seq(caseless("inf"), P.opt(caseless("inity"))),
-    P.seq(literal("."), asciiDigits, exponent),
-    P.seq(asciiDigits, P.opt(P.seq(literal("."), P.opt(asciiDigits))), exponent)
+  const exponent = Parser.opt(Parser.seq(oneOfImpl("eE", false), sign, asciiDigits))
+  const unsignedFloat = Parser.alt(
+    Parser.seq(caseless("inf"), Parser.opt(caseless("inity"))),
+    Parser.seq(literal("."), asciiDigits, exponent),
+    Parser.seq(asciiDigits, Parser.opt(Parser.seq(literal("."), Parser.opt(asciiDigits))), exponent)
   )
-  const floatText = markFloatText(taken(P.alt(caseless("nan"), P.seq(sign, unsignedFloat))).pipe(P.expected("number")))
+  const floatText = markFloatText(
+    taken(Parser.alt(caseless("nan"), Parser.seq(sign, unsignedFloat))).pipe(Parser.expected("number"))
+  )
 
   const matchControl = (ctrl: number) => {
     return (state: State<any>): boolean => {
@@ -828,23 +830,23 @@ export const make = <I extends string | Uint8Array>(encoding: Encoding<I>): Text
     newline,
     crlf,
     tab: literal("\t"),
-    lineEnding: P.alt(newline, crlf).pipe(P.expected("line ending")),
+    lineEnding: Parser.alt(newline, crlf).pipe(Parser.expected("line ending")),
     tillLineEnding,
     decUint: asciiDigits.pipe(
-      P.tryMap((s) => overflow(Number(s))),
-      P.named("decUint")
+      Parser.tryMap((s) => overflow(Number(s))),
+      Parser.named("decUint")
     ),
     decInt: signed.pipe(
-      P.tryMap((s) => overflow(Number(s))),
-      P.named("decInt")
+      Parser.tryMap((s) => overflow(Number(s))),
+      Parser.named("decInt")
     ),
-    decBigUint: asciiDigits.pipe(P.map((s) => BigInt(s))),
-    decBigInt: signed.pipe(P.map((s) => BigInt(s.startsWith("+") ? s.slice(1) : s))),
+    decBigUint: asciiDigits.pipe(Parser.map((s) => BigInt(s))),
+    decBigInt: signed.pipe(Parser.map((s) => BigInt(s.startsWith("+") ? s.slice(1) : s))),
     hexUint: hexDigits.pipe(
-      P.tryMap((s) => overflow(parseInt(s, 16))),
-      P.named("hexUint")
+      Parser.tryMap((s) => overflow(parseInt(s, 16))),
+      Parser.named("hexUint")
     ),
-    float: floatText.pipe(P.map(toFloat), P.named("float")),
+    float: floatText.pipe(Parser.map(toFloat), Parser.named("float")),
     takeEscaped: (normal, control, escapable) => {
       const ctrl = controlCode(control, internal.firstCodePoint)
       return takeEscapedImpl(

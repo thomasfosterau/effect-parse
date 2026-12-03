@@ -7,7 +7,7 @@
  * Policy. Parsers that can't be compiled run their own (interpreted) steps
  * on the same state.
  */
-import * as Predicate from "effect/Predicate"
+import * as P from "effect/Predicate"
 import type { Encoding } from "../../Encoding.js"
 import type { ErrMode, Input, State } from "../../Input.js"
 import { Fail } from "../../Input.js"
@@ -15,7 +15,7 @@ import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import type { Node, NodeOf, ParserLike } from "../node.js"
 import { addEntry, flushEntries, fromEntries, isPlainKey } from "../entries.js"
-import { Defer, nodeOf, scansFloat } from "../node.js"
+import { Defer, labelOf, nodeOf, scansFloat } from "../node.js"
 import { floatScan, floatTexts, scanFloatBytes, scanFloatString, toFloat } from "../numbers.js"
 import { charOf, fastLimit, firstCodePoint, fold, textIn, utf16be, utf16le, utf8, utf8Text, validate } from "../text.js"
 import { countTokens, indexOf, indexOfAny } from "../tokens.js"
@@ -57,9 +57,7 @@ const Margin = 4
 /** The key a scan's interpreted step saves its streaming checkpoints under (see `internal/resume.ts`), if any. */
 export const scanKey = (p: ParserLike): Key | undefined => {
   const node = nodeOf(p)
-  return Predicate.isTagged(node, "TakeWhile") ||
-    Predicate.isTagged(node, "TakeUntil") ||
-    Predicate.isTagged(node, "TakeUntilAny")
+  return P.isTagged(node, "TakeWhile") || P.isTagged(node, "TakeUntil") || P.isTagged(node, "TakeUntilAny")
     ? node.key
     : undefined
 }
@@ -149,7 +147,7 @@ class Compiler {
   note(p: ParserLike, node: Node, reason: string): void {
     if (!this.fellBack.has(p)) {
       this.fellBack.add(p)
-      this.fallbacks.push({ name: p.name, tag: node._tag, reason })
+      this.fallbacks.push({ name: labelOf(p), tag: node._tag, reason })
     }
   }
 
@@ -386,8 +384,8 @@ class Compiler {
       case "Opt":
       case "OrElseSucceed": {
         const c = this.compile(node.self, used)
-        const orElse = !used ? undefined : Predicate.isTagged(node, "Opt") ? Option.none : node.value
-        const some = used && Predicate.isTagged(node, "Opt")
+        const orElse = !used ? undefined : P.isTagged(node, "Opt") ? Option.none : node.value
+        const some = used && P.isTagged(node, "Opt")
         return (s) => {
           const start = s.pos
           const a = c(s)
@@ -461,13 +459,8 @@ class Compiler {
       case "Repeat":
       case "Fold": {
         // A run of a character set whose characters are not kept scans as a `takeWhile`
-        const element = Predicate.isTagged(node, "Repeat") && !used ? nodeOf(node.self) : undefined
-        if (
-          element !== undefined &&
-          Predicate.isTagged(element, "OneOf") &&
-          this.kind !== 2 &&
-          this.native(element.encoding)
-        ) {
+        const element = P.isTagged(node, "Repeat") && !used ? nodeOf(node.self) : undefined
+        if (element !== undefined && P.isTagged(element, "OneOf") && this.kind !== 2 && this.native(element.encoding)) {
           const { encoding, negate, set } = element
           const run: NodeOf<"TakeWhile"> = { _tag: "TakeWhile", set, negate, encoding, min: node.min, max: node.max }
           // The repetition's own step is the exact fallback near the end of a partial input
@@ -552,7 +545,7 @@ class Compiler {
     const n = steps.length
     if (!used) return this.chain(steps)
     if (output === "tuple") return tupleStep(steps)
-    if (Predicate.isNumber(output)) {
+    if (P.isNumber(output)) {
       if (n === 2) {
         const a = steps[0]
         const b = steps[1]
@@ -670,9 +663,9 @@ class Compiler {
     }
     // Switch on the next unit when the selector is `any` or `peek(any)`
     const top = nodeOf(node.selector)
-    const peek = Predicate.isTagged(top, "Peek")
+    const peek = P.isTagged(top, "Peek")
     const sel = peek ? nodeOf(top.self) : top
-    if (!Predicate.isTagged(sel, "Any") || !this.native(sel.encoding)) return general
+    if (!P.isTagged(sel, "Any") || !this.native(sel.encoding)) return general
     const enc = sel.encoding
     // Units below `limit` are whole tokens, so the key is known in advance
     const limit = enc === undefined ? (this.kind === 0 ? 0xd800 : TableSize) : Math.min(fastLimit(enc), 0xd800)
@@ -708,7 +701,7 @@ class Compiler {
   repeat(node: NodeOf<"Repeat"> | NodeOf<"Fold">, used: boolean): Step {
     const { max, min } = node
     // Bounded or not, the repetition checks progress below.
-    const isFold = Predicate.isTagged(node, "Fold")
+    const isFold = P.isTagged(node, "Fold")
     const cond = isFold ? node.while : undefined
     const c = this.compile(node.self, used)
     const resumable = this.resumable
@@ -770,7 +763,7 @@ class Compiler {
    */
   private entries(p: ParserLike): Step {
     const node = nodeOf(p)
-    if (Predicate.isTagged(node, "Mode")) {
+    if (P.isTagged(node, "Mode")) {
       const c = this.entries(node.self)
       const from = node.from
       const to = node.to
@@ -780,7 +773,7 @@ class Compiler {
         return a
       }
     }
-    if (Predicate.isTagged(node, "Seq")) {
+    if (P.isTagged(node, "Seq")) {
       // SAFETY: `buildsEntries` passes through a sequence only when it keeps one output, by index
       const i = node.output as number
       const steps = node.parsers.map((q, j) => (j === i ? this.entries(q) : this.compile(q, false)))
@@ -794,7 +787,7 @@ class Compiler {
         return out
       }
     }
-    if (Predicate.isTagged(node, "Repeat") || Predicate.isTagged(node, "Separated")) {
+    if (P.isTagged(node, "Repeat") || P.isTagged(node, "Separated")) {
       const pair = pairOf(node.self)
       if (pair !== undefined) return this.entriesLoop(node, pair)
       // Not reached (`buildsEntries` found the pair): build the pairs, then the object
@@ -830,7 +823,7 @@ class Compiler {
     // A streaming build's checkpoint holds the object built so far (see `repeat`)
     const resumable = this.resumable
     const site = new Key()
-    if (Predicate.isTagged(node, "Repeat")) {
+    if (P.isTagged(node, "Repeat")) {
       return (s) => {
         const at = s.pos
         const cp = resumable && s.resume !== undefined ? resumeEntries(s, site, at) : undefined
@@ -1176,7 +1169,7 @@ class Compiler {
       case "TakeUntilAny": {
         const { max, min } = node
         const bounded = min > 0 || max !== Infinity
-        const search: (s: State<Input>, from: number) => number = Predicate.isTagged(node, "TakeUntil")
+        const search: (s: State<Input>, from: number) => number = P.isTagged(node, "TakeUntil")
           ? (s, from) => indexOf(s, node.literal, from)
           : (s, from) => indexOfAny(s, node.literals, from)
         return (s) => {
@@ -1202,9 +1195,9 @@ class Compiler {
 
   tokenLiteral(p: ParserLike, node: NodeOf<"Literal">): Step {
     const lit = node.literal
-    const literalKind = Predicate.isString(lit) ? 0 : lit instanceof Uint8Array ? 1 : 2
+    const literalKind = P.isString(lit) ? 0 : lit instanceof Uint8Array ? 1 : 2
     if (this.kind === 0) {
-      if (!Predicate.isString(lit)) return this.fallback(p, node, "byte or array literal on string input")
+      if (!P.isString(lit)) return this.fallback(p, node, "byte or array literal on string input")
       const str = lit
       const len = str.length
       if (node.caseless) {
@@ -1222,7 +1215,7 @@ class Compiler {
       }
       return stringLiteral(str, str)
     }
-    const bytes = Predicate.isString(lit) ? new TextEncoder().encode(lit) : lit instanceof Uint8Array ? lit : undefined
+    const bytes = P.isString(lit) ? new TextEncoder().encode(lit) : lit instanceof Uint8Array ? lit : undefined
     if (bytes === undefined) return this.fallback(p, node, "array literal on byte input")
     const len = bytes.length
     const sameKind = literalKind === 1 && !node.caseless
@@ -1350,7 +1343,7 @@ class Compiler {
           }
         }
         const encoded = enc.encode(lit)
-        if (Predicate.isString(encoded)) return stringLiteral(encoded, lit)
+        if (P.isString(encoded)) return stringLiteral(encoded, lit)
         const bytes: Uint8Array = encoded
         const len = bytes.length
         if (len === 1) {
@@ -1637,8 +1630,8 @@ class Compiler {
 
 /** How far past the cursor a token parser may read: its literals' length in UTF-8 at most, or `Margin`. */
 const marginOf = (node: TokenNode): number => {
-  if (Predicate.isTagged(node, "Literal") || Predicate.isTagged(node, "TakeUntil")) return node.literal.length * 4
-  if (Predicate.isTagged(node, "TakeUntilAny")) return Math.max(0, ...node.literals.map((lit) => lit.length)) * 4
+  if (P.isTagged(node, "Literal") || P.isTagged(node, "TakeUntil")) return node.literal.length * 4
+  if (P.isTagged(node, "TakeUntilAny")) return Math.max(0, ...node.literals.map((lit) => lit.length)) * 4
   return Margin
 }
 

@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Stream from "effect/Stream"
-import { expect, it } from "vite-plus/test"
+import { expect, it } from "@effect/vitest"
 import {
   Ascii,
   Compiler,
@@ -19,111 +19,115 @@ import {
   Token
 } from "../src/index.js"
 
-it("guide examples behave as documented", () => {
-  const point = Parser.gen(function* () {
-    yield* Token.literal("(")
-    const x = yield* Ascii.decInt
-    yield* Token.literal(",")
-    const y = yield* Ascii.decInt
-    yield* Token.literal(")")
-    return { x, y }
-  })
-  expect(Parser.parse(point, "(1,-2)")).toEqual(Result.succeed({ x: 1, y: -2 }))
-  const r = Parser.parse(point, "(1;-2)")
-  expect(Result.isFailure(r) && r.failure.message).toBe(
-    ["Parse error at line 1, column 3:", "1 | (1;-2)", "  |   ^", 'expected digit or ",", found ";"'].join("\n")
-  )
-
-  expect(Parser.parsePartial(Ascii.digit1, "123")).toEqual(
-    Result.succeed({ _tag: "Incomplete", needed: Option.some(1) })
-  )
-
-  const lexeme = Compiler.jit(Parser.preceded(Ascii.multispace0, Ascii.alpha1))
-  expect(Parser.parsePartial(lexeme, "let x = 1", { offset: 3 })).toEqual(
-    Result.succeed({ _tag: "Done", value: "x", offset: 5 })
-  )
-  expect(Parser.parsePeek(lexeme, "let x = 1", { offset: 0 })).toEqual(Result.succeed([" x = 1", "let"]))
-
-  class Radix extends Context.Service<Radix, number>()("Radix") {}
-  const number = Parser.service(Radix).pipe(
-    Parser.flatMap((radix) => Ascii.alphanumeric1.pipe(Parser.map((s) => parseInt(s, radix))))
-  )
-  expect(Parser.parseSync(Parser.provideService(number, Radix, 16), "ff")).toBe(255)
-  expect(Effect.runSync(Parser.parseEffect(number, "777").pipe(Effect.provideService(Radix, 8)))).toBe(511)
-
-  const SchemaPoint = Schema.Struct({ x: Schema.Int, y: Schema.Int }).pipe(
-    ParserSchema.annotate({ prefix: "(", separator: ",", suffix: ")", whitespace: true })
-  )
-  const Config = Schema.Struct({
-    name: Schema.String,
-    origin: SchemaPoint,
-    color: Schema.optionalKey(
-      Schema.Int.pipe(ParserSchema.annotate({ parser: Ascii.hexUint, print: (n) => n.toString(16), prefix: "#" }))
-    )
-  }).pipe(ParserSchema.annotate({ separator: ";", keySeparator: "=" }))
-  const config = ParserSchema.toParser(Config)
-  expect(Parser.parse(config, "origin=( 1, -2 );name=main;color=#ff")).toEqual(
-    Result.succeed({ name: "main", origin: { x: 1, y: -2 }, color: 255 })
-  )
-  const badConfig = Parser.parse(config, "name=main;origin=(1,x)")
-  expect(Result.isFailure(badConfig) && badConfig.failure.message).toBe(
-    [
-      "Parse error at line 1, column 21:",
-      "1 | name=main;origin=(1,x)",
-      "  |                     ^",
-      'expected one of "+-" or digit, found "x"'
-    ].join("\n")
-  )
-  expect(ParserSchema.toPrinter(Config)({ name: "main", origin: { x: 1, y: -2 }, color: 255 })).toEqual(
-    Result.succeed("name=main;origin=(1,-2);color=#ff")
-  )
-
-  class OutOfRange extends Schema.TaggedError<OutOfRange, { readonly brand: unique symbol }>()("OutOfRange", {
-    value: Schema.Finite
-  }) {}
-  const port: Parser.Parser<number, string | OutOfRange> = Ascii.decUint.pipe(
-    Parser.filterOrFail(
-      (n) => n < 65536,
-      (value) => new OutOfRange({ value })
-    )
-  )
-  const e = Parser.parse(port, "70000")
-  expect(Result.isFailure(e) && e.failure.cause).toBeInstanceOf(OutOfRange)
-
-  const line = Parser.terminated(Ascii.decInt, Token.literal("\n"))
-  expect(
-    Effect.runSync(Stream.make("1\n2", "3\n", "4\n").pipe(ParserStream.parseMany(line), Stream.runCollect))
-  ).toEqual([1, 23, 4])
-
-  type Tree = ReadonlyArray<Tree>
-  const tree: Parser.Parser<Tree> = Parser.delimited(
-    Token.literal("["),
-    Parser.separated(
-      Parser.suspend(() => tree),
-      Token.literal(",")
-    ),
-    Token.literal("]")
-  )
-  expect(Parser.parseSync(tree, "[[],[[]]]")).toEqual([[], [[]]])
-  const upper = Parser.make<string>((state) => {
-    const c = state.input.charCodeAt(state.pos)
-    if (c >= 65 && c <= 90) {
-      state.pos++
-      return String.fromCharCode(c)
-    }
-    return state.atEnd() ? state.eoi("Token", ["uppercase letter"], 1) : state.backtrack("Token", ["uppercase letter"])
-  })
-  expect(Parser.parseSync(Parser.repeat(upper), "AB")).toEqual(["A", "B"])
-  const twice = <A>(p: Parser.Parser<A>) =>
-    Parser.combinator([p], ([step]) => (state) => {
-      const a = step(state)
-      if (a === Input.Fail) return Input.Fail
-      const b = step(state)
-      return b === Input.Fail ? Input.Fail : ([a, b] as const)
+it.effect("guide examples behave as documented", () =>
+  Effect.gen(function* () {
+    const point = Parser.gen(function* () {
+      yield* Token.literal("(")
+      const x = yield* Ascii.decInt
+      yield* Token.literal(",")
+      const y = yield* Ascii.decInt
+      yield* Token.literal(")")
+      return { x, y }
     })
-  expect(Parser.parseSync(twice(Token.oneOf("ab")), "ba")).toEqual(["b", "a"])
-  expect(Parser.parseSync(Compiler.jit(twice(Token.oneOf("ab"))), "ba")).toEqual(["b", "a"])
-})
+    expect(Parser.parse(point, "(1,-2)")).toEqual(Result.succeed({ x: 1, y: -2 }))
+    const r = Parser.parse(point, "(1;-2)")
+    expect(Result.isFailure(r) && r.failure.message).toBe(
+      ["Parse error at line 1, column 3:", "1 | (1;-2)", "  |   ^", 'expected digit or ",", found ";"'].join("\n")
+    )
+
+    expect(Parser.parsePartial(Ascii.digit1, "123")).toEqual(
+      Result.succeed({ _tag: "Incomplete", needed: Option.some(1) })
+    )
+
+    const lexeme = Compiler.jit(Parser.preceded(Ascii.multispace0, Ascii.alpha1))
+    expect(Parser.parsePartial(lexeme, "let x = 1", { offset: 3 })).toEqual(
+      Result.succeed({ _tag: "Done", value: "x", offset: 5 })
+    )
+    expect(Parser.parsePeek(lexeme, "let x = 1", { offset: 0 })).toEqual(Result.succeed([" x = 1", "let"]))
+
+    class Radix extends Context.Service<Radix, number>()("Radix") {}
+    const number = Parser.service(Radix).pipe(
+      Parser.flatMap((radix) => Ascii.alphanumeric1.pipe(Parser.map((s) => parseInt(s, radix))))
+    )
+    expect(Parser.parseSync(Parser.provideService(number, Radix, 16), "ff")).toBe(255)
+    expect(yield* Parser.parseEffect(number, "777").pipe(Effect.provideService(Radix, 8))).toBe(511)
+
+    const SchemaPoint = Schema.Struct({ x: Schema.Int, y: Schema.Int }).pipe(
+      ParserSchema.annotate({ prefix: "(", separator: ",", suffix: ")", whitespace: true })
+    )
+    const Config = Schema.Struct({
+      name: Schema.String,
+      origin: SchemaPoint,
+      color: Schema.optionalKey(
+        Schema.Int.pipe(ParserSchema.annotate({ parser: Ascii.hexUint, print: (n) => n.toString(16), prefix: "#" }))
+      )
+    }).pipe(ParserSchema.annotate({ separator: ";", keySeparator: "=" }))
+    const config = ParserSchema.toParser(Config)
+    expect(Parser.parse(config, "origin=( 1, -2 );name=main;color=#ff")).toEqual(
+      Result.succeed({ name: "main", origin: { x: 1, y: -2 }, color: 255 })
+    )
+    const badConfig = Parser.parse(config, "name=main;origin=(1,x)")
+    expect(Result.isFailure(badConfig) && badConfig.failure.message).toBe(
+      [
+        "Parse error at line 1, column 21:",
+        "1 | name=main;origin=(1,x)",
+        "  |                     ^",
+        'expected one of "+-" or digit, found "x"'
+      ].join("\n")
+    )
+    expect(ParserSchema.toPrinter(Config)({ name: "main", origin: { x: 1, y: -2 }, color: 255 })).toEqual(
+      Result.succeed("name=main;origin=(1,-2);color=#ff")
+    )
+
+    class OutOfRange extends Schema.TaggedError<OutOfRange, { readonly brand: unique symbol }>()("OutOfRange", {
+      value: Schema.Finite
+    }) {}
+    const port: Parser.Parser<number, string | OutOfRange> = Ascii.decUint.pipe(
+      Parser.filterOrFail(
+        (n) => n < 65536,
+        (value) => new OutOfRange({ value })
+      )
+    )
+    const e = Parser.parse(port, "70000")
+    expect(Result.isFailure(e) && Option.getOrUndefined(e.failure.cause)).toBeInstanceOf(OutOfRange)
+
+    const line = Parser.terminated(Ascii.decInt, Token.literal("\n"))
+    expect(yield* Stream.make("1\n2", "3\n", "4\n").pipe(ParserStream.parseMany(line), Stream.runCollect)).toEqual([
+      1, 23, 4
+    ])
+
+    type Tree = ReadonlyArray<Tree>
+    const tree: Parser.Parser<Tree> = Parser.delimited(
+      Token.literal("["),
+      Parser.separated(
+        Parser.suspend(() => tree),
+        Token.literal(",")
+      ),
+      Token.literal("]")
+    )
+    expect(Parser.parseSync(tree, "[[],[[]]]")).toEqual([[], [[]]])
+    const upper = Parser.make<string>((state) => {
+      const c = state.input.charCodeAt(state.pos)
+      if (c >= 65 && c <= 90) {
+        state.pos++
+        return String.fromCharCode(c)
+      }
+      return state.atEnd()
+        ? state.eoi("Token", ["uppercase letter"], 1)
+        : state.backtrack("Token", ["uppercase letter"])
+    })
+    expect(Parser.parseSync(Parser.repeat(upper), "AB")).toEqual(["A", "B"])
+    const twice = <A>(p: Parser.Parser<A>) =>
+      Parser.combinator([p], ([step]) => (state) => {
+        const a = step(state)
+        if (a === Input.Fail) return Input.Fail
+        const b = step(state)
+        return b === Input.Fail ? Input.Fail : ([a, b] as const)
+      })
+    expect(Parser.parseSync(twice(Token.oneOf("ab")), "ba")).toEqual(["b", "a"])
+    expect(Parser.parseSync(Compiler.jit(twice(Token.oneOf("ab"))), "ba")).toEqual(["b", "a"])
+  })
+)
 
 it("guide Unicode examples behave as documented", () => {
   const assignment = <I extends string | Uint8Array>(T: Text.TextParsers<I>) =>
@@ -214,65 +218,72 @@ it("guide hoisted generator example behaves like the inline one", () => {
   })
 })
 
-it("Syntax examples behave as documented", () => {
-  const name = Syntax.node(Ascii.alpha1, "name")
-  const number = Syntax.node(Ascii.decInt, "number")
-  const pair = Syntax.node(
-    Parser.separatedPair(Syntax.field(name, "key"), Syntax.token(Token.literal("=")), Syntax.field(number, "value")),
-    "pair"
-  )
-  const config = Parser.separated(pair, Token.literal("\n"))
+it.effect("Syntax examples behave as documented", () =>
+  Effect.gen(function* () {
+    const name = Syntax.node(Ascii.alpha1, "name")
+    const number = Syntax.node(Ascii.decInt, "number")
+    const pair = Syntax.node(
+      Parser.separatedPair(Syntax.field(name, "key"), Syntax.token(Token.literal("=")), Syntax.field(number, "value")),
+      "pair"
+    )
+    const config = Parser.separated(pair, Token.literal("\n"))
 
-  const tree = Syntax.parse(config, "width=80\nheight=24")
-  expect(String(tree.root)).toBe("(document (pair key: (name) value: (number)) (pair key: (name) value: (number)))")
-  const node = tree.descendantAt(16)
-  expect([node.kind, node.text, node.value]).toEqual(["number", "24", 24])
-  expect(node.parent?.childByField("key")?.text).toBe("height")
-  expect(tree.lineColumn(node.start)).toEqual({ line: 2, column: 8 })
-  expect(tree.value).toEqual(
-    Option.some([
-      ["width", 80],
-      ["height", 24]
-    ])
-  )
+    const tree = Syntax.parse(config, "width=80\nheight=24")
+    expect(String(tree.root)).toBe("(document (pair key: (name) value: (number)) (pair key: (name) value: (number)))")
+    const node = tree.descendantAt(16)
+    expect([node.kind, node.text, node.value]).toEqual(["number", "24", 24])
+    expect(
+      node.parent.pipe(
+        Option.flatMap((pair) => pair.childByField("key")),
+        Option.map((key) => key.text)
+      )
+    ).toEqual(Option.some("height"))
+    expect(tree.lineColumn(node.start)).toEqual({ line: 2, column: 8 })
+    expect(tree.value).toEqual(
+      Option.some([
+        ["width", 80],
+        ["height", 24]
+      ])
+    )
 
-  const edited = Syntax.replace(tree, 6, 8, "100")
-  expect(edited.value).toEqual(
-    Option.some([
-      ["width", 100],
-      ["height", 24]
-    ])
-  )
-  expect(edited.reused).toBe(2)
+    const edited = Syntax.replace(tree, 6, 8, "100")
+    expect(edited.value).toEqual(
+      Option.some([
+        ["width", 100],
+        ["height", 24]
+      ])
+    )
+    expect(edited.reused).toBe(2)
 
-  // The module's own example
-  const ws = Ascii.multispace0
-  const n = Syntax.node(Ascii.decInt, "number")
-  const list = Syntax.node(
-    Parser.delimited(
-      Token.literal("["),
-      Parser.separated(Parser.delimited(ws, n, ws), Token.literal(",")),
-      Token.literal("]")
-    ),
-    "list"
-  )
-  const t = Syntax.parse(list, "[1, 2, 3]")
-  expect(String(t.root)).toBe("(list (number) (number) (number))")
-  expect(t.root.descendantAt(4).text).toBe("2")
-  const e = Syntax.replace(t, 4, 5, "20")
-  expect(e.root.namedChild(1)?.value).toBe(20)
-  expect(e.reused).toBe(2)
-  expect(Syntax.reparse(Syntax.parse(n, "12"), "123", [{ start: 2, oldEnd: 2, newEnd: 3 }]).root.value).toBe(123)
-  const comma = Syntax.token(Token.literal(","))
-  expect(Syntax.parse(comma, ",").root.child(0)?.kind).toBe(",")
-  // "Untrusted streams": a stream over `maxBufferSize` fails with its own tagged error
-  const unterminated = Parser.terminated(Token.takeTill("\n"), Token.literal("\n"))
-  const tooLarge = Stream.make("no newline, ", "ever").pipe(
-    ParserStream.parseMany(unterminated, { maxBufferSize: 8 }),
-    Stream.runCollect,
-    Effect.catchTag("BufferLimitError", (e) => Effect.fail(`payload too large: ${e.size} > ${e.limit} bytes`)),
-    Effect.flip
-  )
-  expect(Effect.runSync(tooLarge)).toBe("payload too large: 12 > 8 bytes")
-  expect(ParserStream.defaultMaxBufferSize).toBe(64 * 1024 * 1024)
-})
+    // The module's own example
+    const ws = Ascii.multispace0
+    const n = Syntax.node(Ascii.decInt, "number")
+    const list = Syntax.node(
+      Parser.delimited(
+        Token.literal("["),
+        Parser.separated(Parser.delimited(ws, n, ws), Token.literal(",")),
+        Token.literal("]")
+      ),
+      "list"
+    )
+    const t = Syntax.parse(list, "[1, 2, 3]")
+    expect(String(t.root)).toBe("(list (number) (number) (number))")
+    expect(t.root.descendantAt(4).text).toBe("2")
+    const e = Syntax.replace(t, 4, 5, "20")
+    expect(Option.map(e.root.namedChild(1), (node) => node.value)).toEqual(Option.some(20))
+    expect(e.reused).toBe(2)
+    expect(Syntax.reparse(Syntax.parse(n, "12"), "123", [{ start: 2, oldEnd: 2, newEnd: 3 }]).root.value).toBe(123)
+    const comma = Syntax.token(Token.literal(","))
+    expect(Option.map(Syntax.parse(comma, ",").root.child(0), (node) => node.kind)).toEqual(Option.some(","))
+    // "Untrusted streams": a stream over `maxBufferSize` fails with its own tagged error
+    const unterminated = Parser.terminated(Token.takeTill("\n"), Token.literal("\n"))
+    const tooLarge = Stream.make("no newline, ", "ever").pipe(
+      ParserStream.parseMany(unterminated, { maxBufferSize: 8 }),
+      Stream.runCollect,
+      Effect.catchTag("BufferLimitError", (e) => Effect.fail(`payload too large: ${e.size} > ${e.limit} bytes`)),
+      Effect.flip
+    )
+    expect(yield* tooLarge).toBe("payload too large: 12 > 8 bytes")
+    expect(ParserStream.defaultMaxBufferSize).toBe(64 * 1024 * 1024)
+  })
+)

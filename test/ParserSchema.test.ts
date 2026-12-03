@@ -1,12 +1,13 @@
-import * as Record from "effect/Record"
+import * as Option from "effect/Option"
+import * as R from "effect/Record"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import * as SchemaIssue from "effect/SchemaIssue"
 import * as SchemaTransformation from "effect/SchemaTransformation"
-import { assert, describe, expect, it } from "vite-plus/test"
+import { assert, describe, expect, it } from "@effect/vitest"
 import { Ascii, Parser, ParserSchema, Token } from "../src/index.js"
 import { mutations } from "./generators.js"
-import { expectFailure, expectSuccess } from "./utils.js"
+import { expectFailure, expectSuccess, some } from "./utils.js"
 
 const success = <A, E>(result: Result.Result<A, E>): A => {
   assert(Result.isSuccess(result))
@@ -186,7 +187,7 @@ describe("ParserSchema.toParser", () => {
       )
       expectSuccess(p, "1,2", [1, 2])
       const e = expectFailure(p, "1,2,3")
-      expect(e.cause).toBeInstanceOf(Schema.SchemaError)
+      expect(some(e.cause)).toBeInstanceOf(Schema.SchemaError)
     })
   })
 
@@ -217,7 +218,7 @@ describe("ParserSchema.toParser", () => {
       )
       expectSuccess(p, "a: 1, b c : 2", { a: 1, "b c": 2 })
       expectSuccess(p, "", {})
-      expect(Record.keys(success(Parser.parse(p, "__proto__:1")))).toEqual(["__proto__"])
+      expect(R.keys(success(Parser.parse(p, "__proto__:1")))).toEqual(["__proto__"])
     })
 
     it("parses records with known keys", () => {
@@ -279,7 +280,7 @@ describe("ParserSchema.toParser", () => {
       const Word = Schema.String.pipe(annotate(Ascii.alpha1), Schema.check(Schema.isMaxLength(3)))
       const p = toParser(Schema.Tuple([Word, Word]).pipe(annotate({ separator: " " })))
       expectSuccess(p, "ab cde", ["ab", "cde"])
-      expect(expectFailure(p, "ab cdef").cause).toBeInstanceOf(Schema.SchemaError)
+      expect(some(expectFailure(p, "ab cdef").cause)).toBeInstanceOf(Schema.SchemaError)
     })
 
     it("reads the annotation from a checked schema", () => {
@@ -294,7 +295,7 @@ describe("ParserSchema.toParser", () => {
         [ParserSchema.annotationKey]: Token.takeWhile(Ascii.isAlpha, { min: 1 })
       })
       expectSuccess(toParser(Yes), "yes", "yes")
-      expect(expectFailure(toParser(Yes), "no").cause).toBeInstanceOf(Schema.SchemaError)
+      expect(some(expectFailure(toParser(Yes), "no").cause)).toBeInstanceOf(Schema.SchemaError)
     })
 
     it("turns an annotated parser's causes into schema errors", () => {
@@ -302,7 +303,7 @@ describe("ParserSchema.toParser", () => {
         annotate(Parser.tryMap(Ascii.decUint, (n) => (n % 2 === 0 ? Result.succeed(n) : Result.fail("odd"))))
       )
       const e = expectFailure(toParser(Even), "3")
-      expect(e.cause).toBeInstanceOf(Schema.SchemaError)
+      expect(some(e.cause)).toBeInstanceOf(Schema.SchemaError)
       expect(e.message).toContain("odd")
     })
 
@@ -324,7 +325,7 @@ describe("ParserSchema.toParser", () => {
     it("passes an annotated parser's schema errors through", () => {
       const error = new Schema.SchemaError(new SchemaIssue.InvalidValue({ message: "nope" }))
       const p = toParser(Schema.Int.pipe(annotate(Parser.fail(error))))
-      expect(expectFailure(p, "").cause).toBe(error)
+      expect(expectFailure(p, "").cause).toEqual(Option.some(error))
       const other = toParser(Schema.Int.pipe(annotate(Parser.fail({ message: "boom" }))))
       expect(expectFailure(other, "").message).toContain("boom")
     })
@@ -366,7 +367,7 @@ describe("ParserSchema.toParser", () => {
       const p = toParser(Schema.Int.check(Schema.isGreaterThan(0)))
       const e = expectFailure(p, "0")
       expect(e.kind).toBe("Verify")
-      expect(e.cause).toBeInstanceOf(Schema.SchemaError)
+      expect(some(e.cause)).toBeInstanceOf(Schema.SchemaError)
       expect(e.message).toContain("Expected a value greater than 0")
     })
   })

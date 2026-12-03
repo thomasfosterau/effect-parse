@@ -1,6 +1,6 @@
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
-import { describe, expect, it } from "vite-plus/test"
+import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Stream from "effect/Stream"
 import { Binary, Bits, Parser, ParserStream, Token } from "../src/index.js"
@@ -106,17 +106,19 @@ describe("Binary", () => {
     expectSuccess(Binary.beU16, backing.subarray(2), 0x0102)
   })
 
-  it("reads each state's own input, streamed in chunks", () => {
-    const bytes = new Uint8Array(Array.from({ length: 64 }, (_, i) => (i * 37) & 255))
-    const expected = Array.from(
-      { length: 16 },
-      (_, i) => ((bytes[4 * i] << 24) | (bytes[4 * i + 1] << 16) | (bytes[4 * i + 2] << 8) | bytes[4 * i + 3]) >>> 0
-    )
-    const chunks = Array.from({ length: 13 }, (_, i) => bytes.subarray(i * 5, i * 5 + 5))
-    const out = Effect.runSync(Stream.fromIterable(chunks).pipe(ParserStream.parseAll(Parser.repeat(Binary.beU32))))
-    expect(out).toEqual(expected)
-    expectSuccess(Parser.repeat(Binary.beU32), bytes.subarray(4), expected.slice(1))
-  })
+  it.effect("reads each state's own input, streamed in chunks", () =>
+    Effect.gen(function* () {
+      const bytes = new Uint8Array(Array.from({ length: 64 }, (_, i) => (i * 37) & 255))
+      const expected = Array.from(
+        { length: 16 },
+        (_, i) => ((bytes[4 * i] << 24) | (bytes[4 * i + 1] << 16) | (bytes[4 * i + 2] << 8) | bytes[4 * i + 3]) >>> 0
+      )
+      const chunks = Array.from({ length: 13 }, (_, i) => bytes.subarray(i * 5, i * 5 + 5))
+      const out = yield* Stream.fromIterable(chunks).pipe(ParserStream.parseAll(Parser.repeat(Binary.beU32)))
+      expect(out).toEqual(expected)
+      expectSuccess(Parser.repeat(Binary.beU32), bytes.subarray(4), expected.slice(1))
+    })
+  )
 
   it("partial", () => {
     expect(Parser.parsePartial(Binary.beU32, b(1, 2))).toEqual(

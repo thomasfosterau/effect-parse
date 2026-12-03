@@ -1,6 +1,6 @@
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
-import { describe, expect, it } from "vite-plus/test"
+import { describe, expect, it } from "@effect/vitest"
 import { Ascii, Parser, Token } from "../src/index.js"
 import { expectFailure, expectSuccess, peek } from "./utils.js"
 
@@ -87,7 +87,7 @@ describe("Ascii", () => {
       expectSuccess(Ascii.decUint, "12345", 12345)
       expectFailure(Ascii.decUint, "-1")
       const err = expectFailure(Ascii.decUint, "99999999999999999999")
-      expect(err.cause).toBe("integer overflow")
+      expect(err.cause).toEqual(Option.some("integer overflow"))
     })
 
     it("decInt", () => {

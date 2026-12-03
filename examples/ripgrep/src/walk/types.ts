@@ -6,7 +6,7 @@
  */
 import * as Arr from "effect/Array"
 import * as Order from "effect/Order"
-import * as Predicate from "effect/Predicate"
+import * as P from "effect/Predicate"
 import * as Result from "effect/Result"
 import type { TypeRule } from "../cli/args.ts"
 import { defaultTypes } from "./defaultTypes.ts"
@@ -55,7 +55,7 @@ const add = (defs: Map<string, Array<string>>, value: string): string | undefine
   if (colon <= 0) return `invalid definition (format is type:glob, e.g., html:*.html): ${value}`
   const name = value.slice(0, colon)
   const globs = specGlobs(defs, value.slice(colon + 1))
-  if (Predicate.isString(globs)) return globs
+  if (P.isString(globs)) return globs
   defs.set(name, [...(defs.get(name) ?? []), ...globs])
   return undefined
 }

@@ -12,7 +12,8 @@
  *
  * Run with `pnpm build && pnpm bench`.
  */
-import * as Predicate from "effect/Predicate"
+import * as P from "effect/Predicate"
+import * as Option from "effect/Option"
 import { Compiler, Encoding, Parser, Text } from "@thomasfosterau/effect-parse"
 import { json } from "../examples/json.ts"
 import { jsonGrammar as fastJsonGrammar } from "../examples/json-fast.ts"
@@ -31,7 +32,10 @@ type Backend = (typeof backends)[number]
 /** A separate parser object per backend, since compilation is per parser. */
 const variant = <P extends Parser.Parser.Any>(p: P, backend: Backend): P => {
   // SAFETY: `named` returns a copy of `p` with the same step and description, so the same parser type
-  const copy = Parser.named(p, p.name ?? "json") as P
+  const copy = Parser.named(
+    p,
+    Option.getOrElse(p.name, () => "json")
+  ) as P
   // SAFETY: `Compiler.jit` and `Compiler.closure` return the parser they are given
   return backend === "interpreted" ? copy : (Compiler[backend](copy) as P)
 }
@@ -57,7 +61,7 @@ const grammars = [
  * it copied into its memory, which the same string parsed again would reuse).
  */
 const twin = (input: string | Uint8Array): string | Uint8Array =>
-  Predicate.isString(input) ? JSON.parse(JSON.stringify(input)) : input.slice()
+  P.isString(input) ? JSON.parse(JSON.stringify(input)) : input.slice()
 let turn = 0
 
 for (const [group, grammar, input] of grammars) {

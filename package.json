@@ -111,6 +111,7 @@
     "@effect/language-service": "catalog:",
     "@effect/platform-node-shared": "catalog:",
     "@effect/tsgo": "catalog:",
+    "@effect/vitest": "catalog:",
     "@enfect/oxlint": "catalog:",
     "@thomasfosterau/effect-bib": "catalog:",
     "@thomasfosterau/effect-ext": "catalog:",

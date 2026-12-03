@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test"
+import { describe, expect, it } from "@effect/vitest"
 import * as Arithmetic from "../examples/arithmetic.js"
 import * as Json from "../examples/json.js"
 import { jsonGrammar } from "../examples/json-text.js"

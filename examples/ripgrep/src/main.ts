@@ -9,7 +9,7 @@ import * as Fs from "node:fs"
 import * as Os from "node:os"
 import * as Path from "node:path"
 import type { Worker } from "node:worker_threads"
-import * as Predicate from "effect/Predicate"
+import * as P from "effect/Predicate"
 import * as Result from "effect/Result"
 import * as Cli from "./cli/args.ts"
 import type { Args } from "./cli/args.ts"
@@ -187,7 +187,7 @@ const makePrinter = (c: Omit<PrintContext, "colors">): Result.Result<Plan, strin
   const out = new Output(fd, args.blockBuffered === false || (args.blockBuffered === undefined && env.stdoutIsTty))
   // ripgrep checks --colors even when colours are off.
   const specs = Color.parseSpecs(args.colors)
-  if (Predicate.isString(specs)) return Result.fail(`error parsing flag --colors: ${specs}`)
+  if (P.isString(specs)) return Result.fail(`error parsing flag --colors: ${specs}`)
   const context = { ...c, colors: usesColor(args, env) ? specs : undefined }
   const mode = args.onlyMatching && args.mode === "count" ? "countMatches" : args.mode
   if (mode === "json") {

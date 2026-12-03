@@ -85,14 +85,9 @@ export default defineConfig({
       // express (the interpreter's erased step boundary, input kinds known at
       // run time, deliberate type lies in tests).
       "effect/casting-awareness": "off",
-      // Hard-codes abbreviations (`Arr`, `P`, `R`, …) with no options, so it is
-      // unsatisfiable under the full-name convention (`import * as Option from
-      // "effect/Option"`) this library shares with its consumers.
-      "effect/prefer-namespace-imports": "off",
-      "typescript/no-explicit-any": "off",
-      "typescript/no-empty-object-type": "off",
-      "typescript/ban-ts-comment": "off",
-      "unicorn/no-empty-file": "off",
+      // Effect modules as namespaces, under the rule's aliases (`Arr`, `P`,
+      // `R`, `Str`, `Eq`, `Bool`) where it has one.
+      "effect/prefer-namespace-imports": "error",
       "vite-plus/prefer-vite-plus-imports": "error",
       // The suites assert through local helpers (`expectSuccess`,
       // `ok` / `fails`, the differential `same*` / `differential` runners) and
@@ -100,6 +95,11 @@ export default defineConfig({
       "vitest/expect-expect": [
         "error",
         { assertFunctionNames: ["expect*", "assert*", "*.assert*", "ok", "fails", "same*", "differential"] }
+      ],
+      // The suites register their Effect tests through @effect/vitest.
+      "vitest/no-standalone-expect": [
+        "error",
+        { additionalTestBlockFunctions: ["it.effect", "it.effect.each", "it.live"] }
       ],
       // `expect(actual, message)`: the second argument is Vitest's own
       // failure message, which the suites use to name the failing input.
@@ -277,15 +277,6 @@ export default defineConfig({
           "typescript/no-implied-eval": "off"
         }
       },
-      // `ParseError` and `ParserStream.ReadError` are published
-      // `Data.TaggedError` classes; moving them to `Schema.TaggedError`
-      // changes their public type for every consumer.
-      {
-        files: ["src/ParseError.ts", "src/ParserStream.ts"],
-        rules: {
-          "effect/avoid-data-tagged-error": "off"
-        }
-      },
       // The benchmarks are plain Node programs: they print a table, compare
       // against `JSON.parse` (the subject of the comparison), run their
       // Effect programs at the top level, and abort on a wrong result.
@@ -316,8 +307,7 @@ export default defineConfig({
           "effect/use-path-service": "off",
           "effect/avoid-sync-fs": "off",
           "effect/avoid-process-env": "off",
-          "effect/avoid-try-catch": "off",
-          "effect/prefer-option-over-null": "off"
+          "effect/avoid-try-catch": "off"
         }
       },
       // The jq example's evaluator implements jq's dynamically typed language
@@ -343,18 +333,14 @@ export default defineConfig({
           "effect/imperative-loops": "off",
           "effect/no-length-comparison": "off",
           "effect/prefer-arr-match": "off",
-          "effect/prefer-match-over-switch": "off",
           "effect/avoid-direct-tag-checks": "off",
           "effect/no-known-value-widening": "off",
           "effect/no-unknown-parameters": "off"
         }
       },
-      // A test body is the harness boundary the rule itself names as the
-      // place to run an Effect.
       {
         files: ["test/**"],
         rules: {
-          "effect/effect-run-in-body": "off",
           // The differential suites pick a compiler backend by name
           // (`Compiler[backend]` over `["closure", "jit"]`) to run every case
           // through each; the computed access is the point, and tsc already
@@ -432,10 +418,9 @@ export default defineConfig({
         files: ["vite.config.ts", "scripts/**", "examples/ripgrep/scripts/**"],
         rules: {
           "effect/avoid-node-imports": "off",
-          "effect/avoid-sync-fs": "off",
           "effect/avoid-process-env": "off",
-          // Plain Node build tooling (the dist guard): native loops, `.length`
-          // and `Object.fromEntries` are the idiom.
+          // Plain Node build tooling (the dist guard): native loops and
+          // `Object.fromEntries` are the idiom.
           "effect/imperative-loops": "off",
           // The dist guard is untyped JavaScript walking rolldown's ESTree
           // JSON: `typeof` probes, `throw` / `try` around a dynamic import and
@@ -446,13 +431,9 @@ export default defineConfig({
           "effect/avoid-try-catch": "off",
           "effect/avoid-direct-json": "off",
           "effect/prefer-arr-sort": "off",
-          "effect/no-length-comparison": "off",
-          "effect/prefer-arr-match": "off",
           "effect/avoid-native-object-helpers": "off",
           "effect/use-console-service": "off",
           "effect/use-filesystem-service": "off",
-          "effect/use-path-service": "off",
-          "effect/effect-promise-vs-trypromise": "off",
           // `...(process.env.X ? { x } : {})` is how a vitest option is left
           // unset under `exactOptionalPropertyTypes`.
           "effect/no-conditional-empty-object-spread": "off"

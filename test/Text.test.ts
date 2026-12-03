@@ -1,10 +1,10 @@
-import * as Record from "effect/Record"
-import * as Predicate from "effect/Predicate"
+import * as R from "effect/Record"
+import * as P from "effect/Predicate"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Stream from "effect/Stream"
-import { describe, expect, it } from "vite-plus/test"
+import { describe, expect, it } from "@effect/vitest"
 import { Compiler, Encoding, Parser, ParserStream, Text, Token } from "../src/index.js"
 import { jsonGrammar } from "../examples/json-text.js"
 import { expectFailure, expectSuccess, peek } from "./utils.js"
@@ -164,7 +164,7 @@ describe.each(sets)("Text.%s", (_, T, enc) => {
   it("partial input split inside a character is Incomplete", () => {
     const full = enc("é😀")
     // Cut each input in the middle of the emoji
-    const cut = Predicate.isString(full) ? full.slice(0, 2) : full.subarray(0, full.length - 1)
+    const cut = P.isString(full) ? full.slice(0, 2) : full.subarray(0, full.length - 1)
     expect(partial(T.alpha0, cut)).toMatchObject({ _tag: "Incomplete" })
     expect(partial(Parser.seq(T.any, T.any), cut)).toMatchObject({ _tag: "Incomplete" })
     expect(
@@ -175,7 +175,7 @@ describe.each(sets)("Text.%s", (_, T, enc) => {
     ).toMatchObject({ _tag: "Incomplete" })
     expect(partial(T.literal("é😀"), cut)).toMatchObject({ _tag: "Incomplete" })
     // ...but the same truncated input in complete mode is malformed
-    fails(T.any.pipe(Parser.zipRight(T.any)), Predicate.isString(full) ? full.slice(0, 2) : "x")
+    fails(T.any.pipe(Parser.zipRight(T.any)), P.isString(full) ? full.slice(0, 2) : "x")
     expect(partial(T.alpha1, enc("abc!"))).toEqual({ _tag: "Done", value: "abc", offset: enc("abc").length })
   })
 })
@@ -292,14 +292,16 @@ describe("Text over bytes", () => {
     expect(Encoding.sniff(new Uint8Array([0x41]))).toEqual(Option.none())
   })
 
-  it("streams bytes split inside characters", () => {
-    const bytes = encoders.utf8("αβγ\nδεζ\nηθ")
-    // One byte per chunk: every multi-byte character is split
-    const chunks = Array.from(bytes, (b) => new Uint8Array([b]))
-    const word = Parser.terminated(Text.utf8.alpha1, Text.utf8.multispace0)
-    const program = Stream.fromIterable(chunks).pipe(ParserStream.parseMany(word), Stream.runCollect)
-    expect(Effect.runSync(program)).toEqual(["αβγ", "δεζ", "ηθ"])
-  })
+  it.effect("streams bytes split inside characters", () =>
+    Effect.gen(function* () {
+      const bytes = encoders.utf8("αβγ\nδεζ\nηθ")
+      // One byte per chunk: every multi-byte character is split
+      const chunks = Array.from(bytes, (b) => new Uint8Array([b]))
+      const word = Parser.terminated(Text.utf8.alpha1, Text.utf8.multispace0)
+      const program = Stream.fromIterable(chunks).pipe(ParserStream.parseMany(word), Stream.runCollect)
+      expect(yield* program).toEqual(["αβγ", "δεζ", "ηθ"])
+    })
+  )
 })
 
 describe("UTF-8 strings sliced from a decoded ASCII run", () => {
@@ -310,10 +312,10 @@ describe("UTF-8 strings sliced from a decoded ASCII run", () => {
   const quote = (t: string): string => `"${t.replace(/["\\]/g, (c) => `\\${c}`)}"`
   const isList = (d: Doc): d is ReadonlyArray<Doc> => Array.isArray(d)
   const text = (d: Doc): string => {
-    if (Predicate.isString(d)) return quote(d)
-    if (Predicate.isNumber(d)) return `${d}`
+    if (P.isString(d)) return quote(d)
+    if (P.isNumber(d)) return `${d}`
     if (isList(d)) return `[${d.map(text).join(",")}]`
-    return `{${Record.toEntries(d)
+    return `{${R.toEntries(d)
       .map(([k, v]) => `${quote(k)}:${text(v)}`)
       .join(",")}}`
   }
@@ -353,12 +355,13 @@ describe("UTF-8 strings sliced from a decoded ASCII run", () => {
     )
   })
 
-  it.each(docs.map((d, i) => [i, d] as const))("document %i, streamed", (_, doc) => {
+  it.effect.each(docs.map((d, i) => [i, d] as const))("document %i, streamed", ([, doc]) => {
     const bytes = Encoding.utf8.encode(text(doc))
     const chunks = Array.from({ length: Math.ceil(bytes.length / 97) }, (_, i) => bytes.subarray(i * 97, (i + 1) * 97))
-    variants.forEach((v) => {
-      const out = Effect.runSync(Stream.fromIterable(chunks).pipe(ParserStream.parseAll(v)))
-      expect(out).toEqual(doc)
-    })
+    return Effect.forEach(
+      variants,
+      (v) => Effect.map(Stream.fromIterable(chunks).pipe(ParserStream.parseAll(v)), (out) => expect(out).toEqual(doc)),
+      { concurrency: 1, discard: true }
+    )
   })
 })

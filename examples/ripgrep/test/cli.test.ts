@@ -1,7 +1,7 @@
 import * as Fs from "node:fs"
 import * as Os from "node:os"
 import * as Path from "node:path"
-import * as Predicate from "effect/Predicate"
+import * as P from "effect/Predicate"
 import * as Result from "effect/Result"
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test"
 import * as Corpus from "../bench/corpus.ts"
@@ -54,7 +54,7 @@ const erg = (
     Fs.closeSync(fd)
   }
   // Without a worker URL the search runs on this thread, synchronously.
-  return { stdout: Fs.readFileSync(out, "utf8"), stderr, status: Predicate.isNumber(status) ? status : -1 }
+  return { stdout: Fs.readFileSync(out, "utf8"), stderr, status: P.isNumber(status) ? status : -1 }
 }
 
 // Command lines checked against ripgrep 14 byte for byte (stdout and exit

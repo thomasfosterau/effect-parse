@@ -53,7 +53,10 @@
           "newPromise": "warning",
           "nodeBuiltinImport": "warning",
           "unsafeEffectTypeAssertion": "warning"
-        }
+        },
+        // The suites run on @effect/vitest, which Effect marks unstable; only
+        // the tests may use it.
+        "overrides": [{ "include": ["test/**/*.ts"], "options": { "allowedUnstableApis": ["@effect/vitest"] } }]
       }
     ]
   }

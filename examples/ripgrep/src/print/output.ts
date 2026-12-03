@@ -6,7 +6,7 @@
  */
 import { Buffer } from "node:buffer"
 import * as Fs from "node:fs"
-import * as Predicate from "effect/Predicate"
+import * as P from "effect/Predicate"
 
 const encoder = new TextEncoder()
 
@@ -137,7 +137,7 @@ export class Output {
       try {
         offset += Fs.writeSync(this.fd, b, offset, b.length - offset)
       } catch (error) {
-        const code = Predicate.hasProperty(error, "code") ? error.code : undefined
+        const code = P.hasProperty(error, "code") ? error.code : undefined
         if (code === "EAGAIN") continue
         if (code === "EPIPE") {
           this.closed = true

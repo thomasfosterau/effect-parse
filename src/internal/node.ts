@@ -6,8 +6,8 @@
  * child's own step is always at hand for fallback, and recursion through
  * `Suspend` is just a reference.
  */
-import * as Predicate from "effect/Predicate"
-import type * as Option from "effect/Option"
+import * as P from "effect/Predicate"
+import * as Option from "effect/Option"
 import type * as Result from "effect/Result"
 import type { Encoding } from "../Encoding.js"
 import type { ErrMode, Input, State } from "../Input.js"
@@ -16,8 +16,11 @@ import type { Key } from "./key.js"
 /** The parts of a parser the compiler needs. */
 export interface ParserLike {
   readonly step: (state: State<any>) => unknown
-  readonly name: string | undefined
+  readonly name: Option.Option<string>
 }
+
+/** A parser's name, or `undefined` when it has none. */
+export const labelOf = (p: ParserLike): string | undefined => Option.getOrUndefined(p.name)
 
 type P = ParserLike
 type Step = (state: State<any>) => unknown
@@ -217,9 +220,9 @@ export const nodeOf = (p: ParserLike): Node => describedNode(p) ?? { _tag: "Opaq
 
 /** How a rejected argument reads in an error: never the argument's own text. */
 const describeArgument = (u: unknown): string =>
-  Predicate.isNumber(u) || Predicate.isBigInt(u) || u === undefined || u === null
+  P.isNumber(u) || P.isBigInt(u) || u === undefined || u === null
     ? String(u)
-    : Predicate.isString(u)
+    : P.isString(u)
       ? "a string"
       : "a value that is not a number"
 
@@ -245,7 +248,7 @@ export const bounds = (
   range: number | { readonly min?: number | undefined; readonly max?: number | undefined } | undefined
 ): Bounds => {
   if (range === undefined) return { min: 0, max: Infinity }
-  if (!Predicate.isObject(range)) {
+  if (!P.isObject(range)) {
     const count = checkCount(range)
     return { min: count, max: count }
   }
@@ -262,7 +265,7 @@ export const bounds = (
  * input units, and the JIT writes it into the source it compiles).
  */
 export const controlCode = (control: string | number, read: (s: string) => number): number => {
-  const code = Predicate.isString(control) ? read(control) : control
+  const code = P.isString(control) ? read(control) : control
   if (!Number.isSafeInteger(code) || code < 0)
     throw new RangeError(
       `invalid control character: expected a character or its code, got ${describeArgument(control)}`
@@ -278,8 +281,8 @@ export const controlCode = (control: string | number, read: (s: string) => numbe
  */
 export const scansFloat = (p: ParserLike, native: (enc: Encoding<any>) => boolean): boolean => {
   let taken = nodeOf(p)
-  while (Predicate.isTagged(taken, "Expected")) taken = nodeOf(taken.self)
-  if (!Predicate.isTagged(taken, "Taken")) return false
+  while (P.isTagged(taken, "Expected")) taken = nodeOf(taken.self)
+  if (!P.isTagged(taken, "Taken")) return false
   const enc = taken.encoding
   // Decimal notation is ASCII, which these encodings read unit by unit
   return enc === undefined || (native(enc) && enc.unit === 1 && enc.asciiCompatible)

@@ -29,10 +29,10 @@
  *
  * @since 0.1.0
  */
-import * as Predicate from "effect/Predicate"
-import type * as Context from "effect/Context"
-import * as Data from "effect/Data"
+import * as P from "effect/Predicate"
+import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
+import * as Schema from "effect/Schema"
 import { dual } from "effect/Function"
 import * as Stream from "effect/Stream"
 import type { BinaryInput, Input, Source } from "./Input.js"
@@ -90,12 +90,15 @@ export const defaultMaxBufferSize: number = 64 * 1024 * 1024
  * @category errors
  */
 export class BufferLimitError
-  extends /*#__PURE__*/ Data.TaggedError("BufferLimitError")<{
-    /** The `maxBufferSize` in force, in tokens. */
-    readonly limit: number
-    /** The tokens the runner held, or was about to hold (for `parseResponse`, the declared `Content-Length`). */
-    readonly size: number
-  }>
+  extends /*#__PURE__*/ Schema.TaggedError<BufferLimitError, { readonly BufferLimitError: unique symbol }>()(
+    "BufferLimitError",
+    {
+      /** The `maxBufferSize` in force, in tokens. */
+      limit: Schema.Finite,
+      /** The tokens the runner held, or was about to hold (for `parseResponse`, the declared `Content-Length`). */
+      size: Schema.Int
+    }
+  )
 {
   override get message(): string {
     return `the input is larger than maxBufferSize: ${this.size} tokens, limit ${this.limit}`
@@ -121,15 +124,56 @@ export interface BufferOptions {
    * {@link parseReadable} and {@link parseResponse} hold the whole input, so
    * they count all of it.
    */
-  readonly maxBufferSize?: number | undefined
+  readonly maxBufferSize?: number
 }
 
-/** The limit `options` asks for: a positive number of tokens, or `Infinity`. */
-const limitOf = (options: BufferOptions | undefined): number => {
-  const limit = options?.maxBufferSize ?? defaultMaxBufferSize
+/**
+ * The `maxBufferSize` the stream runners use when a call does not pass one:
+ * {@link defaultMaxBufferSize} (64 MiB) unless provided. An application
+ * sets its limit once, for every grammar built on effect-parse, with
+ * `Effect.provideService(ParserStream.MaxBufferSize, n)`; a
+ * `maxBufferSize` option still overrides it for one call.
+ *
+ * @example
+ * ```ts
+ * import { Effect, Stream } from "effect"
+ * import { Parser, ParserStream, Token } from "@thomasfosterau/effect-parse"
+ *
+ * const line = Parser.terminated(Token.takeTill("\n"), Token.literal("\n"))
+ *
+ * Stream.make("no newline, ", "ever").pipe(
+ *   ParserStream.parseMany(line),
+ *   Stream.runCollect,
+ *   Effect.provideService(ParserStream.MaxBufferSize, 8)
+ * ) // fails with a BufferLimitError
+ * ```
+ *
+ * @since 0.7.0
+ * @category references
+ */
+export const MaxBufferSize: Context.Reference<number> = /*#__PURE__*/ Context.Reference<number>(
+  "@thomasfosterau/effect-parse/ParserStream/MaxBufferSize",
+  { defaultValue: () => defaultMaxBufferSize }
+)
+
+const checkLimit = (limit: number): number => {
   if (!(limit > 0)) throw new RangeError("maxBufferSize must be a positive number of tokens, or Infinity")
   return limit
 }
+
+/**
+ * The limit a call asks for (a positive number of tokens, or `Infinity`),
+ * checked when the runner is built; `undefined` defers to
+ * {@link MaxBufferSize}, read when the runner runs.
+ */
+const optionLimit = (options: BufferOptions | undefined): number | undefined => {
+  const limit = options?.maxBufferSize
+  return limit === undefined ? undefined : checkLimit(limit)
+}
+
+/** The limit in force: the call's, else the context's {@link MaxBufferSize}. */
+const limitIn = <R>(option: number | undefined, context: Context.Context<R>): number =>
+  option ?? checkLimit(Context.get(context, MaxBufferSize))
 
 /**
  * Above this many unconsumed characters, {@link parseMany} stops retrying
@@ -170,7 +214,7 @@ class Pending<I extends Chunkable> {
   }
 
   append(chunk: I): void {
-    if (Predicate.isString(chunk)) {
+    if (P.isString(chunk)) {
       this.kind ??= 0
       this.text += chunk
     } else if (chunk instanceof Uint8Array) {
@@ -266,7 +310,7 @@ const noProgress = (input: Input, offset: number) =>
  */
 export interface ParseManyOptions<I> extends BufferOptions {
   /** The empty input, used to initialise the buffer (inferred from the first chunk if omitted). */
-  readonly empty?: Source<I> | undefined
+  readonly empty?: Source<I>
 }
 
 /**
@@ -332,65 +376,68 @@ export const parseMany: {
     parser: Parser<A, E, R, I>,
     options?: ParseManyOptions<I>
   ): Stream.Stream<A, E0 | ParseError.ParseError<E> | BufferLimitError, R0 | R> => {
-    const limit = limitOf(options)
-    return Stream.suspend(() => {
-      const step = parser.step
-      const pending = new Pending<I>()
-      // The checkpoints of the unfinished value, keyed by offsets into the unconsumed input
-      const checkpoints = new Resume.Checkpoints()
-      if (options?.empty !== undefined) pending.append(fromSource<I>(options.empty))
+    const option = optionLimit(options)
+    return Stream.unwrap(
+      Effect.map(Effect.context<never>(), (services) => {
+        const limit = limitIn(option, services)
+        const step = parser.step
+        const pending = new Pending<I>()
+        // The checkpoints of the unfinished value, keyed by offsets into the unconsumed input
+        const checkpoints = new Resume.Checkpoints()
+        if (options?.empty !== undefined) pending.append(fromSource<I>(options.empty))
 
-      const drain = (
-        context: any,
-        partial: boolean
-      ): Effect.Effect<Array<A>, ParseError.ParseError<E> | BufferLimitError> => {
-        const out: Array<A> = []
-        if (pending.isEmpty) return Effect.succeed(out)
-        const input = pending.input()
-        // One state for the whole buffer, reset before each value
-        const state = new State(input)
-        let offset = 0
-        while (offset < input.length) {
-          state.reset(offset, { partial, context })
-          state.resume = checkpoints
-          // A compiled `Incomplete` is the interpreter's: only an error needs the interpreted run
-          const a = Run.runOn(parser, step, state, false)
-          if (a === Fail) {
-            if (partial && state.mode === "Incomplete") break
+        const drain = (
+          context: any,
+          partial: boolean
+        ): Effect.Effect<Array<A>, ParseError.ParseError<E> | BufferLimitError> => {
+          const out: Array<A> = []
+          if (pending.isEmpty) return Effect.succeed(out)
+          const input = pending.input()
+          // One state for the whole buffer, reset before each value
+          const state = new State(input)
+          let offset = 0
+          while (offset < input.length) {
             state.reset(offset, { partial, context })
-            Run.runOn(parser, step, state)
-            return Effect.fail(ParseError.fromFailure<E>(input, state.reportedFailure(), state.mode, state.encoding))
+            state.resume = checkpoints
+            // A compiled `Incomplete` is the interpreter's: only an error needs the interpreted run
+            const a = Run.runOn(parser, step, state, false)
+            if (a === Fail) {
+              if (partial && state.mode === "Incomplete") break
+              state.reset(offset, { partial, context })
+              Run.runOn(parser, step, state)
+              return Effect.fail(ParseError.fromFailure<E>(input, state.reportedFailure(), state.mode, state.encoding))
+            }
+            if (state.pos === offset) return Effect.fail(noProgress(input, offset))
+            out.push(a)
+            offset = state.pos
           }
-          if (state.pos === offset) return Effect.fail(noProgress(input, offset))
-          out.push(a)
-          offset = state.pos
+          // Consuming input moves the offsets the checkpoints are keyed by
+          if (offset > 0) checkpoints.clear()
+          pending.consume(offset)
+          pending.attemptedWith(offset < input.length)
+          // Only what no value consumed counts: an unfinished value larger than the limit
+          const size = input.length - offset
+          return size > limit ? Effect.fail(new BufferLimitError({ limit, size })) : Effect.succeed(out)
         }
-        // Consuming input moves the offsets the checkpoints are keyed by
-        if (offset > 0) checkpoints.clear()
-        pending.consume(offset)
-        pending.attemptedWith(offset < input.length)
-        // Only what no value consumed counts: an unfinished value larger than the limit
-        const size = input.length - offset
-        return size > limit ? Effect.fail(new BufferLimitError({ limit, size })) : Effect.succeed(out)
-      }
 
-      const feed = (source: Source<I>) =>
-        Effect.flatMap(Effect.context<R>(), (context) =>
-          Effect.suspend((): Effect.Effect<Array<A>, ParseError.ParseError<E> | BufferLimitError> => {
-            pending.append(fromSource<I>(source))
-            // Over the limit, parse whatever the back-off says, so that complete values are not counted
-            return pending.due() || pending.size > limit ? drain(context, true) : Effect.succeed([])
-          })
+        const feed = (source: Source<I>) =>
+          Effect.flatMap(Effect.context<R>(), (context) =>
+            Effect.suspend((): Effect.Effect<Array<A>, ParseError.ParseError<E> | BufferLimitError> => {
+              pending.append(fromSource<I>(source))
+              // Over the limit, parse whatever the back-off says, so that complete values are not counted
+              return pending.due() || pending.size > limit ? drain(context, true) : Effect.succeed([])
+            })
+          )
+
+        const finish = Effect.flatMap(Effect.context<R>(), (context) => Effect.suspend(() => drain(context, false)))
+
+        return self.pipe(
+          Stream.mapEffect(feed),
+          Stream.flattenIterable,
+          Stream.concat(Stream.unwrap(Effect.map(finish, Stream.fromIterable)))
         )
-
-      const finish = Effect.flatMap(Effect.context<R>(), (context) => Effect.suspend(() => drain(context, false)))
-
-      return self.pipe(
-        Stream.mapEffect(feed),
-        Stream.flattenIterable,
-        Stream.concat(Stream.unwrap(Effect.map(finish, Stream.fromIterable)))
-      )
-    })
+      })
+    ).pipe(Stream.withSpan("ParserStream.parseMany", { attributes: { maxBufferSize: option } }))
   }
 )
 
@@ -424,7 +471,7 @@ class Incremental<A, E, I extends Chunkable> {
   }
 
   private append(chunk: I): void {
-    if (Predicate.isString(chunk)) {
+    if (P.isString(chunk)) {
       this.kind ??= 0
       this.text += chunk
       this.length += chunk.length
@@ -580,9 +627,10 @@ export const parseAll: {
     parser: Parser<A, E, R, I>,
     options?: ParseManyOptions<I>
   ): Effect.Effect<A, E0 | ParseError.ParseError<E> | BufferLimitError, R0 | R> => {
-    const limit = limitOf(options)
+    const option = optionLimit(options)
     return Effect.flatMap(Effect.context<R>(), (context) =>
       Effect.suspend(() => {
+        const limit = limitIn(option, context)
         const empty = options?.empty === undefined ? undefined : fromSource<I>(options.empty)
         const incremental = new Incremental(parser, context, empty)
         return Effect.flatMap(
@@ -596,10 +644,14 @@ export const parseAll: {
               return Effect.void
             })
           ),
-          () => Effect.suspend(() => incremental.finish())
+          () =>
+            Effect.suspend(() => {
+              const size = incremental.size
+              return Effect.andThen(Effect.annotateCurrentSpan({ maxBufferSize: limit, size }), incremental.finish())
+            })
         )
       })
-    )
+    ).pipe(Effect.withSpan("ParserStream.parseAll"))
   }
 )
 
@@ -610,7 +662,11 @@ export const parseAll: {
  * @since 0.1.0
  * @category errors
  */
-export class ReadError extends /*#__PURE__*/ Data.TaggedError("ReadError")<{ readonly cause: unknown }> {}
+export class ReadError
+  extends /*#__PURE__*/ Schema.TaggedError<ReadError, { readonly ReadError: unique symbol }>()("ReadError", {
+    /** What the stream failed with. */
+    cause: /*#__PURE__*/ Schema.Defect()
+  }) {}
 
 /** Whether a web-stream runner was called with its stream first: the other form starts with the parser. */
 const isDataFirst = (args: IArguments): boolean => !isParser(args[0])
@@ -659,7 +715,7 @@ export const parseReadable: {
     parseAll(
       Stream.fromReadableStream({ evaluate: () => self, onError: (cause) => new ReadError({ cause }) }),
       parser,
-      { empty: new Uint8Array(0), maxBufferSize: options?.maxBufferSize }
+      { ...options, empty: new Uint8Array(0) }
     )
 )
 
@@ -720,10 +776,12 @@ export const parseResponse: {
     parser: Parser<A, E, R, Uint8Array>,
     options?: BufferOptions
   ): Effect.Effect<A, ParseError.ParseError<E> | ReadError | BufferLimitError, R> =>
-    Effect.suspend(() => {
-      const limit = limitOf(options)
+    Effect.flatMap(Effect.context<never>(), (services) => {
+      const limit = limitIn(optionLimit(options), services)
       const size = declaredLength(self)
       if (size !== undefined && size > limit) return Effect.fail(new BufferLimitError({ limit, size }))
-      return parseReadable(self.body ?? new ReadableStream<Uint8Array>({ start: (c) => c.close() }), parser, options)
-    })
+      return parseReadable(self.body ?? new ReadableStream<Uint8Array>({ start: (c) => c.close() }), parser, {
+        maxBufferSize: limit
+      })
+    }).pipe(Effect.withSpan("ParserStream.parseResponse", { attributes: { status: self.status } }))
 )

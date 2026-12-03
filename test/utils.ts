@@ -1,7 +1,8 @@
 import * as Formatter from "effect/Formatter"
+import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 
-import { assert, expect } from "vite-plus/test"
+import { assert, expect } from "@effect/vitest"
 import type { Input, Parser, ParseError } from "../src/index.js"
 import { Parser as P } from "../src/index.js"
 
@@ -35,6 +36,10 @@ export const defined = <A>(value: A | undefined): A => {
   if (value === undefined) return assert.fail("expected a value, got undefined")
   return value
 }
+
+/** The value of `option`, failing the test when it is `None`. */
+export const some = <A>(option: Option.Option<A>): A =>
+  Option.match(option, { onNone: () => assert.fail("expected Some, got None"), onSome: (a) => a })
 
 /** nom-style: returns `[remaining, output]`. */
 export const peek = <A, E, I extends Input.Input>(parser: Parser.Parser<A, E, never, I>, input: NoInfer<I>) =>

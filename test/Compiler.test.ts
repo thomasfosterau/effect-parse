@@ -3,17 +3,17 @@
  * results, values and errors alike, on valid, invalid and truncated input.
  */
 import * as Arr from "effect/Array"
-import * as Predicate from "effect/Predicate"
+import * as P from "effect/Predicate"
 import * as Context from "effect/Context"
 import * as Formatter from "effect/Formatter"
-import * as Record from "effect/Record"
+import * as R from "effect/Record"
 
 import * as Option from "effect/Option"
 import * as Effect from "effect/Effect"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
-import { assert, describe, expect, it, onTestFinished, vi } from "vite-plus/test"
+import { assert, describe, expect, it, onTestFinished, vi } from "@effect/vitest"
 
 import * as Arithmetic from "../examples/arithmetic.js"
 import * as Http from "../examples/http.js"
@@ -82,7 +82,12 @@ const twin = <P extends Parser.Parser.Any>(p: P, backend: Backend): P => {
   const byParser = compiledCopy[backend]
   let c = byParser.get(p)
   if (c === undefined) {
-    c = Compiler[backend](Parser.named(p, p.name ?? "root"))
+    c = Compiler[backend](
+      Parser.named(
+        p,
+        Option.getOrElse(p.name, () => "root")
+      )
+    )
     byParser.set(p, c)
     backendOf.set(c, backend)
   }
@@ -96,7 +101,7 @@ const beyondLatin1 = (s: string): boolean => Array.from(s).some((c) => (c.codePo
 
 /** Runs the compiled step alone, to catch compiled failures that the fallback would hide. */
 const fast = (p: Parser.Parser.Any, input: Input.Input, context?: Context.Context<any>) => {
-  const state = new State(input, { context })
+  const state = new State(input, { context: context ?? Context.empty() })
   const step = defined(Registry.stepFor(p, state))
   const kind = state.inputKind
   const compiled = defined(Registry.compiled(p, kind))
@@ -119,7 +124,7 @@ const stepOutcome = (
   partial: boolean,
   context: Context.Context<any> | undefined
 ) => {
-  const state = new State(input, { partial, context })
+  const state = new State(input, { partial, context: context ?? Context.empty() })
   if (step === undefined) return "missing"
   const a = step(state)
   return a === Fail ? { mode: state.mode } : { value: a, pos: state.pos }
@@ -167,7 +172,7 @@ const same = (p: Parser.Parser.Any, input: Input.Input, context?: Context.Contex
   const expectedPeek = outcome(runners.peek(p, input, options))
   backends.forEach((backend) => {
     const c = twin(p, backend)
-    const label = `${backend} on ${Formatter.formatJson(Predicate.isString(input) ? input : Array.from(input))}`
+    const label = `${backend} on ${Formatter.formatJson(P.isString(input) ? input : Array.from(input))}`
     expect(outcome(runners.parse(c, input, options)), label).toEqual(expected)
     expect(outcome(runners.peek(c, input, options)), label).toEqual(expectedPeek)
     // The compiled step on its own succeeds exactly when the interpreter does
@@ -1577,7 +1582,7 @@ describe.each(backends)("Compiler.%s", (backend) => {
     Parser.parse(p, "-->")
     const state = new State("abcdefg-->h")
     state.end = 3
-    expect(Predicate.isSymbol(defined(Registry.stepFor(p, state))(state))).toBe(true)
+    expect(P.isSymbol(defined(Registry.stepFor(p, state))(state))).toBe(true)
     const fits = new State("abc-->h")
     fits.end = 6
     expect(defined(Registry.stepFor(p, fits))(fits)).toBe("abc")
@@ -1619,7 +1624,7 @@ const shifted = (o: any, by: number) => {
 }
 
 const concatInput = (a: Input.Input, b: Input.Input): Input.Input => {
-  if (Predicate.isString(a) && Predicate.isString(b)) return a + b
+  if (P.isString(a) && P.isString(b)) return a + b
   if (!(a instanceof Uint8Array && b instanceof Uint8Array)) return assert.fail("concatInput: mixed inputs")
   const out = new Uint8Array(a.length + b.length)
   out.set(a)
@@ -1644,8 +1649,8 @@ const sameAtOffset = (
 ): void => {
   const whole = concatInput(prefix, input)
   const offset = prefix.length
-  const label = Formatter.formatJson(Predicate.isString(input) ? input : Array.from(input))
-  Record.toEntries(runners).forEach(([runner, run]) => {
+  const label = Formatter.formatJson(P.isString(input) ? input : Array.from(input))
+  R.toEntries(runners).forEach(([runner, run]) => {
     const expected: any = outcome(run(p, whole, { offset }))
     // Values that are positions (spans, `location`) are positions in the whole input
     if (!options?.positions) {
@@ -1913,25 +1918,27 @@ describe("Compiler.runner", () => {
 })
 
 describe("ParserStream.parseMany", () => {
-  it.each(backends)("runs compiled with the %s backend, interpreting only where a chunk ends", (backend) => {
-    const line = Parser.terminated(Ascii.decInt, Token.literal("\n"))
-    const w = watched(line, backend)
-    const collect = (p: typeof line, chunks: ReadonlyArray<string>) =>
-      Effect.runSync(Stream.fromIterable(chunks).pipe(ParserStream.parseMany(p), Stream.runCollect))
-    const chunks = ["1\n2", "3\n-4\n5", "\n6\n"]
-    expect(collect(w.parser, chunks)).toEqual(collect(line, chunks))
-    expect(collect(w.parser, chunks)).toEqual([1, 23, -4, 5, 6])
-    // "2" and "5", cut short by their chunk, end `Incomplete` compiled: nothing runs interpreted
-    expect(w.interpreted).toBe(0)
-    const failed = Effect.runSync(
-      Effect.flip(Stream.fromIterable(["1\nx\n"]).pipe(ParserStream.parseMany(w.parser), Stream.runCollect))
-    )
-    // The interpreter's error, with offsets in the buffer of unconsumed input
-    expect(w.interpreted).toBe(1)
-    assert(Predicate.isTagged(failed, "ParseError"))
-    expect(failed.offset).toBe(2)
-    expect(failed.input).toBe("1\nx\n")
-  })
+  it.effect.each(backends)("runs compiled with the %s backend, interpreting only where a chunk ends", (backend) =>
+    Effect.gen(function* () {
+      const line = Parser.terminated(Ascii.decInt, Token.literal("\n"))
+      const w = watched(line, backend)
+      const collect = (p: typeof line, chunks: ReadonlyArray<string>) =>
+        Stream.fromIterable(chunks).pipe(ParserStream.parseMany(p), Stream.runCollect)
+      const chunks = ["1\n2", "3\n-4\n5", "\n6\n"]
+      expect(yield* collect(w.parser, chunks)).toEqual(yield* collect(line, chunks))
+      expect(yield* collect(w.parser, chunks)).toEqual([1, 23, -4, 5, 6])
+      // "2" and "5", cut short by their chunk, end `Incomplete` compiled: nothing runs interpreted
+      expect(w.interpreted).toBe(0)
+      const failed = yield* Effect.flip(
+        Stream.fromIterable(["1\nx\n"]).pipe(ParserStream.parseMany(w.parser), Stream.runCollect)
+      )
+      // The interpreter's error, with offsets in the buffer of unconsumed input
+      expect(w.interpreted).toBe(1)
+      assert(P.isTagged(failed, "ParseError"))
+      expect(failed.offset).toBe(2)
+      expect(failed.input).toEqual(Option.some("1\nx\n"))
+    })
+  )
 })
 
 describe("running from an offset", () => {
@@ -2308,7 +2315,7 @@ describe("the WebAssembly compiler", () => {
   const sameAsInterpreted = <A, E, I extends string | Uint8Array>(p: Parser.Parser<A, E, never, I>, input: I) => {
     const compiled = Compiler.wasm(Parser.named(p, "wasm"))
     expect(Parser.parse(compiled, input)).toEqual(Parser.parse(p, input))
-    expect(Registry.compiled(compiled, Predicate.isString(input) ? 0 : 1)?.backend).toBe("wasm")
+    expect(Registry.compiled(compiled, P.isString(input) ? 0 : 1)?.backend).toBe("wasm")
   }
 
   it("grows its trace past the memory it starts with", () => {

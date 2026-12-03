@@ -133,6 +133,10 @@ const readBits = (state: State<any>, count: number): number => {
  * Takes `count` bits (at most 53) as an unsigned number (winnow's and nom's
  * bit-level `take`).
  *
+ * @throws `RangeError` when the parser is built, if `count` is not a
+ * non-negative integer or is more than 53: an argument written in code is a
+ * programmer error, not a parse failure.
+ *
  * @since 0.1.0
  * @category parsers
  */
