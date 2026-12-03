@@ -5,6 +5,7 @@ Read [README.md](README.md) and [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) fir
 - You may open pull requests in this repository (GitHub MCP tools or `gh`). Follow `.github/pull_request_template.md` and say which gates ran and which couldn't.
 - Out-of-scope work you notice: file an issue and move on.
 - Write idiomatic Effect v4 (see docs/CONTRIBUTING.md); non-idiomatic code that isn't a trivial fix gets an issue listing the sites and the replacement.
+- A value that may be absent is an `Option` in the public API: a field, getter or return type is `Option.Option<T>`, never `T | undefined`. Options-bag members are `readonly x?: T` and optional parameters `x?: T`, without `| undefined` (the package compiles with `exactOptionalPropertyTypes`, so callers leave a key out). The step-function protocol (`State`, `Failure`, step functions and `@internal` members) stays plain `T | undefined`, for speed.
 - Other libraries depend on the exported surface: change it only on purpose, with a changeset.
 - `docs/ARCHITECTURE.md` gives the broad view of the compilers, streaming and syntax trees, and each internal module's header comment the details; read both before changing one.
 - The full suite takes about 90 s; run single files while iterating.

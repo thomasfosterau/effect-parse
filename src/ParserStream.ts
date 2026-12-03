@@ -29,7 +29,7 @@
  *
  * @since 0.1.0
  */
-import * as Predicate from "effect/Predicate"
+import * as P from "effect/Predicate"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
@@ -124,7 +124,7 @@ export interface BufferOptions {
    * {@link parseReadable} and {@link parseResponse} hold the whole input, so
    * they count all of it.
    */
-  readonly maxBufferSize?: number | undefined
+  readonly maxBufferSize?: number
 }
 
 /**
@@ -214,7 +214,7 @@ class Pending<I extends Chunkable> {
   }
 
   append(chunk: I): void {
-    if (Predicate.isString(chunk)) {
+    if (P.isString(chunk)) {
       this.kind ??= 0
       this.text += chunk
     } else if (chunk instanceof Uint8Array) {
@@ -310,7 +310,7 @@ const noProgress = (input: Input, offset: number) =>
  */
 export interface ParseManyOptions<I> extends BufferOptions {
   /** The empty input, used to initialise the buffer (inferred from the first chunk if omitted). */
-  readonly empty?: Source<I> | undefined
+  readonly empty?: Source<I>
 }
 
 /**
@@ -464,7 +464,7 @@ class Incremental<A, E, I extends Chunkable> {
   }
 
   private append(chunk: I): void {
-    if (Predicate.isString(chunk)) {
+    if (P.isString(chunk)) {
       this.kind ??= 0
       this.text += chunk
       this.length += chunk.length
@@ -707,7 +707,7 @@ export const parseReadable: {
     parseAll(
       Stream.fromReadableStream({ evaluate: () => self, onError: (cause) => new ReadError({ cause }) }),
       parser,
-      { empty: new Uint8Array(0), maxBufferSize: options?.maxBufferSize }
+      { ...options, empty: new Uint8Array(0) }
     )
 )
 

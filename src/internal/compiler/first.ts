@@ -16,7 +16,7 @@
  * would have run before failing, which is why callbacks must be pure.
  */
 import * as Arr from "effect/Array"
-import * as Predicate from "effect/Predicate"
+import * as P from "effect/Predicate"
 import type { Encoding } from "../../Encoding.js"
 import type { Node, ParserLike } from "../node.js"
 import { nodeOf } from "../node.js"
@@ -115,11 +115,11 @@ export class FirstSets {
           // SAFETY: a `Literal` with an encoding is a `Text` literal, which records the string it encodes
           const encoded = node.encoding.encode(lit as string)
           if (isEmptyUnits(encoded)) return emptyOptional
-          return ofUnits([Predicate.isString(encoded) ? encoded.charCodeAt(0) : encoded[0]])
+          return ofUnits([P.isString(encoded) ? encoded.charCodeAt(0) : encoded[0]])
         }
         if (isEmptyUnits(lit)) return emptyOptional
         let first: number
-        if (Predicate.isString(lit)) {
+        if (P.isString(lit)) {
           first = kind === 0 ? lit.charCodeAt(0) : new TextEncoder().encode(lit)[0]
         } else if (lit instanceof Uint8Array && kind === 1) {
           first = lit[0]
@@ -131,8 +131,8 @@ export class FirstSets {
       case "OneOf":
       case "TakeWhile": {
         if (node.encoding !== undefined && kindOfEncoding(node.encoding) !== kind) return unknown
-        const min = Predicate.isTagged(node, "OneOf") ? 1 : node.min
-        if (Predicate.isTagged(node, "TakeWhile") && node.max === 0) return emptyOptional
+        const min = P.isTagged(node, "OneOf") ? 1 : node.min
+        if (P.isTagged(node, "TakeWhile") && node.max === 0) return emptyOptional
         const mode = min > 0 ? Strict : Optional
         if (node.negate) return mode === Strict ? anyUnit : withMode(anyUnit, Optional)
         const set = node.encoding === undefined ? tokenSet(node.set, kind) : textSet(node.set)
@@ -166,7 +166,7 @@ export class FirstSets {
       case "FlatMap":
       case "SeparatedFold":
       case "Dispatch": {
-        const f = this.of(Predicate.isTagged(node, "Dispatch") ? node.selector : node.self)
+        const f = this.of(P.isTagged(node, "Dispatch") ? node.selector : node.self)
         return f.mode === Strict ? f : unknown
       }
       case "Mode": {

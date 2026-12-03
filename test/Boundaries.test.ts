@@ -5,9 +5,9 @@ import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
-import { describe, expect, it } from "vite-plus/test"
+import { describe, expect, it } from "@effect/vitest"
 import { Ascii, Parser, ParseError, ParserSchema, ParserStream, Text, Token } from "../src/index.js"
-import { expectFailure } from "./utils.js"
+import { expectFailure, some } from "./utils.js"
 
 const Json = Schema.fromJsonString(ParseError.ParseError)
 
@@ -33,7 +33,7 @@ describe("ParseError as a schema", () => {
     const back = Schema.decodeSync(Json)(Schema.encodeSync(Json)(error))
     expect(back).toBeInstanceOf(ParseError.ParseError)
     expect(ParseError.isParseError(back)).toBe(true)
-    expect(back.input).toBeUndefined()
+    expect(back.input).toEqual(Option.none())
     expect(back.message).toBe(error.message)
     expect(back.position).toEqual(error.position)
     expect(back.expected).toEqual(error.expected)
@@ -44,7 +44,7 @@ describe("ParseError as a schema", () => {
     const bytes = new TextEncoder().encode("x")
     const error = expectFailure(Parser.fail(new Boom({ reason: "boom" })), bytes)
     const back = Schema.decodeSync(Json)(Schema.encodeSync(Json)(error))
-    expect(back.cause).toMatchObject({ message: "boom" })
+    expect(some(back.cause)).toMatchObject({ message: "boom" })
     expect(back.message).toBe(error.message)
   })
 
@@ -71,12 +71,14 @@ describe("ParseError as a schema", () => {
     expect(Schema.decodeSync(ParseError.ParseError)(wire).message).toBe(failure.value.message)
   })
 
-  it("is caught by tag in Effect", () => {
-    const program = Parser.parseEffect(Ascii.decInt, "x").pipe(
-      Effect.catchTag("ParseError", (e) => Effect.succeed(e.offset))
-    )
-    expect(Effect.runSync(program)).toBe(0)
-  })
+  it.effect("is caught by tag in Effect", () =>
+    Effect.gen(function* () {
+      const offset = yield* Parser.parseEffect(Ascii.decInt, "x").pipe(
+        Effect.catchTag("ParseError", (e) => Effect.succeed(e.offset))
+      )
+      expect(offset).toBe(0)
+    })
+  )
 })
 
 describe("stream errors as schemas", () => {
@@ -98,49 +100,58 @@ describe("stream errors as schemas", () => {
 describe("ParserStream.MaxBufferSize", () => {
   const line = Parser.terminated(Token.takeTill("\n"), Token.literal("\n"))
 
-  it("sets the limit for runners called without one", () => {
-    const many = Stream.make("no newline, ", "ever").pipe(
-      ParserStream.parseMany(line),
-      Stream.runCollect,
-      Effect.provideService(ParserStream.MaxBufferSize, 8),
-      Effect.flip
-    )
-    expect(Effect.runSync(many)).toMatchObject({ _tag: "BufferLimitError", limit: 8, size: 12 })
-    const all = Stream.make("abc", "def\n").pipe(
-      ParserStream.parseAll(line),
-      Effect.provideService(ParserStream.MaxBufferSize, 4),
-      Effect.flip
-    )
-    expect(Effect.runSync(all)).toMatchObject({ _tag: "BufferLimitError", limit: 4, size: 7 })
-  })
+  it.effect("sets the limit for runners called without one", () =>
+    Effect.gen(function* () {
+      const many = yield* Stream.make("no newline, ", "ever").pipe(
+        ParserStream.parseMany(line),
+        Stream.runCollect,
+        Effect.provideService(ParserStream.MaxBufferSize, 8),
+        Effect.flip
+      )
+      expect(many).toMatchObject({ _tag: "BufferLimitError", limit: 8, size: 12 })
+      const all = yield* Stream.make("abc", "def\n").pipe(
+        ParserStream.parseAll(line),
+        Effect.provideService(ParserStream.MaxBufferSize, 4),
+        Effect.flip
+      )
+      expect(all).toMatchObject({ _tag: "BufferLimitError", limit: 4, size: 7 })
+    })
+  )
 
-  it("is overridden by the option, and defaults to 64 MiB", () => {
-    const program = Stream.make("a\n", "b\n").pipe(
-      ParserStream.parseMany(line, { maxBufferSize: 1024 }),
-      Stream.runCollect,
-      Effect.provideService(ParserStream.MaxBufferSize, 1)
-    )
-    expect(Effect.runSync(program)).toEqual(["a", "b"])
-    expect(Context.get(Context.empty(), ParserStream.MaxBufferSize)).toBe(ParserStream.defaultMaxBufferSize)
-  })
+  it.effect("is overridden by the option, and defaults to 64 MiB", () =>
+    Effect.gen(function* () {
+      const values = yield* Stream.make("a\n", "b\n").pipe(
+        ParserStream.parseMany(line, { maxBufferSize: 1024 }),
+        Stream.runCollect,
+        Effect.provideService(ParserStream.MaxBufferSize, 1)
+      )
+      expect(values).toEqual(["a", "b"])
+      expect(Context.get(Context.empty(), ParserStream.MaxBufferSize)).toBe(ParserStream.defaultMaxBufferSize)
+    })
+  )
 
-  it("is checked when the runner runs", () => {
-    const program = Stream.make("a\n").pipe(
-      ParserStream.parseMany(line),
-      Stream.runCollect,
-      Effect.provideService(ParserStream.MaxBufferSize, 0)
-    )
-    expect(Exit.isFailure(Effect.runSyncExit(program))).toBe(true)
-  })
+  it.effect("is checked when the runner runs", () =>
+    Effect.gen(function* () {
+      const exit = yield* Stream.make("a\n").pipe(
+        ParserStream.parseMany(line),
+        Stream.runCollect,
+        Effect.provideService(ParserStream.MaxBufferSize, 0),
+        Effect.exit
+      )
+      expect(Exit.isFailure(exit)).toBe(true)
+    })
+  )
 
-  it("applies to parseResponse's declared length", async () => {
-    const response = new Response("abc\n", { headers: { "content-length": "4" } })
-    const program = ParserStream.parseResponse(response, Text.utf8.literal("abc\n")).pipe(
-      Effect.provideService(ParserStream.MaxBufferSize, 2),
-      Effect.flip
-    )
-    expect(await Effect.runPromise(program)).toMatchObject({ _tag: "BufferLimitError", limit: 2, size: 4 })
-  })
+  it.effect("applies to parseResponse's declared length", () =>
+    Effect.gen(function* () {
+      const response = new Response("abc\n", { headers: { "content-length": "4" } })
+      const error = yield* ParserStream.parseResponse(response, Text.utf8.literal("abc\n")).pipe(
+        Effect.provideService(ParserStream.MaxBufferSize, 2),
+        Effect.flip
+      )
+      expect(error).toMatchObject({ _tag: "BufferLimitError", limit: 2, size: 4 })
+    })
+  )
 })
 
 describe("ParserSchema.ParserSchemaError", () => {

@@ -524,6 +524,7 @@ Mark the rules that should appear in the tree with `Syntax.node`. Outside `Synta
 
 ```ts
 import { Ascii, Parser, Syntax, Token } from "@thomasfosterau/effect-parse"
+import * as Option from "effect/Option"
 
 const name = Syntax.node(Ascii.alpha1, "name")
 const number = Syntax.node(Ascii.decInt, "number")
@@ -541,7 +542,10 @@ const node = tree.descendantAt(16) // the deepest node at offset 16
 node.kind // "number"
 node.text // "24"
 node.value // 24, the parser's output
-node.parent?.childByField("key")?.text // "height"
+node.parent.pipe(
+  Option.flatMap((pair) => pair.childByField("key")),
+  Option.map((key) => key.text)
+) // Option.some("height")
 tree.lineColumn(node.start) // { line: 2, column: 8 }
 tree.value // Option.some([["width", 80], ["height", 24]])
 ```

@@ -39,6 +39,7 @@ Every version lives in the `pnpm-workspace.yaml` catalog; `package.json` uses `c
 ## Coding guidelines
 
 - Use Effect idioms throughout, and prefer Effect v4's own modules (`Option`, `Result`, `Array`, `Match`, `Schema`, …) to re-inventing them; convert existing code where practical. The exceptions are non-Effect APIs, adapted at the edge, and hot paths where a measurement shows plain code is needed (the step functions and compilers, with the measurements in `vite.config.ts`). If you find non-idiomatic code you can't fix trivially, file an issue listing the sites and the idiomatic replacement.
+- Import Effect modules as namespaces (`import * as Option from "effect/Option"`), under the aliases `effect/prefer-namespace-imports` requires where it has one: `Arr` (Array), `P` (Predicate), `R` (Record), `Str` (String), `Eq` (Equal), `Bool` (Boolean). The package's own modules keep their names (`import * as Parser from "./Parser.js"`).
 - Exports follow Effect's layout: one PascalCase module per file, re-exported from `src/index.ts` as a namespace (`export * as Parser from "./Parser.js"`) and importable through its own PascalCase subpath (`./Parser`). A new module adds its `exports` and `.fallowrc.json` entries.
 - Public failures are `ParseError`; inside step functions the protocol is plain values and the `Fail` sentinel, for speed. Read the installed `effect` package (`node_modules/effect/dist/*.d.ts`) rather than guessing at its API.
 - Step functions are hot loops: keep allocation and closures out of them, and report `vp run bench` (and the benchmark for the area) before and after changing a parser hot path or a compiler.
@@ -55,7 +56,7 @@ Every version lives in the `pnpm-workspace.yaml` catalog; `package.json` uses `c
 
 ### Tests
 
-- Tests import from `vite-plus/test`, never `vitest`. `test/<Module>.test.ts` covers a module; `test/*.types.ts` holds compile-time assertions.
+- Tests import from `@effect/vitest` (Vitest plus Effect's test API), never `vitest` or `vite-plus/test`; the ripgrep example, which has no Effect runtime, keeps `vite-plus/test`. A test that runs an Effect is an `it.effect` that yields it (`it.live` where it needs the real clock, `layer(...)` to provide services), never `Effect.runSync` / `runPromise` in a plain `it`. `test/<Module>.test.ts` covers a module; `test/*.types.ts` holds compile-time assertions.
 - Test logic, edge cases and regressions; don't test what the type system already enforces, or trivial code.
 - The examples in [guide.md](guide.md) are run by `test/guide.test.ts`; change both together.
 

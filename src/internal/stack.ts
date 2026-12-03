@@ -7,7 +7,7 @@
  * engine's overflow error and report a `TooDeep` failure instead, keeping
  * their `Result` contract on untrusted input.
  */
-import * as Predicate from "effect/Predicate"
+import * as P from "effect/Predicate"
 import type { Fail, State } from "../Input.js"
 
 /** The message of a `TooDeep` failure. */
@@ -20,10 +20,10 @@ const tooDeepMessage = "input is nested too deeply: parsing exhausted the call s
  */
 export const isStackOverflow = (e: unknown): boolean =>
   (e instanceof RangeError && /call stack/i.test(e.message)) ||
-  (Predicate.hasProperty(e, "name") &&
-    Predicate.hasProperty(e, "message") &&
+  (P.hasProperty(e, "name") &&
+    P.hasProperty(e, "message") &&
     e.name === "InternalError" &&
-    Predicate.isString(e.message) &&
+    P.isString(e.message) &&
     /recursion/i.test(e.message))
 
 /**

@@ -20,7 +20,7 @@
  * @since 0.1.0
  */
 import * as Arr from "effect/Array"
-import * as Predicate from "effect/Predicate"
+import * as P from "effect/Predicate"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
@@ -96,8 +96,8 @@ export interface ParseErrorJson<out E = never> {
   readonly mode: ErrMode
   readonly expected: ReadonlyArray<string>
   readonly context: ReadonlyArray<string>
-  readonly cause: E | undefined
-  readonly description: string | undefined
+  readonly cause: Option.Option<E>
+  readonly description: Option.Option<string>
   /** The rendered message, which shows a bounded window of the input around the failure. */
   readonly message: string
 }
@@ -208,9 +208,9 @@ export class ParseError<out E = never>
     /** Context labels (`Parser.context`), innermost first. */
     context: /*#__PURE__*/ Schema.Array(Schema.String),
     /** The user supplied cause, if any. */
-    cause: /*#__PURE__*/ Schema.optionalKey(/*#__PURE__*/ Schema.Defect()),
+    cause: /*#__PURE__*/ Schema.OptionFromOptionalKey(/*#__PURE__*/ Schema.Defect()),
     /** An optional free-form description. */
-    description: /*#__PURE__*/ Schema.optional(Schema.String),
+    description: /*#__PURE__*/ Schema.OptionFromOptionalKey(Schema.String),
     /** Computed from the input unless decoded. */
     position: /*#__PURE__*/ Schema.optionalKey(LineColumn),
     /** Rendered from the input unless decoded. */
@@ -218,7 +218,7 @@ export class ParseError<out E = never>
   })
 {
   /** The user supplied cause, if any. */
-  declare readonly cause: E | undefined
+  declare readonly cause: Option.Option<E>
 
   // Rendered on first use, then kept: a function of the fields and the
   // input, which never change, that scans the input up to the failure
@@ -230,13 +230,13 @@ export class ParseError<out E = never>
    * {@link ParseError.position} and the message) and keeps it alive, but it
    * is not one of the error's own properties, so `JSON.stringify`, object
    * spread, `Object.keys`, `toJSON`, the schema and loggers do not see it.
-   * `undefined` for an error that was decoded, which carries its `position`
+   * `None` for an error that was decoded, which carries its `position`
    * and `message` instead.
    *
    * @since 0.1.0
    */
-  get input(): Input | undefined {
-    return sources.get(this)?.input
+  get input(): Option.Option<Input> {
+    return Option.fromUndefinedOr(sources.get(this)?.input)
   }
 
   /**
@@ -246,8 +246,8 @@ export class ParseError<out E = never>
    *
    * @since 0.1.0
    */
-  get encoding(): Encoding<Uint8Array> | undefined {
-    return sources.get(this)?.encoding
+  get encoding(): Option.Option<Encoding<Uint8Array>> {
+    return Option.fromUndefinedOr(sources.get(this)?.encoding)
   }
 
   /**
@@ -320,7 +320,7 @@ export class ParseError<out E = never>
  * @since 0.1.0
  * @category guards
  */
-export const isParseError = (u: unknown): u is ParseError<unknown> => Predicate.isObjectOrArray(u) && TypeId in u
+export const isParseError = (u: unknown): u is ParseError<unknown> => P.isObjectOrArray(u) && TypeId in u
 
 /**
  * Builds a `ParseError` from the failure details recorded while parsing.
@@ -340,10 +340,10 @@ export const fromFailure = <E = never>(
     mode,
     expected: failure.expected,
     context: failure.context,
-    description: failure.message
+    cause: failure.hasCause ? Option.some(failure.cause) : Option.none(),
+    description: Option.fromUndefinedOr(failure.message)
   }
-  // `cause` is an optional key: absent, not `undefined`, when there is none
-  const error: ParseError<E> = new ParseError(failure.hasCause ? { ...fields, cause: failure.cause } : fields)
+  const error: ParseError<E> = new ParseError(fields)
   sources.set(error, { input, encoding: input instanceof Uint8Array ? encoding : undefined })
   return error
 }
@@ -354,8 +354,7 @@ export const fromFailure = <E = never>(
  * @since 0.1.0
  * @category getters
  */
-export const getCause = <E>(self: ParseError<E>): Option.Option<E> =>
-  self.cause === undefined ? Option.none() : Option.some(self.cause)
+export const getCause = <E>(self: ParseError<E>): Option.Option<E> => self.cause
 
 /**
  * A 1-based line/column position.
@@ -388,7 +387,7 @@ export const lineColumn = (input: Input, offset: number, encoding?: Encoding<any
     })
     return { line, column }
   }
-  if (!Predicate.isString(input)) return { line: 1, column: offset + 1 }
+  if (!P.isString(input)) return { line: 1, column: offset + 1 }
   let line = 1
   let lineStart = 0
   for (let i = 0; i < offset && i < input.length; i++) {
@@ -438,7 +437,7 @@ const describeFound = (input: Input, offset: number, encoding: Encoding<any> | u
       ? `incomplete ${encoding.name} sequence ${hexBytes(input.subarray(offset))}`
       : `invalid ${encoding.name} ${hexBytes(bad)}`
   }
-  if (Predicate.isString(input)) {
+  if (P.isString(input)) {
     const cp = input.codePointAt(offset) ?? Number.NaN
     return JSON.stringify(String.fromCodePoint(cp))
   }
@@ -450,8 +449,8 @@ const describeFound = (input: Input, offset: number, encoding: Encoding<any> | u
 
 /** @internal */
 export const inspectToken = (u: unknown): string => {
-  if (Predicate.isString(u)) return JSON.stringify(u)
-  if (Predicate.isObjectOrArray(u)) {
+  if (P.isString(u)) return JSON.stringify(u)
+  if (P.isObjectOrArray(u)) {
     // `JSON.stringify` throws on cycles and `BigInt`s. Fall back to what
     // `String` gives an array (its elements joined) or an object's tag
     // (`[object Map]`), never a user `toString` that might throw in turn.
@@ -465,9 +464,9 @@ export const inspectToken = (u: unknown): string => {
 
 const causeMessage = (cause: unknown): string | undefined => {
   if (cause === undefined) return undefined
-  if (Predicate.isString(cause)) return cause
+  if (P.isString(cause)) return cause
   // An `Error`'s message, or any other object's string `message`
-  if (Predicate.isObjectOrArray(cause) && "message" in cause && Predicate.isString(cause.message)) {
+  if (P.isObjectOrArray(cause) && "message" in cause && P.isString(cause.message)) {
     return cause.message
   }
   return inspectToken(cause)
@@ -540,7 +539,7 @@ const renderSnippet = (
     const shown = Math.min(before, SnippetWindow)
     return snippetLines(line, text.lenientText(encoding, input, start, end), shown, cutStart, cutEnd)
   }
-  if (Predicate.isString(input)) {
+  if (P.isString(input)) {
     const at = Math.min(offset, input.length)
     let start = at
     let before = 0
@@ -575,8 +574,11 @@ const renderSnippet = (
 
 /** The first line of a message: where the failure is. */
 const heading = (error: ParseError<unknown>): string => {
-  const { encoding, input, offset } = error
-  if (Predicate.isString(input)) return `Parse error at line ${error.position.line}, column ${error.position.column}:`
+  const { offset } = error
+  const source = sources.get(error)
+  const input = source?.input
+  const encoding = source?.encoding
+  if (P.isString(input)) return `Parse error at line ${error.position.line}, column ${error.position.column}:`
   if (input === undefined || encoding !== undefined) {
     const { column, line } = error.position
     return `Parse error at line ${line}, column ${column} (${input === undefined ? "offset" : "byte"} ${offset}):`
@@ -585,8 +587,10 @@ const heading = (error: ParseError<unknown>): string => {
 }
 
 /** What was found at the failure, if the input is at hand. */
-const found = (error: ParseError<unknown>): string | undefined =>
-  error.input === undefined ? undefined : describeFound(error.input, error.offset, error.encoding)
+const found = (error: ParseError<unknown>): string | undefined => {
+  const source = sources.get(error)
+  return source === undefined ? undefined : describeFound(source.input, error.offset, source.encoding)
+}
 
 /** The last line of a message: what was expected, or what was found. */
 const outcome = (error: ParseError<unknown>, cause: string | undefined): string | undefined => {
@@ -596,20 +600,22 @@ const outcome = (error: ParseError<unknown>, cause: string | undefined): string 
     const expected = `expected ${formatExpected(error.expected)}`
     return what === undefined ? expected : `${expected}, found ${what}`
   }
-  if (cause !== undefined || error.description !== undefined) return undefined
+  if (cause !== undefined || Option.isSome(error.description)) return undefined
   return `unexpected ${what ?? "input"} (${error.kind})`
 }
 
 const render = (error: ParseError<unknown>): string => {
-  const { encoding, input, offset } = error
+  const source = sources.get(error)
   const lines: Array<string> = [heading(error)]
-  if (input !== undefined) lines.push(...renderSnippet(input, offset, encoding, error.position.line))
+  if (source !== undefined) {
+    lines.push(...renderSnippet(source.input, error.offset, source.encoding, error.position.line))
+  }
   for (let i = error.context.length - 1; i >= 0; i--) {
     lines.push(`while parsing ${error.context[i]}`)
   }
-  const cause = causeMessage(error.cause)
+  const cause = causeMessage(Option.getOrUndefined(error.cause))
   if (cause !== undefined) lines.push(cause)
-  if (error.description !== undefined) lines.push(error.description)
+  if (Option.isSome(error.description)) lines.push(error.description.value)
   const last = outcome(error, cause)
   if (last !== undefined) lines.push(last)
   return lines.join("\n")

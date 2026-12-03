@@ -14,7 +14,7 @@
  * @since 0.1.0
  */
 import * as Arr from "effect/Array"
-import * as Predicate from "effect/Predicate"
+import * as P from "effect/Predicate"
 import * as Context from "effect/Context"
 import type { Encoding } from "./Encoding.js"
 import type { ErrorKind } from "./ParseError.js"
@@ -83,7 +83,7 @@ export interface FromSourceFn {
  * @category constructors
  */
 export const fromSource: FromSourceFn = (source: Input | BinaryInput): any => {
-  if (Predicate.isString(source) || source instanceof Uint8Array || Array.isArray(source)) return source
+  if (P.isString(source) || source instanceof Uint8Array || Array.isArray(source)) return source
   if (ArrayBuffer.isView(source)) return new Uint8Array(source.buffer, source.byteOffset, source.byteLength)
   // An explicit length fixes the view's size even for a resizable buffer
   if (isArrayBufferLike(source)) return new Uint8Array(source, 0, source.byteLength)
@@ -189,17 +189,25 @@ export const emptyStrings = empty
  * @since 0.1.0
  * @category tracing
  */
-export interface TraceEvent {
-  readonly _tag: "Enter" | "Exit"
-  readonly name: string
-  readonly depth: number
-  readonly offset: number
-  /** For `Exit` events: the outcome. */
-  readonly result?: "Ok" | ErrMode
-  /** For `Exit` events: the offset reached. */
-  readonly endOffset?: number
-  readonly state: State
-}
+export type TraceEvent =
+  | {
+      readonly _tag: "Enter"
+      readonly name: string
+      readonly depth: number
+      readonly offset: number
+      readonly state: State
+    }
+  | {
+      readonly _tag: "Exit"
+      readonly name: string
+      readonly depth: number
+      readonly offset: number
+      /** The outcome. */
+      readonly result: "Ok" | ErrMode
+      /** The offset reached. */
+      readonly endOffset: number
+      readonly state: State
+    }
 
 /**
  * The mutable parsing cursor.
@@ -344,9 +352,9 @@ export class State<I extends Input = Input> {
   constructor(
     source: I | Source<I>,
     options?: {
-      readonly partial?: boolean | undefined
-      readonly context?: Context.Context<never> | undefined
-      readonly offset?: number | undefined
+      readonly partial?: boolean
+      readonly context?: Context.Context<never>
+      readonly offset?: number
     }
   ) {
     const input = fromSource<I>(source)
@@ -355,7 +363,7 @@ export class State<I extends Input = Input> {
     this.pos = options?.offset ?? 0
     this.partial = options?.partial ?? false
     this.context = options?.context ?? Context.empty()
-    this.inputKind = Predicate.isString(input) ? 0 : input instanceof Uint8Array ? 1 : 2
+    this.inputKind = P.isString(input) ? 0 : input instanceof Uint8Array ? 1 : 2
     this.failureHead = initialFailure
   }
 
@@ -424,8 +432,8 @@ export class State<I extends Input = Input> {
   reset(
     offset: number = 0,
     options?: {
-      readonly partial?: boolean | undefined
-      readonly context?: Context.Context<never> | undefined
+      readonly partial?: boolean
+      readonly context?: Context.Context<never>
     }
   ): this {
     this.pos = offset

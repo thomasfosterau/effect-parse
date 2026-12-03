@@ -4,7 +4,7 @@
  * repetition of pairs with `Object.fromEntries` (see `Parser.fromEntries`).
  */
 
-import * as Predicate from "effect/Predicate"
+import * as P from "effect/Predicate"
 
 type FromEntries = <K extends PropertyKey, V>(entries: Iterable<readonly [K, V]>) => { [P in K]: V }
 
@@ -23,8 +23,7 @@ const objectPrototype = Object.prototype
  * The check costs about 16 ns per key (13% of `json-fast.ts` on records),
  * but nothing cheaper tells whether `Object.prototype` has changed.
  */
-export const isPlainKey = (key: unknown): key is string =>
-  Predicate.isString(key) && !Object.hasOwn(objectPrototype, key)
+export const isPlainKey = (key: unknown): key is string => P.isString(key) && !Object.hasOwn(objectPrototype, key)
 
 const define = (o: object, key: unknown, value: unknown): void => {
   // SAFETY: `Object.defineProperty` converts any key to a property key
@@ -46,7 +45,7 @@ export const addEntry = (
   key: unknown,
   value: unknown
 ): Array<unknown> | undefined => {
-  if (deferred === undefined && !Predicate.isObjectOrArray(key) && !Predicate.isFunction(key)) {
+  if (deferred === undefined && !P.isObjectOrArray(key) && !P.isFunction(key)) {
     define(o, key, value)
     return undefined
   }

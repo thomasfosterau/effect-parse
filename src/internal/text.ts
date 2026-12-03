@@ -1,5 +1,5 @@
 import * as Arr from "effect/Array"
-import * as Predicate from "effect/Predicate"
+import * as P from "effect/Predicate"
 import * as Str from "effect/String"
 import type { Encoding } from "../Encoding.js"
 import type { Fail, State } from "../Input.js"
@@ -30,7 +30,7 @@ const FastLimit: unique symbol = /*#__PURE__*/ Symbol.for("effect-parse/Encoding
  * tokens).
  */
 export const isEmptyUnits = (units: string | Uint8Array | ReadonlyArray<unknown>): boolean =>
-  Predicate.isString(units)
+  P.isString(units)
     ? Str.isEmpty(units)
     : units instanceof Uint8Array
       ? units.byteLength === 0

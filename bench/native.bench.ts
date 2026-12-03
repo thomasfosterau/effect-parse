@@ -11,6 +11,7 @@
  *
  * Run with `pnpm build && pnpm bench:native`.
  */
+import * as Option from "effect/Option"
 import { Compiler, Parser, Text } from "@thomasfosterau/effect-parse"
 import { json, type Json } from "../examples/json.ts"
 import { jsonGrammar as fastJsonGrammar } from "../examples/json-fast.ts"
@@ -73,7 +74,12 @@ const decoder = new TextDecoder()
 // One compiled copy of each grammar per compiler, since compilation is per parser
 const compiled = <P extends Parser.Parser.Any>(p: P, backend: "jit" | "wasm"): P =>
   // SAFETY: `named` and the compilers return the parser they are given, typed as it
-  Compiler[backend](Parser.named(p, p.name ?? "json")) as P
+  Compiler[backend](
+    Parser.named(
+      p,
+      Option.getOrElse(p.name, () => "json")
+    )
+  ) as P
 const grammars = (backend: "jit" | "wasm") => ({
   tokenAscii: compiled(json, backend),
   textString: compiled(jsonGrammar(Text.string), backend),

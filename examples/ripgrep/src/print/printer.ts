@@ -4,7 +4,7 @@
  *
  * @since 0.0.0
  */
-import * as Predicate from "effect/Predicate"
+import * as P from "effect/Predicate"
 import type { SearchResult, Sink } from "../search/searcher.ts"
 
 /**
@@ -172,7 +172,7 @@ export const expand = (
 ): Uint8Array => {
   const chunks: Array<Uint8Array> = []
   for (const part of template) {
-    if (Predicate.isString(part)) {
+    if (P.isString(part)) {
       chunks.push(encoder.encode(part))
       continue
     }
