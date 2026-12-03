@@ -228,6 +228,48 @@ export const annotate: {
 )
 
 /**
+ * A parser or printer could not be derived from a schema: a part of it
+ * (`node`, an AST tag, at `path`) has no derivation and no annotation, such
+ * as `Schema.Unknown`, or a record has no `keySeparator`. {@link toParser},
+ * {@link toPrinter} and {@link fromSchema} throw it, since a schema written
+ * in code is a programmer error; {@link toParserResult} and
+ * {@link fromSchemaResult} return it, for schemas that come from elsewhere.
+ *
+ * @example
+ * ```ts
+ * import { Result, Schema } from "effect"
+ * import { ParserSchema } from "@thomasfosterau/effect-parse"
+ *
+ * const derived = ParserSchema.toParserResult(Schema.Struct({ a: Schema.Unknown }))
+ * Result.isFailure(derived) && derived.failure.path // "[a]"
+ * ```
+ *
+ * @since 0.7.0
+ * @category errors
+ */
+export class ParserSchemaError
+  extends /*#__PURE__*/ Schema.TaggedError<ParserSchemaError, { readonly ParserSchemaError: unique symbol }>()(
+    "ParserSchemaError",
+    {
+      /** Where in the schema, as a list of keys and indices: `[a, 0]`. */
+      path: Schema.String,
+      /** The AST tag of the part that could not be derived. */
+      node: Schema.String,
+      message: Schema.String
+    }
+  ) {}
+
+/** Runs a derivation, returning the `ParserSchemaError` it throws. */
+const deriving = <A>(f: () => A): Result.Result<A, ParserSchemaError> =>
+  Result.try({
+    try: f,
+    catch: (e) => {
+      if (e instanceof ParserSchemaError) return e
+      throw e
+    }
+  })
+
+/**
  * Derives a parser from a schema. The parser reads the text the schema's
  * annotations ({@link Grammar}) describe and returns a value of the schema's
  * type, which the schema's checks and transformations have already
@@ -259,7 +301,8 @@ export const annotate: {
  * `identifier` annotation (or its `expected` annotation, unless that belongs
  * to a check) as what it expected. Other declarations, `Unknown`, `Any`,
  * symbols and `object` need a parser in their annotation; without one,
- * `toParser` throws. Transformations must decode synchronously.
+ * `toParser` throws a {@link ParserSchemaError} ({@link toParserResult}
+ * returns it). Transformations must decode synchronously.
  *
  * @example
  * ```ts
@@ -363,6 +406,48 @@ export const fromSchema = <S extends Schema.ConstraintCodec<unknown, unknown, ne
   )
 }
 
+/**
+ * Like {@link toParser}, but returns a {@link ParserSchemaError} instead of
+ * throwing it when the schema has a part that cannot be derived.
+ *
+ * @example
+ * ```ts
+ * import { Schema } from "effect"
+ * import { ParserSchema } from "@thomasfosterau/effect-parse"
+ *
+ * ParserSchema.toParserResult(Schema.Struct({ a: Schema.Int })) // Result.succeed(parser)
+ * ParserSchema.toParserResult(Schema.Struct({ a: Schema.Unknown })) // Result.fail(ParserSchemaError)
+ * ```
+ *
+ * @since 0.7.0
+ * @category derivation
+ */
+export const toParserResult = <S extends Schema.ConstraintDecoder<unknown>>(
+  schema: S
+): Result.Result<Parser<S["Type"], Schema.SchemaError, never, string>, ParserSchemaError> =>
+  deriving(() => toParser(schema))
+
+/**
+ * Like {@link fromSchema}, but returns a {@link ParserSchemaError} instead
+ * of throwing it when the schema has a part that cannot be derived.
+ *
+ * @example
+ * ```ts
+ * import { Schema } from "effect"
+ * import { ParserSchema } from "@thomasfosterau/effect-parse"
+ *
+ * ParserSchema.fromSchemaResult(Schema.Tuple([Schema.String, Schema.Unknown])) // Result.fail(ParserSchemaError)
+ * ```
+ *
+ * @since 0.7.0
+ * @category constructors
+ */
+export const fromSchemaResult = <S extends Schema.ConstraintCodec<unknown, unknown, never, never> & Schema.Top>(
+  schema: S,
+  options?: { readonly encode?: ((value: S["Type"]) => string) | undefined }
+): Result.Result<Schema.decodeTo<Schema.toType<S>, Schema.String>, ParserSchemaError> =>
+  deriving(() => fromSchema(schema, options))
+
 /** Prints with the derived printer, then checks that the text reads back as the value. */
 const roundTrip = <S extends Schema.ConstraintCodec<unknown, unknown, never, never> & Schema.Top>(
   schema: S,
@@ -444,7 +529,11 @@ const at = <T>(ctx: Context<T>, key: PropertyKey): Context<T> => ({
 const where = <T>(ctx: Context<T>): string => `[${ctx.path.map(String).join(", ")}]`
 
 const unsupported = <T>(ast: SchemaAST.AST, ctx: Context<T>, what: string): never => {
-  throw new TypeError(`ParserSchema: cannot derive a ${what} for ${ast._tag} at ${where(ctx)}; annotate it`)
+  throw new ParserSchemaError({
+    path: where(ctx),
+    node: ast._tag,
+    message: `ParserSchema: cannot derive a ${what} for ${ast._tag} at ${where(ctx)}; annotate it`
+  })
 }
 
 interface Resolved<T> {
@@ -536,7 +625,11 @@ const isKeyed = (ast: SchemaAST.Objects, grammar: Grammar): boolean =>
 
 const keySeparatorOf = <T>(grammar: Grammar, ctx: Context<T>): string => {
   if (grammar.keySeparator === undefined) {
-    throw new TypeError(`ParserSchema: a record at ${where(ctx)} needs a keySeparator in its annotation`)
+    throw new ParserSchemaError({
+      path: where(ctx),
+      node: "Objects",
+      message: `ParserSchema: a record at ${where(ctx)} needs a keySeparator in its annotation`
+    })
   }
   return grammar.keySeparator
 }
