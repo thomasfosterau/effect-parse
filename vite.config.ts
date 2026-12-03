@@ -277,15 +277,6 @@ export default defineConfig({
           "typescript/no-implied-eval": "off"
         }
       },
-      // `ParseError` and `ParserStream.ReadError` are published
-      // `Data.TaggedError` classes; moving them to `Schema.TaggedError`
-      // changes their public type for every consumer.
-      {
-        files: ["src/ParseError.ts", "src/ParserStream.ts"],
-        rules: {
-          "effect/avoid-data-tagged-error": "off"
-        }
-      },
       // The benchmarks are plain Node programs: they print a table, compare
       // against `JSON.parse` (the subject of the comparison), run their
       // Effect programs at the top level, and abort on a wrong result.
