@@ -13,7 +13,7 @@ import * as Effect from "effect/Effect"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
-import { assert, describe, expect, it, onTestFinished, vi } from "vite-plus/test"
+import { assert, describe, expect, it, onTestFinished, vi } from "@effect/vitest"
 
 import * as Arithmetic from "../examples/arithmetic.js"
 import * as Http from "../examples/http.js"
@@ -1912,25 +1912,27 @@ describe("Compiler.runner", () => {
 })
 
 describe("ParserStream.parseMany", () => {
-  it.each(backends)("runs compiled with the %s backend, interpreting only where a chunk ends", (backend) => {
-    const line = Parser.terminated(Ascii.decInt, Token.literal("\n"))
-    const w = watched(line, backend)
-    const collect = (p: typeof line, chunks: ReadonlyArray<string>) =>
-      Effect.runSync(Stream.fromIterable(chunks).pipe(ParserStream.parseMany(p), Stream.runCollect))
-    const chunks = ["1\n2", "3\n-4\n5", "\n6\n"]
-    expect(collect(w.parser, chunks)).toEqual(collect(line, chunks))
-    expect(collect(w.parser, chunks)).toEqual([1, 23, -4, 5, 6])
-    // "2" and "5", cut short by their chunk, end `Incomplete` compiled: nothing runs interpreted
-    expect(w.interpreted).toBe(0)
-    const failed = Effect.runSync(
-      Effect.flip(Stream.fromIterable(["1\nx\n"]).pipe(ParserStream.parseMany(w.parser), Stream.runCollect))
-    )
-    // The interpreter's error, with offsets in the buffer of unconsumed input
-    expect(w.interpreted).toBe(1)
-    assert(Predicate.isTagged(failed, "ParseError"))
-    expect(failed.offset).toBe(2)
-    expect(failed.input).toBe("1\nx\n")
-  })
+  it.effect.each(backends)("runs compiled with the %s backend, interpreting only where a chunk ends", (backend) =>
+    Effect.gen(function* () {
+      const line = Parser.terminated(Ascii.decInt, Token.literal("\n"))
+      const w = watched(line, backend)
+      const collect = (p: typeof line, chunks: ReadonlyArray<string>) =>
+        Stream.fromIterable(chunks).pipe(ParserStream.parseMany(p), Stream.runCollect)
+      const chunks = ["1\n2", "3\n-4\n5", "\n6\n"]
+      expect(yield* collect(w.parser, chunks)).toEqual(yield* collect(line, chunks))
+      expect(yield* collect(w.parser, chunks)).toEqual([1, 23, -4, 5, 6])
+      // "2" and "5", cut short by their chunk, end `Incomplete` compiled: nothing runs interpreted
+      expect(w.interpreted).toBe(0)
+      const failed = yield* Effect.flip(
+        Stream.fromIterable(["1\nx\n"]).pipe(ParserStream.parseMany(w.parser), Stream.runCollect)
+      )
+      // The interpreter's error, with offsets in the buffer of unconsumed input
+      expect(w.interpreted).toBe(1)
+      assert(Predicate.isTagged(failed, "ParseError"))
+      expect(failed.offset).toBe(2)
+      expect(failed.input).toBe("1\nx\n")
+    })
+  )
 })
 
 describe("running from an offset", () => {

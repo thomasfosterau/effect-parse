@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Formatter from "effect/Formatter"
 import * as Record from "effect/Record"
-import { describe, expect, it } from "vite-plus/test"
+import { describe, expect, it } from "@effect/vitest"
 import { Parser, ParseError, Text, Token } from "../src/index.js"
 import { expectFailure } from "./utils.js"
 
@@ -77,17 +77,19 @@ describe("ParseError does not serialise its input", () => {
     expect(Formatter.format(large).length).toBeLessThan(1000)
   })
 
-  it("is not written by Effect's Cause rendering or a failed Exit", () => {
-    const far = `${"a".repeat(500)}!${"x".repeat(500)}${secret}`
-    const exit = Effect.runSyncExit(Parser.parseEffect(p, far))
-    expect(Exit.isFailure(exit)).toBe(true)
-    const rendered = Exit.isFailure(exit) ? Cause.pretty(exit.cause) : ""
-    expect(rendered).toContain("Parse error at line 1, column 501")
-    expect(rendered).not.toContain(secret)
-    expect(Formatter.formatJson(exit)).not.toContain(secret)
-    expect(Formatter.format(exit)).not.toContain(secret)
-    expect(String(Exit.isFailure(exit) ? Cause.squash(exit.cause) : "")).not.toContain(secret)
-  })
+  it.effect("is not written by Effect's Cause rendering or a failed Exit", () =>
+    Effect.gen(function* () {
+      const far = `${"a".repeat(500)}!${"x".repeat(500)}${secret}`
+      const exit = yield* Effect.exit(Parser.parseEffect(p, far))
+      expect(Exit.isFailure(exit)).toBe(true)
+      const rendered = Exit.isFailure(exit) ? Cause.pretty(exit.cause) : ""
+      expect(rendered).toContain("Parse error at line 1, column 501")
+      expect(rendered).not.toContain(secret)
+      expect(Formatter.formatJson(exit)).not.toContain(secret)
+      expect(Formatter.format(exit)).not.toContain(secret)
+      expect(String(Exit.isFailure(exit) ? Cause.squash(exit.cause) : "")).not.toContain(secret)
+    })
+  )
 })
 
 describe("ParseError.message shows a window around the failure", () => {

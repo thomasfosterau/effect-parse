@@ -1,12 +1,13 @@
 import * as Predicate from "effect/Predicate"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
 import * as Exit from "effect/Exit"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
-import { assert, describe, expect, it } from "vite-plus/test"
+import { assert, describe, expect, it, layer } from "@effect/vitest"
 import { Ascii, Binary, Expression, Nom, Parser, ParserSchema, ParserStream, Token } from "../src/index.js"
 import { eagerExpression } from "./eager.js"
 import { allStrings } from "./generators.js"
@@ -162,58 +163,72 @@ describe("Expression", () => {
 describe("ParserStream", () => {
   const line = Parser.terminated(Ascii.decInt, Token.literal("\n"))
 
-  it("parseMany across chunk boundaries", () => {
-    const program = Stream.make("1\n2", "3\n", "4", "5\n-6\n").pipe(ParserStream.parseMany(line), Stream.runCollect)
-    expect(Effect.runSync(program)).toEqual([1, 23, 45, -6])
-  })
+  it.effect("parseMany across chunk boundaries", () =>
+    Effect.gen(function* () {
+      const program = Stream.make("1\n2", "3\n", "4", "5\n-6\n").pipe(ParserStream.parseMany(line), Stream.runCollect)
+      expect(yield* program).toEqual([1, 23, 45, -6])
+    })
+  )
 
-  it("parseMany parses trailing input in complete mode", () => {
-    const word = Parser.terminated(Ascii.alpha1, Ascii.space0)
-    const program = Stream.make("ab", "c d", "ef").pipe(ParserStream.parseMany(word), Stream.runCollect)
-    expect(Effect.runSync(program)).toEqual(["abc", "def"])
-  })
+  it.effect("parseMany parses trailing input in complete mode", () =>
+    Effect.gen(function* () {
+      const word = Parser.terminated(Ascii.alpha1, Ascii.space0)
+      const program = Stream.make("ab", "c d", "ef").pipe(ParserStream.parseMany(word), Stream.runCollect)
+      expect(yield* program).toEqual(["abc", "def"])
+    })
+  )
 
-  it("parseMany fails with a ParseError", () => {
-    const program = Stream.make("1\n", "x\n").pipe(ParserStream.parseMany(line), Stream.runCollect)
-    const exit = Effect.runSyncExit(program)
-    expect(Exit.isFailure(exit)).toBe(true)
-    const error = Effect.runSync(Effect.flip(program))
-    assert(Predicate.isTagged(error, "ParseError"))
-    expect(error.expected).toContain("digit")
-  })
+  it.effect("parseMany fails with a ParseError", () =>
+    Effect.gen(function* () {
+      const program = Stream.make("1\n", "x\n").pipe(ParserStream.parseMany(line), Stream.runCollect)
+      const exit = yield* Effect.exit(program)
+      expect(Exit.isFailure(exit)).toBe(true)
+      const error = yield* Effect.flip(program)
+      assert(Predicate.isTagged(error, "ParseError"))
+      expect(error.expected).toContain("digit")
+    })
+  )
 
-  it("parseMany over bytes", () => {
-    const frame = Binary.lengthTake(Binary.u8)
-    const program = Stream.make(new Uint8Array([2, 1]), new Uint8Array([2, 1, 9]), new Uint8Array([0])).pipe(
-      ParserStream.parseMany(frame),
-      Stream.runCollect
+  it.effect("parseMany over bytes", () =>
+    Effect.gen(function* () {
+      const frame = Binary.lengthTake(Binary.u8)
+      const program = Stream.make(new Uint8Array([2, 1]), new Uint8Array([2, 1, 9]), new Uint8Array([0])).pipe(
+        ParserStream.parseMany(frame),
+        Stream.runCollect
+      )
+      expect(yield* program).toEqual([new Uint8Array([1, 2]), new Uint8Array([9]), new Uint8Array([])])
+    })
+  )
+
+  it.effect("parseMany requires progress", () =>
+    Effect.gen(function* () {
+      const program = Stream.make("abc").pipe(ParserStream.parseMany(Parser.succeed(1)), Stream.runCollect)
+      const error = yield* Effect.flip(program)
+      assert(Predicate.isTagged(error, "ParseError"))
+      expect(error.kind).toBe("Assert")
+    })
+  )
+
+  class Sep extends Context.Service<Sep, string>()("Sep") {}
+
+  layer(Layer.succeed(Sep, ";"))((it) => {
+    it.effect("parseMany uses services from the stream context", () =>
+      Effect.gen(function* () {
+        const item = Parser.service(Sep).pipe(
+          Parser.flatMap((sep) => Parser.terminated(Ascii.alpha1, Token.literal(sep)))
+        )
+        expect(yield* Stream.make("a;b", ";").pipe(ParserStream.parseMany(item), Stream.runCollect)).toEqual(["a", "b"])
+      })
     )
-    expect(Effect.runSync(program)).toEqual([new Uint8Array([1, 2]), new Uint8Array([9]), new Uint8Array([])])
   })
 
-  it("parseMany requires progress", () => {
-    const program = Stream.make("abc").pipe(ParserStream.parseMany(Parser.succeed(1)), Stream.runCollect)
-    const error = Effect.runSync(Effect.flip(program))
-    assert(Predicate.isTagged(error, "ParseError"))
-    expect(error.kind).toBe("Assert")
-  })
-
-  it("parseMany uses services from the stream context", () => {
-    class Sep extends Context.Service<Sep, string>()("Sep") {}
-    const item = Parser.service(Sep).pipe(Parser.flatMap((sep) => Parser.terminated(Ascii.alpha1, Token.literal(sep))))
-    const program = Stream.make("a;b", ";").pipe(
-      ParserStream.parseMany(item),
-      Stream.runCollect,
-      Effect.provideService(Sep, ";")
-    )
-    expect(Effect.runSync(program)).toEqual(["a", "b"])
-  })
-
-  it("parseAll", () => {
-    const list = Parser.separated(Ascii.decInt, Token.literal(","))
-    const program = Stream.make("1,2", "3,4").pipe(ParserStream.parseAll(list))
-    expect(Effect.runSync(program)).toEqual([1, 23, 4])
-  })
+  it.effect("parseAll", () =>
+    Effect.gen(function* () {
+      const list = Parser.separated(Ascii.decInt, Token.literal(","))
+      const program = Stream.make("1,2", "3,4").pipe(ParserStream.parseAll(list))
+      expect(yield* program).toEqual([1, 23, 4])
+    })
+  )
 })
 
 describe("ParserSchema", () => {

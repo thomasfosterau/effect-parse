@@ -2,7 +2,7 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Stream from "effect/Stream"
-import { describe, expect, it } from "vite-plus/test"
+import { describe, expect, it } from "@effect/vitest"
 import * as Allocator from "@thomasfosterau/effect-ext/Allocator"
 import * as Arithmetic from "../examples/arithmetic.js"
 import * as Http from "../examples/http.js"
@@ -284,12 +284,14 @@ describe("examples/http", () => {
     expect(Result.isSuccess(r) && r.success._tag).toBe("Incomplete")
   })
 
-  it("parses a stream of requests split at arbitrary points", () => {
-    const bytes = encode(raw + raw + raw)
-    const chunks = Array.from({ length: Math.ceil(bytes.length / 7) }, (_, i) => bytes.subarray(i * 7, i * 7 + 7))
-    const program = Stream.fromIterable(chunks).pipe(ParserStream.parseMany(Http.request), Stream.runCollect)
-    expect(Effect.runSync(program)).toEqual([expected, expected, expected])
-  })
+  it.effect("parses a stream of requests split at arbitrary points", () =>
+    Effect.gen(function* () {
+      const bytes = encode(raw + raw + raw)
+      const chunks = Array.from({ length: Math.ceil(bytes.length / 7) }, (_, i) => bytes.subarray(i * 7, i * 7 + 7))
+      const program = Stream.fromIterable(chunks).pipe(ParserStream.parseMany(Http.request), Stream.runCollect)
+      expect(yield* program).toEqual([expected, expected, expected])
+    })
+  )
 })
 
 describe("examples/sexpr", () => {
@@ -346,88 +348,106 @@ describe("examples/json-tape", () => {
   const parsed = (parser: JsonTape.TapeParser, text: string) =>
     Result.map(parser.parseResult(encode(text)), (doc) => JsonTape.toJson(doc, JsonTape.root(doc)))
 
-  it("agrees with JSON.parse", () => {
-    const parser = Effect.runSync(JsonTape.makeParser())
-    docs.forEach((doc) => expect(parsed(parser, doc)).toEqual(Result.succeed(JSON.parse(doc))))
-  })
+  it.effect("agrees with JSON.parse", () =>
+    Effect.gen(function* () {
+      const parser = yield* JsonTape.makeParser()
+      docs.forEach((doc) => expect(parsed(parser, doc)).toEqual(Result.succeed(JSON.parse(doc))))
+    })
+  )
 
-  it("writes the same tape interpreted and compiled", () => {
-    const tapes = [(p: Parser.Parser.Any) => p, Compiler.closure, Compiler.jit, Compiler.wasm].map((compile) => {
-      const tape = Effect.runSync(JsonTape.makeTape(4))
-      // SAFETY: each compiler returns the parser it is given
-      const parser = compile(JsonTape.jsonTape(tape)) as ReturnType<typeof JsonTape.jsonTape>
-      return docs.map((doc) => {
-        expect(Result.isSuccess(Parser.parse(parser, encode(doc)))).toBe(true)
-        return Array.from(tape.words.subarray(0, tape.length * 4))
+  it.effect("writes the same tape interpreted and compiled", () =>
+    Effect.gen(function* () {
+      const tapes = yield* Effect.forEach(
+        [(p: Parser.Parser.Any) => p, Compiler.closure, Compiler.jit, Compiler.wasm],
+        (compile) =>
+          Effect.map(JsonTape.makeTape(4), (tape) => {
+            // SAFETY: each compiler returns the parser it is given
+            const parser = compile(JsonTape.jsonTape(tape)) as ReturnType<typeof JsonTape.jsonTape>
+            return docs.map((doc) => {
+              expect(Result.isSuccess(Parser.parse(parser, encode(doc)))).toBe(true)
+              return Array.from(tape.words.subarray(0, tape.length * 4))
+            })
+          }),
+        { concurrency: 1 }
+      )
+      tapes.slice(1).forEach((tape) => expect(tape).toEqual(tapes[0]))
+    })
+  )
+
+  it.effect("rejects what the JSON grammar rejects, where it does", () =>
+    Effect.gen(function* () {
+      const parser = yield* JsonTape.makeParser()
+      const grammar = JsonFast.jsonGrammar(Text.utf8)
+      const bad = ["", "[1,]", '{"a" 1}', '"\\x"', '"\\ud83d"', "[1 2]", '{"a":1}}', '"\u0001"', "nul", "[1"]
+      bad.forEach((doc) => {
+        const expected = Parser.parse(grammar, encode(doc))
+        const actual = parser.parseResult(encode(doc))
+        expect(Result.isFailure(expected)).toBe(true)
+        expect(failedAt(actual)).toBe(failedAt(expected))
       })
+      // A failed parse leaves a parser that parses
+      expect(parsed(parser, "[1]")).toEqual(Result.succeed([1]))
     })
-    tapes.slice(1).forEach((tape) => expect(tape).toEqual(tapes[0]))
-  })
+  )
 
-  it("rejects what the JSON grammar rejects, where it does", () => {
-    const parser = Effect.runSync(JsonTape.makeParser())
-    const grammar = JsonFast.jsonGrammar(Text.utf8)
-    const bad = ["", "[1,]", '{"a" 1}', '"\\x"', '"\\ud83d"', "[1 2]", '{"a":1}}', '"\u0001"', "nul", "[1"]
-    bad.forEach((doc) => {
-      const expected = Parser.parse(grammar, encode(doc))
-      const actual = parser.parseResult(encode(doc))
-      expect(Result.isFailure(expected)).toBe(true)
-      expect(failedAt(actual)).toBe(failedAt(expected))
+  it.effect("reads strings as views of the input", () =>
+    Effect.gen(function* () {
+      const parser = yield* JsonTape.makeParser()
+      const input = encode('{"name": "Zoë", "note": "a\\tb", "n": 1.5}')
+      const doc = yield* parser.parse(input)
+      const name = member(doc, JsonTape.root(doc), "name")
+      expect(JsonTape.kind(doc, name)).toBe(JsonTape.Kind.String)
+      expect(String(JsonTape.str(doc, name))).toBe("Zoë")
+      // Zero-copy: the bytes are the input's own
+      expect(JsonTape.bytes(doc, name).buffer).toBe(input.buffer)
+      expect(JsonTape.bytes(doc, name).byteOffset).toBe(input.indexOf(0x5a))
+      // An escaped string is decoded on demand
+      const note = member(doc, JsonTape.root(doc), "note")
+      expect(JsonTape.kind(doc, note)).toBe(JsonTape.Kind.EscapedString)
+      expect(String(JsonTape.str(doc, note))).toBe("a\tb")
+      expect(JsonTape.number(doc, member(doc, JsonTape.root(doc), "n"))).toBe(1.5)
+      expect(JsonTape.get(doc, JsonTape.root(doc), "missing")).toEqual(Option.none())
+      expect(JsonTape.get(doc, name, "name")).toEqual(Option.none())
     })
-    // A failed parse leaves a parser that parses
-    expect(parsed(parser, "[1]")).toEqual(Result.succeed([1]))
-  })
+  )
 
-  it("reads strings as views of the input", () => {
-    const parser = Effect.runSync(JsonTape.makeParser())
-    const input = encode('{"name": "Zoë", "note": "a\\tb", "n": 1.5}')
-    const doc = Effect.runSync(parser.parse(input))
-    const name = member(doc, JsonTape.root(doc), "name")
-    expect(JsonTape.kind(doc, name)).toBe(JsonTape.Kind.String)
-    expect(String(JsonTape.str(doc, name))).toBe("Zoë")
-    // Zero-copy: the bytes are the input's own
-    expect(JsonTape.bytes(doc, name).buffer).toBe(input.buffer)
-    expect(JsonTape.bytes(doc, name).byteOffset).toBe(input.indexOf(0x5a))
-    // An escaped string is decoded on demand
-    const note = member(doc, JsonTape.root(doc), "note")
-    expect(JsonTape.kind(doc, note)).toBe(JsonTape.Kind.EscapedString)
-    expect(String(JsonTape.str(doc, note))).toBe("a\tb")
-    expect(JsonTape.number(doc, member(doc, JsonTape.root(doc), "n"))).toBe(1.5)
-    expect(JsonTape.get(doc, JsonTape.root(doc), "missing")).toEqual(Option.none())
-    expect(JsonTape.get(doc, name, "name")).toEqual(Option.none())
-  })
+  it.effect("finds members with escaped keys, and steps over subtrees", () =>
+    Effect.gen(function* () {
+      const parser = yield* JsonTape.makeParser()
+      const doc = yield* parser.parse(encode('{"a": {"b": [1, {"b": 2}]}, "\\u0062": 3, "b": 4}'))
+      const b = member(doc, JsonTape.root(doc), "b")
+      expect(JsonTape.number(doc, b)).toBe(3)
+      expect(JsonTape.children(doc, JsonTape.root(doc)).map((key) => JsonTape.text(doc, key))).toEqual(["a", "b", "b"])
+    })
+  )
 
-  it("finds members with escaped keys, and steps over subtrees", () => {
-    const parser = Effect.runSync(JsonTape.makeParser())
-    const doc = Effect.runSync(parser.parse(encode('{"a": {"b": [1, {"b": 2}]}, "\\u0062": 3, "b": 4}')))
-    const b = member(doc, JsonTape.root(doc), "b")
-    expect(JsonTape.number(doc, b)).toBe(3)
-    expect(JsonTape.children(doc, JsonTape.root(doc)).map((key) => JsonTape.text(doc, key))).toEqual(["a", "b", "b"])
-  })
+  it.effect("exposes a record as a struct over the tape's memory", () =>
+    Effect.gen(function* () {
+      const parser = yield* JsonTape.makeParser()
+      const doc = yield* parser.parse(encode('[ "ab", [] ]'))
+      const array = JsonTape.node(doc, 0)
+      expect([array.kind, array.next, array.start, array.end]).toEqual([JsonTape.Kind.Array, 3, 0, 12])
+      const string = JsonTape.node(doc, 1)
+      expect([string.kind, string.next, string.start, string.end]).toEqual([JsonTape.Kind.String, 2, 3, 5])
+    })
+  )
 
-  it("exposes a record as a struct over the tape's memory", () => {
-    const parser = Effect.runSync(JsonTape.makeParser())
-    const doc = Effect.runSync(parser.parse(encode('[ "ab", [] ]')))
-    const array = JsonTape.node(doc, 0)
-    expect([array.kind, array.next, array.start, array.end]).toEqual([JsonTape.Kind.Array, 3, 0, 12])
-    const string = JsonTape.node(doc, 1)
-    expect([string.kind, string.next, string.start, string.end]).toEqual([JsonTape.Kind.String, 2, 3, 5])
-  })
-
-  it("takes its memory from the current allocator", () => {
-    const arena = Allocator.makeArenaUnsafe(64 * 16)
-    const parser = Effect.runSync(JsonTape.makeParser(4).pipe(Allocator.withAllocator(arena)))
-    expect(arena.used).toBe(4 * 16)
-    // Growing the latest block of an arena extends it in place
-    expect(parsed(parser, "[1,2,3,4,5,6,7,8,9]")).toEqual(Result.succeed([1, 2, 3, 4, 5, 6, 7, 8, 9]))
-    expect(parser.tape.block.buffer).toBe(arena.buffer)
-    expect(arena.used).toBe(16 * 16)
-    // A document the arena can't hold fails with the allocator's error
-    const tooBig = parser.parseResult(encode(JSON.stringify(Array.from({ length: 100 }, (_, i) => i))))
-    expect(Result.isFailure(tooBig) && tooBig.failure.message).toContain("arena exhausted")
-    // ... and the parser still parses what fits
-    expect(parsed(parser, '["ok"]')).toEqual(Result.succeed(["ok"]))
-    Effect.runSync(JsonTape.freeTape(parser.tape))
-    expect(arena.used).toBe(0)
-  })
+  it.effect("takes its memory from the current allocator", () =>
+    Effect.gen(function* () {
+      const arena = Allocator.makeArenaUnsafe(64 * 16)
+      const parser = yield* JsonTape.makeParser(4).pipe(Allocator.withAllocator(arena))
+      expect(arena.used).toBe(4 * 16)
+      // Growing the latest block of an arena extends it in place
+      expect(parsed(parser, "[1,2,3,4,5,6,7,8,9]")).toEqual(Result.succeed([1, 2, 3, 4, 5, 6, 7, 8, 9]))
+      expect(parser.tape.block.buffer).toBe(arena.buffer)
+      expect(arena.used).toBe(16 * 16)
+      // A document the arena can't hold fails with the allocator's error
+      const tooBig = parser.parseResult(encode(`[${Array.from({ length: 100 }, (_, i) => i).join(",")}]`))
+      expect(Result.isFailure(tooBig) && tooBig.failure.message).toContain("arena exhausted")
+      // ... and the parser still parses what fits
+      expect(parsed(parser, '["ok"]')).toEqual(Result.succeed(["ok"]))
+      yield* JsonTape.freeTape(parser.tape)
+      expect(arena.used).toBe(0)
+    })
+  )
 })

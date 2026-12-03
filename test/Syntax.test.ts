@@ -1,7 +1,7 @@
 import * as Formatter from "effect/Formatter"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
-import { describe, expect, it } from "vite-plus/test"
+import { describe, expect, it } from "@effect/vitest"
 import * as Json from "../examples/json-syntax.js"
 
 import type { Input } from "../src/index.js"

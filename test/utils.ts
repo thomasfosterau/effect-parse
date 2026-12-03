@@ -1,7 +1,7 @@
 import * as Formatter from "effect/Formatter"
 import * as Result from "effect/Result"
 
-import { assert, expect } from "vite-plus/test"
+import { assert, expect } from "@effect/vitest"
 import type { Input, Parser, ParseError } from "../src/index.js"
 import { Parser as P } from "../src/index.js"
 
