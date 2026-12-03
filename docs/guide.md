@@ -2,7 +2,7 @@
 
 The API guide for `@thomasfosterau/effect-parse`. Each export's doc comment is the reference; [ARCHITECTURE.md](ARCHITECTURE.md) explains how it fits together. The examples here are run by `test/guide.test.ts`.
 
-effect-parse keeps the core model of nom and winnow: small parsers composed into larger ones; `Backtrack` / `Cut` / `Incomplete` error modes; one set of parsers for both complete and streaming input; text, bytes, bits and token streams. On top of that it follows Effect's conventions: pipeable, dual combinators; generator syntax with `Parser.gen`; typed user errors in the `E` channel and `ParseError` as a `Data.TaggedError`; `Context` services in the `R` channel; and `Option`, `Result`, `Effect`, `Stream` and `Schema` integration.
+effect-parse keeps the core model of nom and winnow: small parsers composed into larger ones; `Backtrack` / `Cut` / `Incomplete` error modes; one set of parsers for both complete and streaming input; text, bytes, bits and token streams. On top of that it follows Effect's conventions: pipeable, dual combinators; generator syntax with `Parser.gen`; typed user errors in the `E` channel and `ParseError` as a `Schema.TaggedError`; `Context` services in the `R` channel; and `Option`, `Result`, `Effect`, `Stream` and `Schema` integration.
 
 ```ts
 import { Ascii, Parser, Token } from "@thomasfosterau/effect-parse"
@@ -294,7 +294,7 @@ Failures have a mode, as in winnow:
 - **Cut**: unrecoverable. Use `Parser.cut(p)` once a branch is certain (e.g. after an opening `[`), so errors point at the real problem instead of backtracking to an unhelpful alternative.
 - **Incomplete**: partial input ran out (see below).
 
-`ParseError` is a `Data.TaggedError("ParseError")`. It records the `offset`, `kind`, `expected` set, `context` labels and an optional typed `cause`, and its `message` points at the problem:
+`ParseError` is a `Schema.TaggedError` with the tag `"ParseError"`. It records the `offset`, `kind`, `expected` set, `context` labels and an optional typed `cause`, and its `message` points at the problem:
 
 ```text
 Parse error at line 1, column 4:
@@ -331,6 +331,25 @@ const port = Ascii.decUint.pipe(
 ```
 
 These checks fail where the checked parser started. A check that can only run once a whole construct has parsed, but should point at the part at fault, returns `Parser.failAt(offset, error)` from a `flatMap`, with an offset from `Parser.location` or `Parser.withSpan`: a mismatched end tag is reported at the end tag, not at the start of the element.
+
+### Errors across boundaries
+
+A `ParseError` is a schema, so it can be encoded to cross a worker or RPC boundary and decoded on the other side. The encoded form has the fields, the `position` and the rendered `message`, and the `cause` as a defect; the input stays behind, so a decoded error's `input` is `undefined`:
+
+```ts
+import { Result, Schema } from "effect"
+import { Ascii, ParseError, Parser } from "@thomasfosterau/effect-parse"
+
+const failure = Result.getFailure(Parser.parse(Ascii.decInt, "x"))
+// Option.some(ParseError)
+const wire = Schema.encodeSync(ParseError.ParseError)(failure.value)
+// { _tag: "ParseError", offset: 0, kind: "Digit", ..., position: { line: 1, column: 1 }, message: "Parse error at line 1, column 1: ..." }
+Schema.decodeUnknownSync(ParseError.ParseError)(wire).message === failure.value.message // true
+```
+
+`ParserStream.BufferLimitError` and `ParserStream.ReadError` are schemas too, and so is `ParserSchema.ParserSchemaError`.
+
+Invalid arguments to a combinator (a negative count, `min > max`, a literal the encoding can't represent) are programmer errors: the combinator throws a `RangeError` or `TypeError` when it is built, never while parsing.
 
 ## Streaming and partial input
 
@@ -385,6 +404,18 @@ const body = ParserStream.parseResponse(await fetch(url), json, { maxBufferSize:
 
 `parseMany` counts the input it has not consumed yet (one unfinished value, so a missing delimiter is caught); the other three hold the whole input and count all of it, and `parseResponse` fails before reading the body when `Content-Length` is already over the limit. Pass `Infinity` to turn the limit off for input you trust.
 
+To set the limit once for a whole program, rather than on every call, provide `ParserStream.MaxBufferSize`; a `maxBufferSize` option still wins for its call:
+
+```ts
+import { Effect, Stream } from "effect"
+import { ParserStream } from "@thomasfosterau/effect-parse"
+
+const lines = Stream.make("a\n", "b\n").pipe(ParserStream.parseMany(line), Stream.runCollect)
+lines.pipe(Effect.provideService(ParserStream.MaxBufferSize, 1024 * 1024))
+```
+
+The runners trace themselves: `parseMany`, `parseAll` and `parseResponse` run in spans of those names (`ParserStream.parseAll`, …), with the limit and, for `parseAll`, the input size as attributes. Nothing is traced per chunk or per parser step.
+
 ## Services
 
 Parsers can require Effect services. These replace winnow's `Stateful` input: configuration, symbol tables, indentation stacks and so on.
@@ -438,7 +469,7 @@ print({ name: "main", origin: { x: 1, y: -2 }, color: 255 })
 // Result.succeed("name=main;origin=(1,-2);color=#ff")
 ```
 
-Without annotations, a struct or tuple is its fields in order, an array its elements, a union its first member that parses, and a `suspend`ed schema recursion. A string runs to the next separator or suffix; a number is decimal, and an integer when the schema checks `isInt`. A record, or a struct with a `keySeparator`, is `key=value` entries in any order. A schema's checks and transformations (a `Class`, `NumberFromString`, a brand) run as `Schema.decode` runs them, and their failures are parse errors whose `cause` is the `SchemaError`. The doc comment of `toParser` lists every rule.
+Without annotations, a struct or tuple is its fields in order, an array its elements, a union its first member that parses, and a `suspend`ed schema recursion. A string runs to the next separator or suffix; a number is decimal, and an integer when the schema checks `isInt`. A record, or a struct with a `keySeparator`, is `key=value` entries in any order. A schema's checks and transformations (a `Class`, `NumberFromString`, a brand) run as `Schema.decode` runs them, and their failures are parse errors whose `cause` is the `SchemaError`. The doc comment of `toParser` lists every rule. A part with no derivation and no annotation (`Schema.Unknown`, a record without a `keySeparator`) makes `toParser`, `toPrinter` and `fromSchema` throw a `ParserSchema.ParserSchemaError`; for schemas that don't come from your own code, `toParserResult` and `fromSchemaResult` return it in a `Result` instead.
 
 A printer writes the text its parser reads, without optional whitespace, and fails with a `SchemaError` on a value it cannot write so that it reads back: a string holding the separator that would end it, or a part with a `parser` but no `print`.
 

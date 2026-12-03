@@ -52,7 +52,12 @@ export interface Encoding<I extends string | Uint8Array = string | Uint8Array> {
   readonly decode: (input: I, offset: number, end: number) => number
   /** The number of input units that encode a code point. */
   readonly width: (codePoint: number) => number
-  /** Encodes a string. Throws if the string can't be represented. */
+  /**
+   * Encodes a string. Throws a `RangeError` if the string can't be
+   * represented (a code point above `0xFF` in Latin-1). The parsers only
+   * encode their literals, when they are built, so this is a programmer
+   * error, never a failure on input.
+   */
   readonly encode: (text: string) => I
   /**
    * Decodes the units `[start, end)` to a string. The parsers only call it

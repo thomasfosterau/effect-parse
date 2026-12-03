@@ -913,6 +913,11 @@ export const mapOrFail: {
  * Like {@link tryMap}, but the function may throw. Thrown values become the
  * `cause` of the error.
  *
+ * This is the escape hatch for code that throws, such as `JSON.parse` or
+ * `new URL`, and its error type is `unknown`. Prefer {@link tryMap} with a
+ * function that returns a `Result` failing with a tagged error, so that
+ * the error stays typed.
+ *
  * @since 0.1.0
  * @category mapping
  */
