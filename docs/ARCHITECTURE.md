@@ -47,7 +47,7 @@ A grammar of combinators runs as a tree of megamorphic closure calls that alloca
 
 - The closure compiler (`internal/compiler/closure.ts`) builds one specialized closure per node and never generates code, so it works under a CSP.
 - The JIT (`internal/compiler/jit.ts`) emits one JavaScript function per rule and inlines the rest as straight-line code with the cursor in a local, falling back to the closure compiler where `new Function` is unavailable.
-- The WebAssembly compiler (`internal/compiler/wasm.ts`) exists because recognising the input, not building values, dominates the JIT. It copies the input into linear memory and scans it with generated WebAssembly (SIMD where available), recording only decisions and data in a trace; a generated JavaScript builder then reads the trace and builds the value with the same callbacks. Parts with no WebAssembly form run as _islands_, calls back into JIT code.
+- The WebAssembly compiler (`internal/compiler/wasm.ts`) exists because recognising the input, not building values, dominates the JIT. It copies the input into linear memory and scans it with generated WebAssembly (SIMD where available), recording only decisions and data in a trace; a generated JavaScript builder then reads the trace and builds the value with the same callbacks. Parts with no WebAssembly form run as _islands_, calls back into JIT code. When the trace cannot grow part-way through a scan, the state is rewound and the JIT parses again from where the scan began, so islands and callbacks that already ran run again even when the parse succeeds; this is one more reason callbacks must be pure.
 
 ## Streaming
 
