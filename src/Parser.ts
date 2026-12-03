@@ -29,14 +29,14 @@
  *
  * @since 0.1.0
  */
-import * as Predicate from "effect/Predicate"
+import * as P from "effect/Predicate"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
-import * as Equal from "effect/Equal"
+import * as Eq from "effect/Equal"
 import { dual } from "effect/Function"
 import { NodeInspectSymbol } from "effect/Inspectable"
 import * as Option from "effect/Option"
-import * as Rec from "effect/Record"
+import * as R from "effect/Record"
 import type { Pipeable } from "effect/Pipeable"
 import { pipeArguments } from "effect/Pipeable"
 import * as Result from "effect/Result"
@@ -277,7 +277,7 @@ class ParserImpl<A, E, R, I extends Input> implements Parser<A, E, R, I> {
  * @category guards
  */
 export const isParser = (u: unknown): u is Parser<unknown, unknown, unknown, never> =>
-  Predicate.isObjectOrArray(u) && TypeId in u
+  P.isObjectOrArray(u) && TypeId in u
 
 const isParserArg = (args: IArguments) => isParser(args[0])
 const isTwoParserArgs = (args: IArguments) => isParser(args[0]) && isParser(args[1])
@@ -1483,7 +1483,7 @@ export interface FastPathMismatch<A, I extends Input> {
  * Checks a fast path against its grammar (see {@link withFastPath}): on
  * every input, at every offset, on complete and on partial input, wherever
  * `fast` returns a value, the grammar (run interpreted) must return an
- * equal value (by `Equal.equals`, or `options.equivalence`) and stop at the
+ * equal value (by `Eq.equals`, or `options.equivalence`) and stop at the
  * same offset. Returns every place where it doesn't, so a test asserts that
  * the result is empty; generated inputs, mutated and truncated, find the
  * most. Grammars that use services are not supported.
@@ -1512,7 +1512,7 @@ export const verifyFastPath = <A, E, I extends Input>(
   inputs: Iterable<I>,
   options?: { readonly equivalence?: ((a: A, b: A) => boolean) | undefined }
 ): ReadonlyArray<FastPathMismatch<A, I>> => {
-  const equivalence = options?.equivalence ?? Equal.equals
+  const equivalence = options?.equivalence ?? Eq.equals
   const mismatches: Array<FastPathMismatch<A, I>> = []
   for (const input of inputs) {
     const length = new State(input).end
@@ -1876,7 +1876,7 @@ export const struct = <const Fields extends Readonly<Record<string, Parser.Any>>
   Parser.InputOf<Fields[keyof Fields]>
 > => {
   type Out = Simplify<{ -readonly [K in keyof Fields]: Parser.Success<Fields[K]> }>
-  const keys = Rec.keys(fields)
+  const keys = R.keys(fields)
   const steps = keys.map((k) => fields[k].step)
   const n = keys.length
   return described(
@@ -2382,7 +2382,7 @@ export const dispatch: DispatchFn = (
   cases: ((key: any) => Parser.Any | undefined) | Record<PropertyKey, Parser.Any>,
   otherwise?: Parser.Any
 ) => {
-  const choose = Predicate.isFunction(cases)
+  const choose = P.isFunction(cases)
     ? cases
     : (key: PropertyKey) => (Object.prototype.hasOwnProperty.call(cases, key) ? cases[key] : otherwise)
   const step = selector.step
@@ -2402,8 +2402,8 @@ export const dispatch: DispatchFn = (
     {
       _tag: "Dispatch",
       selector,
-      cases: Predicate.isFunction(cases) ? undefined : cases,
-      otherwise: Predicate.isFunction(cases) ? undefined : otherwise,
+      cases: P.isFunction(cases) ? undefined : cases,
+      otherwise: P.isFunction(cases) ? undefined : otherwise,
       choose
     }
   )
@@ -3194,7 +3194,7 @@ export const trace: {
 
 const preview = (state: State<any>, offset: number): string => {
   const input = state.input
-  if (Predicate.isString(input)) {
+  if (P.isString(input)) {
     const s = input.slice(offset, offset + 24)
     return JSON.stringify(s) + (offset + 24 < input.length ? "…" : "∅")
   }
@@ -3213,7 +3213,7 @@ const preview = (state: State<any>, offset: number): string => {
  */
 export const consoleTracer = (event: TraceEvent): void => {
   const indent = "  ".repeat(event.depth)
-  if (Predicate.isTagged(event, "Enter")) {
+  if (P.isTagged(event, "Enter")) {
     console.log(`${indent}> ${event.name} @${event.offset} | ${preview(event.state, event.offset)}`)
   } else {
     const consumed = (event.endOffset ?? event.offset) - event.offset

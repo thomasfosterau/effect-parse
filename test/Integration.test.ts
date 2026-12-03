@@ -1,4 +1,4 @@
-import * as Predicate from "effect/Predicate"
+import * as P from "effect/Predicate"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -184,7 +184,7 @@ describe("ParserStream", () => {
       const exit = yield* Effect.exit(program)
       expect(Exit.isFailure(exit)).toBe(true)
       const error = yield* Effect.flip(program)
-      assert(Predicate.isTagged(error, "ParseError"))
+      assert(P.isTagged(error, "ParseError"))
       expect(error.expected).toContain("digit")
     })
   )
@@ -204,7 +204,7 @@ describe("ParserStream", () => {
     Effect.gen(function* () {
       const program = Stream.make("abc").pipe(ParserStream.parseMany(Parser.succeed(1)), Stream.runCollect)
       const error = yield* Effect.flip(program)
-      assert(Predicate.isTagged(error, "ParseError"))
+      assert(P.isTagged(error, "ParseError"))
       expect(error.kind).toBe("Assert")
     })
   )

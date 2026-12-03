@@ -17,11 +17,10 @@
  *
  * @since 0.1.0
  */
-import * as Predicate from "effect/Predicate"
+import * as P from "effect/Predicate"
 import type { Input, Slice, State } from "./Input.js"
 import { Fail } from "./Input.js"
-import type { Parser } from "./Parser.js"
-import * as P from "./Parser.js"
+import * as Parser from "./Parser.js"
 import * as Token from "./Token.js"
 
 export {
@@ -63,9 +62,9 @@ const viewed =
   (_, o, s) =>
     read(viewOf(s), o)
 
-const fixed = <A>(size: number, name: string, read: Read<A>): Parser<A, never, never, Uint8Array> => {
+const fixed = <A>(size: number, name: string, read: Read<A>): Parser.Parser<A, never, never, Uint8Array> => {
   const expected = [`${size} byte${size === 1 ? "" : "s"}`]
-  return P.described(
+  return Parser.described(
     (state: State<Uint8Array>) => {
       const pos = state.pos
       const avail = state.end - pos
@@ -107,7 +106,7 @@ const readI128 = (little: boolean): Read<bigint> => {
  * @since 0.1.0
  * @category integers
  */
-export const u8: Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(1, "u8", (b, o) => b[o])
+export const u8: Parser.Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(1, "u8", (b, o) => b[o])
 
 /**
  * A signed byte.
@@ -115,149 +114,153 @@ export const u8: Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(
  * @since 0.1.0
  * @category integers
  */
-export const i8: Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(1, "i8", (b, o) => (b[o] << 24) >> 24)
+export const i8: Parser.Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(
+  1,
+  "i8",
+  (b, o) => (b[o] << 24) >> 24
+)
 
 /** @since 0.1.0 @category integers */
-export const beU16: Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(
+export const beU16: Parser.Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(
   2,
   "beU16",
   (b, o) => (b[o] << 8) | b[o + 1]
 )
 /** @since 0.1.0 @category integers */
-export const leU16: Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(
+export const leU16: Parser.Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(
   2,
   "leU16",
   (b, o) => b[o] | (b[o + 1] << 8)
 )
 /** @since 0.1.0 @category integers */
-export const beI16: Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(
+export const beI16: Parser.Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(
   2,
   "beI16",
   (b, o) => (((b[o] << 8) | b[o + 1]) << 16) >> 16
 )
 /** @since 0.1.0 @category integers */
-export const leI16: Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(
+export const leI16: Parser.Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(
   2,
   "leI16",
   (b, o) => ((b[o] | (b[o + 1] << 8)) << 16) >> 16
 )
 /** @since 0.1.0 @category integers */
-export const beU24: Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(
+export const beU24: Parser.Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(
   3,
   "beU24",
   /*#__PURE__*/ readU24(false)
 )
 /** @since 0.1.0 @category integers */
-export const leU24: Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(
+export const leU24: Parser.Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(
   3,
   "leU24",
   /*#__PURE__*/ readU24(true)
 )
 /** @since 0.1.0 @category integers */
-export const beI24: Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(
+export const beI24: Parser.Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(
   3,
   "beI24",
   /*#__PURE__*/ readI24(false)
 )
 /** @since 0.1.0 @category integers */
-export const leI24: Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(
+export const leI24: Parser.Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(
   3,
   "leI24",
   /*#__PURE__*/ readI24(true)
 )
 /** @since 0.1.0 @category integers */
-export const beU32: Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(
+export const beU32: Parser.Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(
   4,
   "beU32",
   (b, o) => ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0
 )
 /** @since 0.1.0 @category integers */
-export const leU32: Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(
+export const leU32: Parser.Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(
   4,
   "leU32",
   (b, o) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0
 )
 /** @since 0.1.0 @category integers */
-export const beI32: Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(
+export const beI32: Parser.Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(
   4,
   "beI32",
   (b, o) => (b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]
 )
 /** @since 0.1.0 @category integers */
-export const leI32: Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(
+export const leI32: Parser.Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(
   4,
   "leI32",
   (b, o) => b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)
 )
 /** @since 0.1.0 @category integers */
-export const beU64: Parser<bigint, never, never, Uint8Array> = /*#__PURE__*/ fixed(
+export const beU64: Parser.Parser<bigint, never, never, Uint8Array> = /*#__PURE__*/ fixed(
   8,
   "beU64",
   /*#__PURE__*/ viewed((v, o) => v.getBigUint64(o, false))
 )
 /** @since 0.1.0 @category integers */
-export const leU64: Parser<bigint, never, never, Uint8Array> = /*#__PURE__*/ fixed(
+export const leU64: Parser.Parser<bigint, never, never, Uint8Array> = /*#__PURE__*/ fixed(
   8,
   "leU64",
   /*#__PURE__*/ viewed((v, o) => v.getBigUint64(o, true))
 )
 /** @since 0.1.0 @category integers */
-export const beI64: Parser<bigint, never, never, Uint8Array> = /*#__PURE__*/ fixed(
+export const beI64: Parser.Parser<bigint, never, never, Uint8Array> = /*#__PURE__*/ fixed(
   8,
   "beI64",
   /*#__PURE__*/ viewed((v, o) => v.getBigInt64(o, false))
 )
 /** @since 0.1.0 @category integers */
-export const leI64: Parser<bigint, never, never, Uint8Array> = /*#__PURE__*/ fixed(
+export const leI64: Parser.Parser<bigint, never, never, Uint8Array> = /*#__PURE__*/ fixed(
   8,
   "leI64",
   /*#__PURE__*/ viewed((v, o) => v.getBigInt64(o, true))
 )
 /** @since 0.1.0 @category integers */
-export const beU128: Parser<bigint, never, never, Uint8Array> = /*#__PURE__*/ fixed(
+export const beU128: Parser.Parser<bigint, never, never, Uint8Array> = /*#__PURE__*/ fixed(
   16,
   "beU128",
   /*#__PURE__*/ readU128(false)
 )
 /** @since 0.1.0 @category integers */
-export const leU128: Parser<bigint, never, never, Uint8Array> = /*#__PURE__*/ fixed(
+export const leU128: Parser.Parser<bigint, never, never, Uint8Array> = /*#__PURE__*/ fixed(
   16,
   "leU128",
   /*#__PURE__*/ readU128(true)
 )
 /** @since 0.1.0 @category integers */
-export const beI128: Parser<bigint, never, never, Uint8Array> = /*#__PURE__*/ fixed(
+export const beI128: Parser.Parser<bigint, never, never, Uint8Array> = /*#__PURE__*/ fixed(
   16,
   "beI128",
   /*#__PURE__*/ readI128(false)
 )
 /** @since 0.1.0 @category integers */
-export const leI128: Parser<bigint, never, never, Uint8Array> = /*#__PURE__*/ fixed(
+export const leI128: Parser.Parser<bigint, never, never, Uint8Array> = /*#__PURE__*/ fixed(
   16,
   "leI128",
   /*#__PURE__*/ readI128(true)
 )
 
 /** @since 0.1.0 @category floats */
-export const beF32: Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(
+export const beF32: Parser.Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(
   4,
   "beF32",
   /*#__PURE__*/ viewed((v, o) => v.getFloat32(o, false))
 )
 /** @since 0.1.0 @category floats */
-export const leF32: Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(
+export const leF32: Parser.Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(
   4,
   "leF32",
   /*#__PURE__*/ viewed((v, o) => v.getFloat32(o, true))
 )
 /** @since 0.1.0 @category floats */
-export const beF64: Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(
+export const beF64: Parser.Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(
   8,
   "beF64",
   /*#__PURE__*/ viewed((v, o) => v.getFloat64(o, false))
 )
 /** @since 0.1.0 @category floats */
-export const leF64: Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(
+export const leF64: Parser.Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(
   8,
   "leF64",
   /*#__PURE__*/ viewed((v, o) => v.getFloat64(o, true))
@@ -274,62 +277,62 @@ const byEndian =
  * @since 0.1.0
  * @category integers
  */
-export const u16: (endian: Endianness) => Parser<number, never, never, Uint8Array> = /*#__PURE__*/ byEndian(
+export const u16: (endian: Endianness) => Parser.Parser<number, never, never, Uint8Array> = /*#__PURE__*/ byEndian(
   beU16,
   leU16
 )
 /** @since 0.1.0 @category integers */
-export const i16: (endian: Endianness) => Parser<number, never, never, Uint8Array> = /*#__PURE__*/ byEndian(
+export const i16: (endian: Endianness) => Parser.Parser<number, never, never, Uint8Array> = /*#__PURE__*/ byEndian(
   beI16,
   leI16
 )
 /** @since 0.1.0 @category integers */
-export const u24: (endian: Endianness) => Parser<number, never, never, Uint8Array> = /*#__PURE__*/ byEndian(
+export const u24: (endian: Endianness) => Parser.Parser<number, never, never, Uint8Array> = /*#__PURE__*/ byEndian(
   beU24,
   leU24
 )
 /** @since 0.1.0 @category integers */
-export const i24: (endian: Endianness) => Parser<number, never, never, Uint8Array> = /*#__PURE__*/ byEndian(
+export const i24: (endian: Endianness) => Parser.Parser<number, never, never, Uint8Array> = /*#__PURE__*/ byEndian(
   beI24,
   leI24
 )
 /** @since 0.1.0 @category integers */
-export const u32: (endian: Endianness) => Parser<number, never, never, Uint8Array> = /*#__PURE__*/ byEndian(
+export const u32: (endian: Endianness) => Parser.Parser<number, never, never, Uint8Array> = /*#__PURE__*/ byEndian(
   beU32,
   leU32
 )
 /** @since 0.1.0 @category integers */
-export const i32: (endian: Endianness) => Parser<number, never, never, Uint8Array> = /*#__PURE__*/ byEndian(
+export const i32: (endian: Endianness) => Parser.Parser<number, never, never, Uint8Array> = /*#__PURE__*/ byEndian(
   beI32,
   leI32
 )
 /** @since 0.1.0 @category integers */
-export const u64: (endian: Endianness) => Parser<bigint, never, never, Uint8Array> = /*#__PURE__*/ byEndian(
+export const u64: (endian: Endianness) => Parser.Parser<bigint, never, never, Uint8Array> = /*#__PURE__*/ byEndian(
   beU64,
   leU64
 )
 /** @since 0.1.0 @category integers */
-export const i64: (endian: Endianness) => Parser<bigint, never, never, Uint8Array> = /*#__PURE__*/ byEndian(
+export const i64: (endian: Endianness) => Parser.Parser<bigint, never, never, Uint8Array> = /*#__PURE__*/ byEndian(
   beI64,
   leI64
 )
 /** @since 0.1.0 @category integers */
-export const u128: (endian: Endianness) => Parser<bigint, never, never, Uint8Array> = /*#__PURE__*/ byEndian(
+export const u128: (endian: Endianness) => Parser.Parser<bigint, never, never, Uint8Array> = /*#__PURE__*/ byEndian(
   beU128,
   leU128
 )
 /** @since 0.1.0 @category integers */
-export const i128: (endian: Endianness) => Parser<bigint, never, never, Uint8Array> = /*#__PURE__*/ byEndian(
+export const i128: (endian: Endianness) => Parser.Parser<bigint, never, never, Uint8Array> = /*#__PURE__*/ byEndian(
   beI128,
   leI128
 )
 /** @since 0.1.0 @category floats */
-export const f32: (endian: Endianness) => Parser<number, never, never, Uint8Array> = /*#__PURE__*/ byEndian(
+export const f32: (endian: Endianness) => Parser.Parser<number, never, never, Uint8Array> = /*#__PURE__*/ byEndian(
   beF32,
   leF32
 )
 /** @since 0.1.0 @category floats */
-export const f64: (endian: Endianness) => Parser<number, never, never, Uint8Array> = /*#__PURE__*/ byEndian(
+export const f64: (endian: Endianness) => Parser.Parser<number, never, never, Uint8Array> = /*#__PURE__*/ byEndian(
   beF64,
   leF64
 )
@@ -344,9 +347,9 @@ const MaxCount = /*#__PURE__*/ BigInt(Number.MAX_SAFE_INTEGER)
  * `Parser.repeat`, which throw on one.
  */
 const isCount = (n: number | bigint): boolean =>
-  Predicate.isBigInt(n) ? n >= 0n && n <= MaxCount : Number.isSafeInteger(n) && n >= 0
+  P.isBigInt(n) ? n >= 0n && n <= MaxCount : Number.isSafeInteger(n) && n >= 0
 
-const toCount = (n: number | bigint): number => (Predicate.isBigInt(n) ? Number(n) : n)
+const toCount = (n: number | bigint): number => (P.isBigInt(n) ? Number(n) : n)
 
 /** How many counts {@link byCount} keeps the parsers of. */
 const CountCache = 256
@@ -379,11 +382,11 @@ const byCount = <A>(build: (n: number) => A): ((n: number | bigint) => A) => {
  * @category length-prefixed
  */
 export const lengthTake = <E, R, I extends Input = Uint8Array>(
-  count: Parser<number | bigint, E, R, I>
-): Parser<Slice<I>, E, R, I> => {
+  count: Parser.Parser<number | bigint, E, R, I>
+): Parser.Parser<Slice<I>, E, R, I> => {
   const take = byCount((n) => Token.take<I>(n).step)
   // The count compiles with the grammar: the step is built from its (see `Parser.combinator`)
-  return P.combinator(
+  return Parser.combinator(
     [count],
     ([countStep]) =>
       (state: State<I>) => {
@@ -411,12 +414,12 @@ export const lengthTake = <E, R, I extends Input = Uint8Array>(
  * @category length-prefixed
  */
 export const lengthRepeat = <E, R, I extends Input, A, E2, R2, I2 extends Input>(
-  count: Parser<number | bigint, E, R, I>,
-  parser: Parser<A, E2, R2, I2>
-): Parser<Array<A>, E | E2, R | R2, I & I2> =>
-  P.flatMap(
-    P.filter(count, isCount),
-    byCount((n) => P.repeat(parser, n))
+  count: Parser.Parser<number | bigint, E, R, I>,
+  parser: Parser.Parser<A, E2, R2, I2>
+): Parser.Parser<Array<A>, E | E2, R | R2, I & I2> =>
+  Parser.flatMap(
+    Parser.filter(count, isCount),
+    byCount((n) => Parser.repeat(parser, n))
   )
 
 /**
@@ -428,8 +431,8 @@ export const lengthRepeat = <E, R, I extends Input, A, E2, R2, I2 extends Input>
  * @category length-prefixed
  */
 export const lengthAndThen = <E, R, I extends Input, A, E2, R2>(
-  count: Parser<number | bigint, E, R, I>,
-  parser: Parser<A, E2, R2, Slice<I> & Input>
-): Parser<A, E | E2, R | R2, I> =>
+  count: Parser.Parser<number | bigint, E, R, I>,
+  parser: Parser.Parser<A, E2, R2, Slice<I> & Input>
+): Parser.Parser<A, E | E2, R | R2, I> =>
   // SAFETY: a slice of an input is itself an input (a string, a `Uint8Array` or an array), so `Slice<I>` is an `Input`
-  P.mapParser(lengthTake(count) as Parser<Slice<I> & Input, E, R, I>, P.complete(parser))
+  Parser.mapParser(lengthTake(count) as Parser.Parser<Slice<I> & Input, E, R, I>, Parser.complete(parser))

@@ -3,21 +3,21 @@
  * WebAssembly compiler) see it: which parsers are leaves, which are shared
  * and which are small enough to inline everywhere.
  */
-import * as Predicate from "effect/Predicate"
+import * as P from "effect/Predicate"
 import type { Node, ParserLike } from "../node.js"
 import { children, nodeOf } from "../node.js"
 
 /** Whether a node is a token or a constant, always generated inline. */
 export const isLeaf = (node: Node): boolean =>
-  Predicate.isTagged(node, "Succeed") ||
-  Predicate.isTagged(node, "Fail") ||
-  Predicate.isTagged(node, "Eof") ||
-  Predicate.isTagged(node, "Location") ||
-  Predicate.isTagged(node, "RestLen") ||
-  Predicate.isTagged(node, "Any") ||
-  Predicate.isTagged(node, "Literal") ||
-  Predicate.isTagged(node, "OneOf") ||
-  Predicate.isTagged(node, "TakeWhile")
+  P.isTagged(node, "Succeed") ||
+  P.isTagged(node, "Fail") ||
+  P.isTagged(node, "Eof") ||
+  P.isTagged(node, "Location") ||
+  P.isTagged(node, "RestLen") ||
+  P.isTagged(node, "Any") ||
+  P.isTagged(node, "Literal") ||
+  P.isTagged(node, "OneOf") ||
+  P.isTagged(node, "TakeWhile")
 
 /**
  * How many times each parser reachable from `root` is used: one for every
@@ -71,12 +71,7 @@ export const isSmall = (p: ParserLike): boolean => {
   let budget = 6
   const visit = (q: ParserLike): boolean => {
     const node = nodeOf(q)
-    if (
-      --budget < 0 ||
-      Predicate.isTagged(node, "Suspend") ||
-      Predicate.isTagged(node, "Escaped") ||
-      Predicate.isTagged(node, "Dispatch")
-    )
+    if (--budget < 0 || P.isTagged(node, "Suspend") || P.isTagged(node, "Escaped") || P.isTagged(node, "Dispatch"))
       return false
     return children(node).every(visit)
   }
@@ -86,7 +81,7 @@ export const isSmall = (p: ParserLike): boolean => {
 /** The node a `dispatch` selects on, and whether it is looked at with `peek`. */
 export const selectorOf = (selector: ParserLike): { readonly node: Node; readonly peek: boolean } => {
   const node = nodeOf(selector)
-  return Predicate.isTagged(node, "Peek") ? { node: nodeOf(node.self), peek: true } : { node, peek: false }
+  return P.isTagged(node, "Peek") ? { node: nodeOf(node.self), peek: true } : { node, peek: false }
 }
 
 /** ASCII lower case. */

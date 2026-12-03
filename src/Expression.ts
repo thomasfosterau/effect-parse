@@ -34,7 +34,7 @@
  *
  * @since 0.1.0
  */
-import * as Predicate from "effect/Predicate"
+import * as P from "effect/Predicate"
 import type { Input, State } from "./Input.js"
 import { Fail } from "./Input.js"
 import type { Parser } from "./Parser.js"
@@ -157,9 +157,9 @@ export const make = <A, E, R, I extends Input, const Ops extends ReadonlyArray<O
   readonly operand: Parser<A, E, R, I>
   readonly operators: Ops
 }): Parser<A, E | OpError<Ops[number]>, R | OpServices<Ops[number]>, I & OpInput<Ops[number]>> => {
-  const prefixes = options.operators.filter((o): o is Prefix<A, any, any, any> => Predicate.isTagged(o, "Prefix"))
-  const postfixes = options.operators.filter((o): o is Postfix<A, any, any, any> => Predicate.isTagged(o, "Postfix"))
-  const infixes = options.operators.filter((o): o is Infix<A, any, any, any> => Predicate.isTagged(o, "Infix"))
+  const prefixes = options.operators.filter((o): o is Prefix<A, any, any, any> => P.isTagged(o, "Prefix"))
+  const postfixes = options.operators.filter((o): o is Postfix<A, any, any, any> => P.isTagged(o, "Postfix"))
+  const infixes = options.operators.filter((o): o is Infix<A, any, any, any> => P.isTagged(o, "Infix"))
   const operators = [...prefixes, ...postfixes, ...infixes]
   const parsers = [options.operand, ...operators.map((o) => o.parser)]
   // Builds the step from the operand's and the operators' steps, in that

@@ -4,7 +4,7 @@
  */
 import * as Arr from "effect/Array"
 import * as Order from "effect/Order"
-import * as Predicate from "effect/Predicate"
+import * as P from "effect/Predicate"
 import type { Encoding } from "../../Encoding.js"
 import { firstCodePoint } from "../text.js"
 import type { TokenRangeLike } from "../tokens.js"
@@ -29,22 +29,22 @@ export const acceptTable = (set: CharSet, negate: boolean): Uint8Array => {
   return t
 }
 
-const isRange = (u: unknown): u is TokenRangeLike => Predicate.isObjectOrArray(u) && Predicate.isTagged(u, "TokenRange")
+const isRange = (u: unknown): u is TokenRangeLike => P.isObjectOrArray(u) && P.isTagged(u, "TokenRange")
 
-const toCode = (u: string | number): number => (Predicate.isNumber(u) ? u : firstCodePoint(u))
+const toCode = (u: string | number): number => (P.isNumber(u) ? u : firstCodePoint(u))
 
 /** The code point ranges of a token set, or `undefined` if it has an unknown predicate. */
 const rangesOf = (set: unknown): Array<[number, number]> | undefined => {
   const out: Array<[number, number]> = []
   const add = (u: unknown): boolean => {
-    if (Predicate.isString(u)) {
+    if (P.isString(u)) {
       for (const c of u) {
         const cp = firstCodePoint(c)
         out.push([cp, cp])
       }
       return true
     }
-    if (Predicate.isNumber(u)) {
+    if (P.isNumber(u)) {
       out.push([u, u])
       return true
     }
@@ -56,7 +56,7 @@ const rangesOf = (set: unknown): Array<[number, number]> | undefined => {
       out.push([toCode(u.from), toCode(u.to)])
       return true
     }
-    if (Predicate.isFunction(u)) {
+    if (P.isFunction(u)) {
       // SAFETY: `codePointPredicate` is the only writer of `PredicateRanges`, and it stores the
       // predicate's sorted inclusive code point ranges there (or nothing)
       const r = (u as { readonly [PredicateRanges]?: ReadonlyArray<readonly [number, number]> | undefined })[
@@ -110,7 +110,7 @@ export const reachesAbove = (s: CharSet, limit: number): boolean =>
 /** The input kind a `Text` encoding reads: 0 for strings, 1 for bytes. */
 export const kindOfEncoding = (enc: Encoding<any>): 0 | 1 => {
   let k = kinds.get(enc)
-  if (k === undefined) kinds.set(enc, (k = Predicate.isString(enc.encode("")) ? 0 : 1))
+  if (k === undefined) kinds.set(enc, (k = P.isString(enc.encode("")) ? 0 : 1))
   return k
 }
 

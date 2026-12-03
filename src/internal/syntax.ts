@@ -35,7 +35,7 @@
  * past where they stop, is unchanged.
  */
 import * as Arr from "effect/Array"
-import * as Predicate from "effect/Predicate"
+import * as P from "effect/Predicate"
 import type { Encoding } from "../Encoding.js"
 import type { ErrMode, Input } from "../Input.js"
 import { Fail, Failure, State } from "../Input.js"
@@ -430,7 +430,7 @@ export class SyntaxBuilder implements Builder {
  * surrogate. Of bytes in an unknown encoding, up to four.
  */
 const tokenWidth = (input: Input, offset: number): number => {
-  if (Predicate.isString(input)) {
+  if (P.isString(input)) {
     const c = input.charCodeAt(offset)
     return c >= 0xd800 && c <= 0xdbff ? 2 : 1
   }

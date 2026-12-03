@@ -1,4 +1,4 @@
-import * as Predicate from "effect/Predicate"
+import * as P from "effect/Predicate"
 import * as Result from "effect/Result"
 import type { Input, State } from "../Input.js"
 import { charOf, firstCodePoint } from "./text.js"
@@ -20,20 +20,20 @@ export interface TokenRangeLike {
   readonly to: string | number
 }
 
-const isRange = (u: unknown): u is TokenRangeLike => Predicate.isObjectOrArray(u) && Predicate.isTagged(u, "TokenRange")
+const isRange = (u: unknown): u is TokenRangeLike => P.isObjectOrArray(u) && P.isTagged(u, "TokenRange")
 
-const toCode = (u: string | number): number => (Predicate.isNumber(u) ? u : firstCodePoint(u))
+const toCode = (u: string | number): number => (P.isNumber(u) ? u : firstCodePoint(u))
 
 /** @internal */
 export const describeChar = (s: string): string => JSON.stringify(s)
 
 const describeSet = (u: unknown): string => {
-  if (Predicate.isString(u)) {
+  if (P.isString(u)) {
     const chars = Array.from(u)
     return chars.length === 1 ? describeChar(u) : `one of ${JSON.stringify(u)}`
   }
-  if (Predicate.isNumber(u)) return `0x${u.toString(16).padStart(2, "0")}`
-  if (Predicate.isFunction(u)) return u.name ? u.name : "a matching token"
+  if (P.isNumber(u)) return `0x${u.toString(16).padStart(2, "0")}`
+  if (P.isFunction(u)) return u.name ? u.name : "a matching token"
   if (u instanceof Uint8Array) return `one of ${describeBytes(u)}`
   if (isRange(u)) return `${describeSet(u.from)}..=${describeSet(u.to)}`
   if (Array.isArray(u)) return u.map(describeSet).join(" or ")
@@ -56,7 +56,7 @@ const describeBytes = (bytes: Uint8Array): string => {
 }
 
 const compileCode = (u: unknown): ((code: number) => boolean) => {
-  if (Predicate.isString(u)) {
+  if (P.isString(u)) {
     const codes = Array.from(u, firstCodePoint)
     if (codes.length === 1) {
       const c = codes[0]
@@ -64,8 +64,8 @@ const compileCode = (u: unknown): ((code: number) => boolean) => {
     }
     return bitmap(codes)
   }
-  if (Predicate.isNumber(u)) return (x) => x === u
-  if (Predicate.isFunction(u)) {
+  if (P.isNumber(u)) return (x) => x === u
+  if (P.isFunction(u)) {
     // SAFETY: a predicate compiled for codes is a byte, code point or `codePoints` predicate (`compile` wraps string predicates first)
     return u as (code: number) => boolean
   }
@@ -99,7 +99,7 @@ const bitmap = (codes: ReadonlyArray<number>): ((code: number) => boolean) => {
 }
 
 const compileToken = (u: unknown): ((token: unknown) => boolean) => {
-  if (Predicate.isFunction(u)) {
+  if (P.isFunction(u)) {
     // SAFETY: a predicate in an array input's token set takes the array's elements, the tokens tested here
     return u as (token: unknown) => boolean
   }
@@ -152,7 +152,7 @@ export const codePointPredicate = <F extends (c: never) => boolean>(
 export const compile = (set: unknown, kind: "string" | "code" = "code"): Matcher => {
   const description = describeSet(set)
   let code: (code: number) => boolean
-  if (Predicate.isFunction(set) && kind === "string" && !(CodePointPredicate in set)) {
+  if (P.isFunction(set) && kind === "string" && !(CodePointPredicate in set)) {
     // SAFETY: an unmarked predicate in a string token set takes each character as a string (`StringTokenSet`)
     const pred = set as (c: string) => boolean
     code = (x) => pred(charOf(x))
@@ -208,7 +208,7 @@ const literalDescriptions = /*#__PURE__*/ new Map<string, string>()
 
 /** Describes a literal for error messages: `"abc"`, `b"abc"` or `["a", 1]`. */
 export const describeLiteral = (lit: Input): string =>
-  Predicate.isString(lit)
+  P.isString(lit)
     ? cached(literalDescriptions, lit, describeChar)
     : lit instanceof Uint8Array
       ? describeBytes(lit)
@@ -218,11 +218,11 @@ const stringMatchers = /*#__PURE__*/ new Map<string, AnyMatcher>()
 
 export const compileAny = (set: unknown): AnyMatcher =>
   // Matchers for strings are pure functions of the string, so they're shared
-  Predicate.isString(set) ? cached(stringMatchers, set, compileAnyImpl) : compileAnyImpl(set)
+  P.isString(set) ? cached(stringMatchers, set, compileAnyImpl) : compileAnyImpl(set)
 
 const compileAnyImpl = (set: unknown): AnyMatcher => {
   const forCode = compile(set, "code")
-  const needsString = Predicate.isFunction(set) || Array.isArray(set)
+  const needsString = P.isFunction(set) || Array.isArray(set)
   return {
     forString: needsString ? compile(set, "string") : forCode,
     forCode,

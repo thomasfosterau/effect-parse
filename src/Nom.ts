@@ -42,8 +42,7 @@ import * as Result from "effect/Result"
 import * as Ascii from "./Ascii.js"
 import * as Binary from "./Binary.js"
 import type { Input, Slice, Token as TokenOf } from "./Input.js"
-import type { Parser } from "./Parser.js"
-import * as P from "./Parser.js"
+import * as Parser from "./Parser.js"
 import * as Token from "./Token.js"
 import type { TokenSet } from "./Token.js"
 
@@ -73,7 +72,7 @@ export const tagNoCase = Ascii.caseless
  * @since 0.1.0
  * @category character
  */
-export const char = <const C extends string>(c: C): Parser<C> => Token.literal(c)
+export const char = <const C extends string>(c: C): Parser.Parser<C> => Token.literal(c)
 
 /**
  * Matches any character (nom's `anychar`).
@@ -81,7 +80,7 @@ export const char = <const C extends string>(c: C): Parser<C> => Token.literal(c
  * @since 0.1.0
  * @category character
  */
-export const anychar: Parser<string> = Token.any
+export const anychar: Parser.Parser<string> = Token.any
 
 /**
  * @since 0.1.0
@@ -107,8 +106,9 @@ export const satisfy = Token.satisfy
  * @since 0.1.0
  * @category bytes
  */
-export const isA = <I extends Input = string>(set: TokenSet<I>): Parser<Slice<NoInfer<I>>, never, never, NoInfer<I>> =>
-  Token.takeWhile<I>(set, { min: 1 })
+export const isA = <I extends Input = string>(
+  set: TokenSet<I>
+): Parser.Parser<Slice<NoInfer<I>>, never, never, NoInfer<I>> => Token.takeWhile<I>(set, { min: 1 })
 
 /**
  * The longest non-empty run of tokens *not* from a set (nom's `is_not`).
@@ -118,7 +118,7 @@ export const isA = <I extends Input = string>(set: TokenSet<I>): Parser<Slice<No
  */
 export const isNot = <I extends Input = string>(
   set: TokenSet<I>
-): Parser<Slice<NoInfer<I>>, never, never, NoInfer<I>> => Token.takeTill<I>(set, { min: 1 })
+): Parser.Parser<Slice<NoInfer<I>>, never, never, NoInfer<I>> => Token.takeTill<I>(set, { min: 1 })
 
 /**
  * @since 0.1.0
@@ -132,7 +132,7 @@ export const take = Token.take
  */
 export const takeWhile = <I extends Input = string>(
   predicate: (token: TokenOf<I>) => boolean
-): Parser<Slice<NoInfer<I>>, never, never, NoInfer<I>> =>
+): Parser.Parser<Slice<NoInfer<I>>, never, never, NoInfer<I>> =>
   // SAFETY: a predicate over the input's tokens is a member of `TokenSet<I>` for each input kind
   Token.takeWhile<I>(predicate as Token.TokenSet<I>)
 
@@ -142,7 +142,7 @@ export const takeWhile = <I extends Input = string>(
  */
 export const takeWhile1 = <I extends Input = string>(
   predicate: (token: TokenOf<I>) => boolean
-): Parser<Slice<NoInfer<I>>, never, never, NoInfer<I>> =>
+): Parser.Parser<Slice<NoInfer<I>>, never, never, NoInfer<I>> =>
   // SAFETY: a predicate over the input's tokens is a member of `TokenSet<I>` for each input kind
   Token.takeWhile<I>(predicate as Token.TokenSet<I>, { min: 1 })
 
@@ -154,7 +154,7 @@ export const takeWhileMN = <I extends Input = string>(
   m: number,
   n: number,
   predicate: (token: TokenOf<I>) => boolean
-): Parser<Slice<NoInfer<I>>, never, never, NoInfer<I>> =>
+): Parser.Parser<Slice<NoInfer<I>>, never, never, NoInfer<I>> =>
   // SAFETY: a predicate over the input's tokens is a member of `TokenSet<I>` for each input kind
   Token.takeWhile<I>(predicate as Token.TokenSet<I>, { min: m, max: n })
 
@@ -164,7 +164,7 @@ export const takeWhileMN = <I extends Input = string>(
  */
 export const takeTill = <I extends Input = string>(
   predicate: (token: TokenOf<I>) => boolean
-): Parser<Slice<NoInfer<I>>, never, never, NoInfer<I>> =>
+): Parser.Parser<Slice<NoInfer<I>>, never, never, NoInfer<I>> =>
   // SAFETY: a predicate over the input's tokens is a member of `TokenSet<I>` for each input kind
   Token.takeTill<I>(predicate as Token.TokenSet<I>)
 
@@ -174,7 +174,7 @@ export const takeTill = <I extends Input = string>(
  */
 export const takeTill1 = <I extends Input = string>(
   predicate: (token: TokenOf<I>) => boolean
-): Parser<Slice<NoInfer<I>>, never, never, NoInfer<I>> =>
+): Parser.Parser<Slice<NoInfer<I>>, never, never, NoInfer<I>> =>
   // SAFETY: a predicate over the input's tokens is a member of `TokenSet<I>` for each input kind
   Token.takeTill<I>(predicate as Token.TokenSet<I>, { min: 1 })
 
@@ -276,7 +276,7 @@ export const double = Ascii.float
  * @since 0.1.0
  * @category number
  */
-export const recognizeFloat: Parser<string> = /*#__PURE__*/ P.taken(Ascii.float)
+export const recognizeFloat: Parser.Parser<string> = /*#__PURE__*/ Parser.taken(Ascii.float)
 
 /**
  * nom's `hex_u32`.
@@ -353,8 +353,8 @@ export const leF64 = Binary.leF64
  * @since 0.1.0
  * @category multi
  */
-export const many0 = <A, E, R, I extends Input>(parser: Parser<A, E, R, I>): Parser<Array<A>, E, R, I> =>
-  P.repeat(parser)
+export const many0 = <A, E, R, I extends Input>(parser: Parser.Parser<A, E, R, I>): Parser.Parser<Array<A>, E, R, I> =>
+  Parser.repeat(parser)
 
 /**
  * One or more (nom's `many1`).
@@ -362,8 +362,9 @@ export const many0 = <A, E, R, I extends Input>(parser: Parser<A, E, R, I>): Par
  * @since 0.1.0
  * @category multi
  */
-export const many1 = <A, E, R, I extends Input>(parser: Parser<A, E, R, I>): Parser<[A, ...Array<A>], E, R, I> =>
-  P.repeat(parser, { min: 1 })
+export const many1 = <A, E, R, I extends Input>(
+  parser: Parser.Parser<A, E, R, I>
+): Parser.Parser<[A, ...Array<A>], E, R, I> => Parser.repeat(parser, { min: 1 })
 
 /**
  * Between `m` and `n` times (nom's `many_m_n`).
@@ -374,8 +375,8 @@ export const many1 = <A, E, R, I extends Input>(parser: Parser<A, E, R, I>): Par
 export const manyMN = <A, E, R, I extends Input>(
   m: number,
   n: number,
-  parser: Parser<A, E, R, I>
-): Parser<Array<A>, E, R, I> => P.repeat(parser, { min: m, max: n })
+  parser: Parser.Parser<A, E, R, I>
+): Parser.Parser<Array<A>, E, R, I> => Parser.repeat(parser, { min: m, max: n })
 
 /**
  * Exactly `count` times (nom's `count`).
@@ -383,8 +384,10 @@ export const manyMN = <A, E, R, I extends Input>(
  * @since 0.1.0
  * @category multi
  */
-export const count = <A, E, R, I extends Input>(parser: Parser<A, E, R, I>, count: number): Parser<Array<A>, E, R, I> =>
-  P.repeat(parser, count)
+export const count = <A, E, R, I extends Input>(
+  parser: Parser.Parser<A, E, R, I>,
+  count: number
+): Parser.Parser<Array<A>, E, R, I> => Parser.repeat(parser, count)
 
 /**
  * Repeats `parser` until `end` succeeds (nom's `many_till`).
@@ -393,9 +396,9 @@ export const count = <A, E, R, I extends Input>(parser: Parser<A, E, R, I>, coun
  * @category multi
  */
 export const manyTill = <A, E, R, I extends Input, B, E2, R2, I2 extends Input>(
-  parser: Parser<A, E, R, I>,
-  end: Parser<B, E2, R2, I2>
-): Parser<[Array<A>, B], E | E2, R | R2, I & I2> => P.repeatTill(parser, end)
+  parser: Parser.Parser<A, E, R, I>,
+  end: Parser.Parser<B, E2, R2, I2>
+): Parser.Parser<[Array<A>, B], E | E2, R | R2, I & I2> => Parser.repeatTill(parser, end)
 
 /**
  * Zero or more `parser` separated by `separator` (nom's `separated_list0`;
@@ -405,9 +408,9 @@ export const manyTill = <A, E, R, I extends Input, B, E2, R2, I2 extends Input>(
  * @category multi
  */
 export const separatedList0 = <S, E2, R2, I2 extends Input, A, E, R, I extends Input>(
-  separator: Parser<S, E2, R2, I2>,
-  parser: Parser<A, E, R, I>
-): Parser<Array<A>, E | E2, R | R2, I & I2> => P.separated(parser, separator)
+  separator: Parser.Parser<S, E2, R2, I2>,
+  parser: Parser.Parser<A, E, R, I>
+): Parser.Parser<Array<A>, E | E2, R | R2, I & I2> => Parser.separated(parser, separator)
 
 /**
  * One or more `parser` separated by `separator` (nom's `separated_list1`;
@@ -417,9 +420,9 @@ export const separatedList0 = <S, E2, R2, I2 extends Input, A, E, R, I extends I
  * @category multi
  */
 export const separatedList1 = <S, E2, R2, I2 extends Input, A, E, R, I extends Input>(
-  separator: Parser<S, E2, R2, I2>,
-  parser: Parser<A, E, R, I>
-): Parser<[A, ...Array<A>], E | E2, R | R2, I & I2> => P.separated(parser, separator, { min: 1 })
+  separator: Parser.Parser<S, E2, R2, I2>,
+  parser: Parser.Parser<A, E, R, I>
+): Parser.Parser<[A, ...Array<A>], E | E2, R | R2, I & I2> => Parser.separated(parser, separator, { min: 1 })
 
 /**
  * Folds zero or more (nom's `fold_many0`).
@@ -428,10 +431,10 @@ export const separatedList1 = <S, E2, R2, I2 extends Input, A, E, R, I extends I
  * @category multi
  */
 export const foldMany0 = <A, E, R, I extends Input, B>(
-  parser: Parser<A, E, R, I>,
+  parser: Parser.Parser<A, E, R, I>,
   init: () => B,
   f: (acc: B, a: A) => B
-): Parser<B, E, R, I> => P.fold(parser, { init, f })
+): Parser.Parser<B, E, R, I> => Parser.fold(parser, { init, f })
 
 /**
  * Folds one or more (nom's `fold_many1`).
@@ -440,10 +443,10 @@ export const foldMany0 = <A, E, R, I extends Input, B>(
  * @category multi
  */
 export const foldMany1 = <A, E, R, I extends Input, B>(
-  parser: Parser<A, E, R, I>,
+  parser: Parser.Parser<A, E, R, I>,
   init: () => B,
   f: (acc: B, a: A) => B
-): Parser<B, E, R, I> => P.fold(parser, { init, f, range: { min: 1 } })
+): Parser.Parser<B, E, R, I> => Parser.fold(parser, { init, f, range: { min: 1 } })
 
 /**
  * Folds between `m` and `n` times (nom's `fold_many_m_n`).
@@ -454,10 +457,10 @@ export const foldMany1 = <A, E, R, I extends Input, B>(
 export const foldManyMN = <A, E, R, I extends Input, B>(
   m: number,
   n: number,
-  parser: Parser<A, E, R, I>,
+  parser: Parser.Parser<A, E, R, I>,
   init: () => B,
   f: (acc: B, a: A) => B
-): Parser<B, E, R, I> => P.fold(parser, { init, f, range: { min: m, max: n } })
+): Parser.Parser<B, E, R, I> => Parser.fold(parser, { init, f, range: { min: m, max: n } })
 
 /**
  * nom's `length_data`.
@@ -494,9 +497,9 @@ export const lengthCount = Binary.lengthRepeat
  * @category sequence
  */
 export const pair = <A, E, R, I extends Input, B, E2, R2, I2 extends Input>(
-  first: Parser<A, E, R, I>,
-  second: Parser<B, E2, R2, I2>
-): Parser<[A, B], E | E2, R | R2, I & I2> => P.zip(first, second)
+  first: Parser.Parser<A, E, R, I>,
+  second: Parser.Parser<B, E2, R2, I2>
+): Parser.Parser<[A, B], E | E2, R | R2, I & I2> => Parser.zip(first, second)
 
 /**
  * nom's tuples of parsers (`(a, b, c)`, formerly `tuple`).
@@ -504,20 +507,20 @@ export const pair = <A, E, R, I extends Input, B, E2, R2, I2 extends Input>(
  * @since 0.1.0
  * @category sequence
  */
-export const tuple = P.seq
+export const tuple = Parser.seq
 
 /** @since 0.1.0 @category sequence */
-export const preceded = P.preceded
+export const preceded = Parser.preceded
 /** @since 0.1.0 @category sequence */
-export const terminated = P.terminated
+export const terminated = Parser.terminated
 /** @since 0.1.0 @category sequence */
-export const delimited = P.delimited
+export const delimited = Parser.delimited
 /** @since 0.1.0 @category sequence */
-export const separatedPair = P.separatedPair
+export const separatedPair = Parser.separatedPair
 /** @since 0.1.0 @category branch */
-export const alt = P.alt
+export const alt = Parser.alt
 /** @since 0.1.0 @category branch */
-export const permutation = P.permutation
+export const permutation = Parser.permutation
 
 // -----------------------------------------------------------------------------
 // combinator
@@ -529,8 +532,10 @@ export const permutation = P.permutation
  * @since 0.1.0
  * @category combinator
  */
-export const map = <A, E, R, I extends Input, B>(parser: Parser<A, E, R, I>, f: (a: A) => B): Parser<B, E, R, I> =>
-  P.map(parser, f)
+export const map = <A, E, R, I extends Input, B>(
+  parser: Parser.Parser<A, E, R, I>,
+  f: (a: A) => B
+): Parser.Parser<B, E, R, I> => Parser.map(parser, f)
 
 /**
  * nom's `map_res`: the function returns a `Result`.
@@ -539,9 +544,9 @@ export const map = <A, E, R, I extends Input, B>(parser: Parser<A, E, R, I>, f: 
  * @category combinator
  */
 export const mapRes = <A, E, R, I extends Input, B, E2>(
-  parser: Parser<A, E, R, I>,
+  parser: Parser.Parser<A, E, R, I>,
   f: (a: A) => Result.Result<B, E2>
-): Parser<B, E | E2, R, I> => P.tryMap(parser, f)
+): Parser.Parser<B, E | E2, R, I> => Parser.tryMap(parser, f)
 
 /**
  * nom's `map_opt`: the function returns an `Option`.
@@ -550,9 +555,9 @@ export const mapRes = <A, E, R, I extends Input, B, E2>(
  * @category combinator
  */
 export const mapOpt = <A, E, R, I extends Input, B>(
-  parser: Parser<A, E, R, I>,
+  parser: Parser.Parser<A, E, R, I>,
   f: (a: A) => Option.Option<B>
-): Parser<B, E, R, I> => P.filterMap(parser, f)
+): Parser.Parser<B, E, R, I> => Parser.filterMap(parser, f)
 
 /**
  * nom's `map_parser`.
@@ -561,9 +566,9 @@ export const mapOpt = <A, E, R, I extends Input, B>(
  * @category combinator
  */
 export const mapParser = <A extends Input, E, R, I extends Input, B, E2, R2>(
-  parser: Parser<A, E, R, I>,
-  applied: Parser<B, E2, R2, A>
-): Parser<B, E | E2, R | R2, I> => P.mapParser(parser, applied)
+  parser: Parser.Parser<A, E, R, I>,
+  applied: Parser.Parser<B, E2, R2, A>
+): Parser.Parser<B, E | E2, R | R2, I> => Parser.mapParser(parser, applied)
 
 /**
  * nom's `flat_map`.
@@ -572,9 +577,9 @@ export const mapParser = <A extends Input, E, R, I extends Input, B, E2, R2>(
  * @category combinator
  */
 export const flatMap = <A, E, R, I extends Input, B, E2, R2, I2 extends Input>(
-  parser: Parser<A, E, R, I>,
-  f: (a: A) => Parser<B, E2, R2, I2>
-): Parser<B, E | E2, R | R2, I & I2> => P.flatMap(parser, f)
+  parser: Parser.Parser<A, E, R, I>,
+  f: (a: A) => Parser.Parser<B, E2, R2, I2>
+): Parser.Parser<B, E | E2, R | R2, I & I2> => Parser.flatMap(parser, f)
 
 /**
  * nom's `value` (note the value comes first).
@@ -582,8 +587,10 @@ export const flatMap = <A, E, R, I extends Input, B, E2, R2, I2 extends Input>(
  * @since 0.1.0
  * @category combinator
  */
-export const value = <B, A, E, R, I extends Input>(val: B, parser: Parser<A, E, R, I>): Parser<B, E, R, I> =>
-  P.as(parser, val)
+export const value = <B, A, E, R, I extends Input>(
+  val: B,
+  parser: Parser.Parser<A, E, R, I>
+): Parser.Parser<B, E, R, I> => Parser.as(parser, val)
 
 /**
  * nom's `verify`.
@@ -592,9 +599,9 @@ export const value = <B, A, E, R, I extends Input>(val: B, parser: Parser<A, E, 
  * @category combinator
  */
 export const verify = <A, E, R, I extends Input>(
-  parser: Parser<A, E, R, I>,
+  parser: Parser.Parser<A, E, R, I>,
   predicate: (a: A) => boolean
-): Parser<A, E, R, I> => P.filter(parser, predicate)
+): Parser.Parser<A, E, R, I> => Parser.filter(parser, predicate)
 
 /**
  * nom's `recognize`.
@@ -602,7 +609,7 @@ export const verify = <A, E, R, I extends Input>(
  * @since 0.1.0
  * @category combinator
  */
-export const recognize = P.taken
+export const recognize = Parser.taken
 
 /**
  * nom's `consumed`: returns `[consumed, output]`.
@@ -610,34 +617,35 @@ export const recognize = P.taken
  * @since 0.1.0
  * @category combinator
  */
-export const consumed = <A, E, R, I extends Input>(parser: Parser<A, E, R, I>): Parser<[Slice<I>, A], E, R, I> =>
-  P.map(P.withTaken(parser), ([a, s]) => [s, a])
+export const consumed = <A, E, R, I extends Input>(
+  parser: Parser.Parser<A, E, R, I>
+): Parser.Parser<[Slice<I>, A], E, R, I> => Parser.map(Parser.withTaken(parser), ([a, s]) => [s, a])
 
 /** @since 0.1.0 @category combinator */
-export const opt = P.opt
+export const opt = Parser.opt
 /** @since 0.1.0 @category combinator */
-export const cond = P.cond
+export const cond = Parser.cond
 /** @since 0.1.0 @category combinator */
-export const peek = P.peek
+export const peek = Parser.peek
 /** @since 0.1.0 @category combinator */
-export const not = P.not
+export const not = Parser.not
 /** @since 0.1.0 @category combinator */
-export const eof = P.eof
+export const eof = Parser.eof
 /** @since 0.1.0 @category combinator */
-export const allConsuming = P.allConsuming
+export const allConsuming = Parser.allConsuming
 /** @since 0.1.0 @category combinator */
-export const complete = P.complete
+export const complete = Parser.complete
 /** @since 0.1.0 @category combinator */
-export const cut = P.cut
+export const cut = Parser.cut
 /** @since 0.1.0 @category combinator */
-export const success = P.succeed
+export const success = Parser.succeed
 /**
  * nom's `fail()`.
  *
  * @since 0.1.0
  * @category combinator
  */
-export const fail = P.reject
+export const fail = Parser.reject
 /** @since 0.1.0 @category combinator */
 export const rest = Token.rest
 /** @since 0.1.0 @category combinator */
@@ -649,5 +657,7 @@ export const restLen = Token.restLen
  * @since 0.1.0
  * @category error
  */
-export const context = <A, E, R, I extends Input>(label: string, parser: Parser<A, E, R, I>): Parser<A, E, R, I> =>
-  P.context(parser, label)
+export const context = <A, E, R, I extends Input>(
+  label: string,
+  parser: Parser.Parser<A, E, R, I>
+): Parser.Parser<A, E, R, I> => Parser.context(parser, label)

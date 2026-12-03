@@ -37,16 +37,15 @@ import * as Match from "effect/Match"
 import * as MutableHashMap from "effect/MutableHashMap"
 import * as Option from "effect/Option"
 import * as Order from "effect/Order"
-import * as Predicate from "effect/Predicate"
-import * as Record from "effect/Record"
+import * as P from "effect/Predicate"
+import * as R from "effect/Record"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import * as SchemaAST from "effect/SchemaAST"
 import * as SchemaIssue from "effect/SchemaIssue"
 import * as SchemaTransformation from "effect/SchemaTransformation"
 import * as Ascii from "./Ascii.js"
-import type { Parser } from "./Parser.js"
-import * as P from "./Parser.js"
+import * as Parser from "./Parser.js"
 import * as Token from "./Token.js"
 import { describeLiteral } from "./internal/tokens.js"
 
@@ -105,7 +104,7 @@ const encodeWith =
 
 const decodeWith = <T extends Schema.Top>(
   target: T,
-  parser: Parser<T["Encoded"], unknown, never, string>,
+  parser: Parser.Parser<T["Encoded"], unknown, never, string>,
   encode: Encode<T["Encoded"]> | undefined
 ) =>
   Schema.String.pipe(
@@ -113,7 +112,7 @@ const decodeWith = <T extends Schema.Top>(
       target,
       SchemaTransformation.transformEffect<T["Encoded"], string>({
         decode: (input, parseOptions) => {
-          const result = P.parse(parser, input)
+          const result = Parser.parse(parser, input)
           return Result.isSuccess(result)
             ? Effect.succeed(result.success)
             : Effect.fail(new SchemaIssue.InvalidValue({ message: result.failure.message }, input, parseOptions))
@@ -135,7 +134,7 @@ const decodeWith = <T extends Schema.Top>(
  * @since 0.1.0
  * @category constructors
  */
-export const make = <A, E>(parser: Parser<A, E, never, string>, options?: Options<A>): ParserSchema<A> =>
+export const make = <A, E>(parser: Parser.Parser<A, E, never, string>, options?: Options<A>): ParserSchema<A> =>
   decodeWith(
     Schema.declare<A>(
       (_u): _u is A => true,
@@ -165,7 +164,7 @@ export interface Grammar<A = unknown> {
    * checks, and its failures' causes become `SchemaError`s with their message.
    * Give a {@link Grammar.print} with it, or the schema cannot be printed.
    */
-  readonly parser?: Parser<A, unknown, never, string> | undefined
+  readonly parser?: Parser.Parser<A, unknown, never, string> | undefined
   /** Writes a value as the text {@link Grammar.parser} reads, replacing what {@link toPrinter} would derive. */
   readonly print?: ((value: A) => string) | undefined
   /** Text written before the value. */
@@ -196,7 +195,7 @@ export interface Grammar<A = unknown> {
  * @since 0.3.0
  * @category models
  */
-export type Annotation<A = unknown> = Grammar<A> | Parser<A, unknown, never, string>
+export type Annotation<A = unknown> = Grammar<A> | Parser.Parser<A, unknown, never, string>
 
 /**
  * Annotates a schema with how it is written as text, for {@link toParser}
@@ -321,10 +320,10 @@ const deriving = <A>(f: () => A): Result.Result<A, ParserSchemaError> =>
  */
 export const toParser = <S extends Schema.ConstraintDecoder<unknown>>(
   schema: S
-): Parser<S["Type"], Schema.SchemaError, never, string> => {
+): Parser.Parser<S["Type"], Schema.SchemaError, never, string> => {
   const ast = schema.ast
   const parser = derive(ast, initial<AnyParser>())
-  return grammarOf(ast).whitespace === true ? P.delimited(Ascii.multispace0, parser, Ascii.multispace0) : parser
+  return grammarOf(ast).whitespace === true ? Parser.delimited(Ascii.multispace0, parser, Ascii.multispace0) : parser
 }
 
 /**
@@ -451,7 +450,7 @@ export const fromSchemaResult = <S extends Schema.ConstraintCodec<unknown, unkno
 /** Prints with the derived printer, then checks that the text reads back as the value. */
 const roundTrip = <S extends Schema.ConstraintCodec<unknown, unknown, never, never> & Schema.Top>(
   schema: S,
-  parser: Parser<S["Type"], Schema.SchemaError, never, string>
+  parser: Parser.Parser<S["Type"], Schema.SchemaError, never, string>
 ): Encode<S["Type"]> => {
   const print = toPrinter(schema)
   const equivalent = Schema.toEquivalence(Schema.toType(schema))
@@ -459,7 +458,7 @@ const roundTrip = <S extends Schema.ConstraintCodec<unknown, unknown, never, nev
     Result.flatMap(
       Result.mapError(print(value), (error) => error.issue),
       (text) => {
-        const back = P.parse(parser, text)
+        const back = Parser.parse(parser, text)
         return Result.isSuccess(back) && equivalent(back.success, value)
           ? Result.succeed(text)
           : Result.fail(
@@ -510,7 +509,7 @@ const grammarOf = (ast: SchemaAST.AST): Grammar => {
   const value = lookup(ast, annotationKey)
   if (value === undefined) return {}
   // SAFETY: the annotation is typed `Annotation`, a parser or a grammar
-  return P.isParser(value) ? { parser: value as ForeignParser } : (value as Grammar)
+  return Parser.isParser(value) ? { parser: value as ForeignParser } : (value as Grammar)
 }
 
 const isAnnotated = (ast: SchemaAST.AST): boolean => lookup(ast, annotationKey) !== undefined
@@ -636,9 +635,9 @@ const keySeparatorOf = <T>(grammar: Grammar, ctx: Context<T>): string => {
 
 /** The field name of a struct in keyed form: a string. */
 const keyName = <T>(ast: SchemaAST.Objects, field: SchemaAST.PropertySignature, ctx: Context<T>, what: string) =>
-  Predicate.isString(field.name) ? field.name : unsupported(ast, ctx, what)
+  P.isString(field.name) ? field.name : unsupported(ast, ctx, what)
 
-const propertyName = (key: PropertyKey): string | symbol => (Predicate.isNumber(key) ? String(key) : key)
+const propertyName = (key: PropertyKey): string | symbol => (P.isNumber(key) ? String(key) : key)
 
 /** Whether a check (as `Schema.Int` has) restricts numbers to integers. */
 const isIntegral = (checks: SchemaAST.Checks | undefined): boolean =>
@@ -678,20 +677,20 @@ const typeDecoder = (ast: SchemaAST.AST) => decoder(Schema.make<Schema.Codec<unk
 // Parsers
 // -----------------------------------------------------------------------------
 
-type AnyParser = Parser<any, Schema.SchemaError, never, string>
+type AnyParser = Parser.Parser<any, Schema.SchemaError, never, string>
 
-type ForeignParser = Parser<unknown, unknown, never, string>
+type ForeignParser = Parser.Parser<unknown, unknown, never, string>
 
 const messageOf = (cause: unknown): string =>
-  Predicate.isString(cause)
+  P.isString(cause)
     ? cause
-    : Predicate.hasProperty(cause, "message") && Predicate.isString(cause.message)
+    : P.hasProperty(cause, "message") && P.isString(cause.message)
       ? cause.message
       : String(cause)
 
 /** A parser whose failures' causes are `SchemaError`s, as {@link toParser}'s are. */
 const asSchemaErrors = (parser: ForeignParser): AnyParser =>
-  P.mapError(parser, (cause) =>
+  Parser.mapError(parser, (cause) =>
     cause instanceof Schema.SchemaError
       ? cause
       : schemaError(new SchemaIssue.InvalidValue({ message: messageOf(cause) }))
@@ -699,24 +698,24 @@ const asSchemaErrors = (parser: ForeignParser): AnyParser =>
 
 /** Literal text, with optional whitespace around it. */
 const text = (s: string, ws: boolean): AnyParser =>
-  ws ? P.delimited(Ascii.multispace0, Token.literal(s), Ascii.multispace0) : Token.literal(s)
+  ws ? Parser.delimited(Ascii.multispace0, Token.literal(s), Ascii.multispace0) : Token.literal(s)
 
 const derive = (ast: SchemaAST.AST, ctx: Context<AnyParser>): AnyParser => {
   const { grammar, inner, whitespace } = resolve(ast, ctx)
   let parser: AnyParser
-  if (grammar.parser !== undefined) parser = P.tryMap(asSchemaErrors(grammar.parser), typeDecoder(ast))
+  if (grammar.parser !== undefined) parser = Parser.tryMap(asSchemaErrors(grammar.parser), typeDecoder(ast))
   else if (ast.encoding !== undefined) parser = decoded(ast, ast.encoding, grammar, inner)
   else parser = checked(ast, structural(ast, grammar, inner))
-  if (grammar.prefix !== undefined) parser = P.preceded(text(grammar.prefix, whitespace), parser)
-  if (grammar.suffix !== undefined) parser = P.terminated(parser, text(grammar.suffix, whitespace))
+  if (grammar.prefix !== undefined) parser = Parser.preceded(text(grammar.prefix, whitespace), parser)
+  if (grammar.suffix !== undefined) parser = Parser.terminated(parser, text(grammar.suffix, whitespace))
   // A check's own `expected` describes the check, not the text
   const label = lookup(ast, "identifier") ?? ast.annotations?.expected
-  return Predicate.isString(label) ? P.expected(parser, label) : parser
+  return P.isString(label) ? Parser.expected(parser, label) : parser
 }
 
 /** Runs the checks on `ast` (its filters) on the parser's output. */
 const checked = (ast: SchemaAST.AST, parser: AnyParser): AnyParser =>
-  ast.checks === undefined ? parser : P.tryMap(parser, decoder(Schema.Unknown.check(...ast.checks)))
+  ast.checks === undefined ? parser : Parser.tryMap(parser, decoder(Schema.Unknown.check(...ast.checks)))
 
 /**
  * Parses the encoded side of a transformation and decodes it. The encoded
@@ -730,7 +729,7 @@ const decoded = (
   ctx: Context<AnyParser>
 ): AnyParser => {
   const from = derive(links[links.length - 1].to, encodedContext(grammar, ctx))
-  return P.tryMap(from, decoder(Schema.make<Schema.Codec<unknown>>(linkTarget(ast, links))))
+  return Parser.tryMap(from, decoder(Schema.make<Schema.Codec<unknown>>(linkTarget(ast, links))))
 }
 
 const structural = (ast: SchemaAST.AST, grammar: Grammar, ctx: Context<AnyParser>): AnyParser =>
@@ -738,19 +737,19 @@ const structural = (ast: SchemaAST.AST, grammar: Grammar, ctx: Context<AnyParser
     String: () => unannotatedString(ctx, 1),
     Number: (number) => (isIntegral(number.checks) ? integer : Ascii.float),
     BigInt: () => Ascii.decBigInt,
-    Boolean: () => P.alt(P.as(Token.literal("true"), true), P.as(Token.literal("false"), false)),
-    Null: () => P.as(Token.literal("null"), null),
-    Undefined: () => P.succeed(undefined),
-    Void: () => P.succeed(undefined),
-    Never: () => P.reject,
+    Boolean: () => Parser.alt(Parser.as(Token.literal("true"), true), Parser.as(Token.literal("false"), false)),
+    Null: () => Parser.as(Token.literal("null"), null),
+    Undefined: () => Parser.succeed(undefined),
+    Void: () => Parser.succeed(undefined),
+    Never: () => Parser.reject,
     Literal: (lit) => literal(lit.literal),
-    Enum: (e) => P.alt(...byLength(e.enums.map(([, value]) => value)).map(literal)),
+    Enum: (e) => Parser.alt(...byLength(e.enums.map(([, value]) => value)).map(literal)),
     TemplateLiteral: (template) => templateLiteral(template, ctx),
     Arrays: (arrays) => sequenceOf(arrays, grammar, ctx),
     Objects: (objects) =>
       isKeyed(objects, grammar) ? keyed(objects, grammar, ctx) : positional(objects, grammar, ctx),
     Union: (union) => alternatives(union, ctx),
-    Suspend: (suspend) => recursive(suspend, ctx, () => P.suspend(() => derive(suspend.thunk(), ctx))),
+    Suspend: (suspend) => recursive(suspend, ctx, () => Parser.suspend(() => derive(suspend.thunk(), ctx))),
     Declaration: (other) => unsupported(other, ctx, "parser"),
     Unknown: (other) => unsupported(other, ctx, "parser"),
     Any: (other) => unsupported(other, ctx, "parser"),
@@ -763,20 +762,20 @@ const unannotatedString = (ctx: Context<AnyParser>, min: number): AnyParser => {
   const s = Token.takeTill(ctx.stop, { min })
   // Leading whitespace is skipped first, so it doesn't count towards `min`
   return ctx.whitespace
-    ? P.preceded(
+    ? Parser.preceded(
         Ascii.multispace0,
-        P.map(s, (value) => value.trimEnd())
+        Parser.map(s, (value) => value.trimEnd())
       )
     : s
 }
 
 const integer: AnyParser = /*#__PURE__*/ asSchemaErrors(Ascii.decInt)
 
-const literal = (value: LiteralValue): AnyParser => P.as(Token.literal(String(value)), value)
+const literal = (value: LiteralValue): AnyParser => Parser.as(Token.literal(String(value)), value)
 
 const templateLiteral = (ast: SchemaAST.TemplateLiteral, ctx: Context<AnyParser>): AnyParser =>
-  P.taken(
-    P.seq(
+  Parser.taken(
+    Parser.seq(
       ...ast.parts.map((part, i) => {
         const next = ast.parts[i + 1]
         const partCtx = next !== undefined && SchemaAST.isLiteral(next) ? withStop(ctx, String(next.literal)) : ctx
@@ -791,8 +790,8 @@ const templateLiteral = (ast: SchemaAST.TemplateLiteral, ctx: Context<AnyParser>
 const alternatives = (ast: SchemaAST.Union, ctx: Context<AnyParser>): AnyParser => {
   const literals = plainLiterals(ast)
   return literals !== undefined
-    ? P.alt(...literals.map(literal))
-    : P.alt(...ast.types.map((member) => derive(member, ctx)))
+    ? Parser.alt(...literals.map(literal))
+    : Parser.alt(...ast.types.map((member) => derive(member, ctx)))
 }
 
 interface Item {
@@ -800,7 +799,7 @@ interface Item {
   readonly optional: boolean
 }
 
-type Values = Parser<Array<unknown>, Schema.SchemaError, never, string>
+type Values = Parser.Parser<Array<unknown>, Schema.SchemaError, never, string>
 
 /**
  * Parses `items` in order, then any number of `rest`, with `separator`
@@ -814,14 +813,14 @@ const sequence = (
 ): Values => {
   const n = items.length
   const tail = (needSeparator: boolean): Values => {
-    if (rest === undefined) return P.sync(() => new Array(n))
+    if (rest === undefined) return Parser.sync(() => new Array(n))
     const values =
       separator === undefined
-        ? P.repeat(rest)
+        ? Parser.repeat(rest)
         : needSeparator
-          ? P.repeat(P.preceded(separator, rest))
-          : P.separated(rest, separator)
-    return P.map(values, (xs) => {
+          ? Parser.repeat(Parser.preceded(separator, rest))
+          : Parser.separated(rest, separator)
+    return Parser.map(values, (xs) => {
       const out = new Array(n)
       for (let j = 0; j < xs.length; j++) out[n + j] = xs[j]
       return out
@@ -837,12 +836,12 @@ const sequence = (
     if (i === n) parser = tail(needSeparator)
     else {
       const item = items[i]
-      const head = needSeparator && separator !== undefined ? P.preceded(separator, item.parser) : item.parser
-      const present = P.map(P.seq(head, from(i + 1, true)), ([value, out]) => {
+      const head = needSeparator && separator !== undefined ? Parser.preceded(separator, item.parser) : item.parser
+      const present = Parser.map(Parser.seq(head, from(i + 1, true)), ([value, out]) => {
         out[i] = value
         return out
       })
-      parser = item.optional ? P.alt(present, from(i + 1, needSeparator)) : present
+      parser = item.optional ? Parser.alt(present, from(i + 1, needSeparator)) : present
     }
     memo[key] = parser
     return parser
@@ -862,7 +861,7 @@ const sequenceOf = (ast: SchemaAST.Arrays, grammar: Grammar, ctx: Context<AnyPar
   }))
   const rest = head === undefined ? undefined : derive(head, at(itemContext(grammar, ctx), items.length))
   // Optional elements come last, so the present values are the first ones
-  return P.map(sequence(items, rest, separatorOf(grammar, ctx)), (out) => out.filter((_, i) => i in out))
+  return Parser.map(sequence(items, rest, separatorOf(grammar, ctx)), (out) => out.filter((_, i) => i in out))
 }
 
 const positional = (ast: SchemaAST.Objects, grammar: Grammar, ctx: Context<AnyParser>): AnyParser => {
@@ -872,8 +871,8 @@ const positional = (ast: SchemaAST.Objects, grammar: Grammar, ctx: Context<AnyPa
     parser: derive(field.type, contexts[i]),
     optional: SchemaAST.isOptional(field.type)
   }))
-  return P.map(sequence(items, undefined, separatorOf(grammar, ctx)), (out) =>
-    Record.fromEntries(fields.flatMap((field, i) => (i in out ? [[propertyName(field.name), out[i]] as const] : [])))
+  return Parser.map(sequence(items, undefined, separatorOf(grammar, ctx)), (out) =>
+    R.fromEntries(fields.flatMap((field, i) => (i in out ? [[propertyName(field.name), out[i]] as const] : [])))
   )
 }
 
@@ -886,24 +885,24 @@ const keyed = (ast: SchemaAST.Objects, grammar: Grammar, ctx: Context<AnyParser>
   const known = ast.propertySignatures.map((field): AnyParser => {
     const name = keyName(ast, field, ctx, "parser")
     const value = derive(field.type, at(valueCtx, name))
-    return P.map(P.preceded(P.seq(Token.literal(name), between), value), (v): Entry => [name, v, true])
+    return Parser.map(Parser.preceded(Parser.seq(Token.literal(name), between), value), (v): Entry => [name, v, true])
   })
   const indexed = ast.indexSignatures.map((signature): AnyParser => {
     const key = derive(signature.parameter, at(withStop(ctx, keySeparator), "<key>"))
     const value = derive(signature.type, at(valueCtx, "<value>"))
-    return P.map(P.separatedPair(key, between, value), ([k, v]): Entry => [propertyName(k), v, false])
+    return Parser.map(Parser.separatedPair(key, between, value), ([k, v]): Entry => [propertyName(k), v, false])
   })
-  const entry = P.alt(...known, ...indexed)
+  const entry = Parser.alt(...known, ...indexed)
   const separator = separatorOf(grammar, ctx)
-  const entries = separator === undefined ? P.repeat(entry) : P.separated(entry, separator)
+  const entries = separator === undefined ? Parser.repeat(entry) : Parser.separated(entry, separator)
   // A missing field fails where its entry could have been, as a syntax error, so a
   // failure further in (the entry that ended the repetition early) is reported instead
   const missing = ast.propertySignatures.map((field) =>
-    P.expected(P.reject, describeLiteral(`${String(field.name)}${keySeparator}`))
+    Parser.expected(Parser.reject, describeLiteral(`${String(field.name)}${keySeparator}`))
   )
-  return P.flatMap(
-    P.tryMap(entries, (es: ReadonlyArray<Entry>) => assemble(ast, es)),
-    ([value, absent]) => (absent === undefined ? P.succeed(value) : missing[absent])
+  return Parser.flatMap(
+    Parser.tryMap(entries, (es: ReadonlyArray<Entry>) => assemble(ast, es)),
+    ([value, absent]) => (absent === undefined ? Parser.succeed(value) : missing[absent])
   )
 }
 
@@ -934,7 +933,7 @@ const assemble = (
     else if (absent === undefined && !SchemaAST.isOptional(field.type)) absent = i
   })
   for (const [key, value, isKnown] of entries) if (!isKnown) out.push([key, value])
-  return Result.succeed([Record.fromEntries(out), absent])
+  return Result.succeed([R.fromEntries(out), absent])
 }
 
 // -----------------------------------------------------------------------------
@@ -1080,10 +1079,10 @@ const positionalPrinter = (ast: SchemaAST.Objects, grammar: Grammar, ctx: Contex
     print: printerOf(field.type, contexts[i])
   }))
   const separator = grammar.separator ?? ""
-  return (value: Record.ReadonlyRecord<string | symbol, unknown>, out) =>
+  return (value: R.ReadonlyRecord<string | symbol, unknown>, out) =>
     writeAll(
       fields
-        .filter((field) => Record.has(value, field.name))
+        .filter((field) => R.has(value, field.name))
         .map((field) => (o: Array<string>) => field.print(value[field.name], o)),
       separator,
       out
@@ -1107,11 +1106,11 @@ const keyedPrinter = (ast: SchemaAST.Objects, grammar: Grammar, ctx: Context<Pri
     (key: Printer, print: Printer, k: unknown, v: unknown) =>
     (out: Array<string>): SchemaIssue.Issue | undefined =>
       key(k, out) ?? (out.push(keySeparator), print(v, out))
-  return (value: Record.ReadonlyRecord<string, unknown>, out) => {
+  return (value: R.ReadonlyRecord<string, unknown>, out) => {
     const writes = fields
-      .filter((field) => Record.has(value, field.name))
+      .filter((field) => R.has(value, field.name))
       .map((field) => entry(writing(String), field.print, field.name, value[field.name]))
-    for (const key of Record.keys(value)) {
+    for (const key of R.keys(value)) {
       const signature = names.includes(key) ? undefined : indexed.find((s) => s.is(key))
       if (signature !== undefined) writes.push(entry(signature.key, signature.value, key, value[key]))
     }

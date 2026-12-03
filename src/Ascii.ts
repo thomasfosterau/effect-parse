@@ -21,14 +21,13 @@
  *
  * @since 0.1.0
  */
-import * as Predicate from "effect/Predicate"
+import * as P from "effect/Predicate"
 import * as Result from "effect/Result"
 import type { Encoding } from "./Encoding.js"
 import type { Input, Slice, State } from "./Input.js"
 import { Fail } from "./Input.js"
 import type { ErrorKind } from "./ParseError.js"
-import type { Parser } from "./Parser.js"
-import * as P from "./Parser.js"
+import * as Parser from "./Parser.js"
 import * as numbers from "./internal/numbers.js"
 import { Key } from "./internal/key.js"
 import { controlCode } from "./internal/node.js"
@@ -41,7 +40,7 @@ import * as Token from "./Token.js"
 // Character predicates
 // -----------------------------------------------------------------------------
 
-const code = (c: string | number): number => (Predicate.isNumber(c) ? c : c.charCodeAt(0))
+const code = (c: string | number): number => (P.isNumber(c) ? c : c.charCodeAt(0))
 
 /**
  * `[a-zA-Z]`
@@ -190,7 +189,8 @@ const cls = (
   description: string,
   kind: ErrorKind,
   hint = true
-): Parser<string> => takeWhileImpl<string>(set, { min }, false, `${kind.toLowerCase()}${min}`, description, kind, hint)
+): Parser.Parser<string> =>
+  takeWhileImpl<string>(set, { min }, false, `${kind.toLowerCase()}${min}`, description, kind, hint)
 
 // -----------------------------------------------------------------------------
 // Character classes
@@ -202,7 +202,7 @@ const cls = (
  * @since 0.1.0
  * @category character classes
  */
-export const alpha0: Parser<string> = /*#__PURE__*/ cls(alphaSet, 0, "letter", "Alpha")
+export const alpha0: Parser.Parser<string> = /*#__PURE__*/ cls(alphaSet, 0, "letter", "Alpha")
 
 /**
  * One or more ASCII letters, `[a-zA-Z]+`.
@@ -210,7 +210,7 @@ export const alpha0: Parser<string> = /*#__PURE__*/ cls(alphaSet, 0, "letter", "
  * @since 0.1.0
  * @category character classes
  */
-export const alpha1: Parser<string> = /*#__PURE__*/ cls(alphaSet, 1, "letter", "Alpha")
+export const alpha1: Parser.Parser<string> = /*#__PURE__*/ cls(alphaSet, 1, "letter", "Alpha")
 
 /**
  * Zero or more ASCII digits, `[0-9]*`.
@@ -218,7 +218,7 @@ export const alpha1: Parser<string> = /*#__PURE__*/ cls(alphaSet, 1, "letter", "
  * @since 0.1.0
  * @category character classes
  */
-export const digit0: Parser<string> = /*#__PURE__*/ cls(digitSet, 0, "digit", "Digit")
+export const digit0: Parser.Parser<string> = /*#__PURE__*/ cls(digitSet, 0, "digit", "Digit")
 
 /**
  * One or more ASCII digits, `[0-9]+`.
@@ -226,7 +226,7 @@ export const digit0: Parser<string> = /*#__PURE__*/ cls(digitSet, 0, "digit", "D
  * @since 0.1.0
  * @category character classes
  */
-export const digit1: Parser<string> = /*#__PURE__*/ cls(digitSet, 1, "digit", "Digit")
+export const digit1: Parser.Parser<string> = /*#__PURE__*/ cls(digitSet, 1, "digit", "Digit")
 
 /**
  * Zero or more hexadecimal digits, `[0-9a-fA-F]*`.
@@ -234,7 +234,7 @@ export const digit1: Parser<string> = /*#__PURE__*/ cls(digitSet, 1, "digit", "D
  * @since 0.1.0
  * @category character classes
  */
-export const hexDigit0: Parser<string> = /*#__PURE__*/ cls(hexSet, 0, "hexadecimal digit", "HexDigit")
+export const hexDigit0: Parser.Parser<string> = /*#__PURE__*/ cls(hexSet, 0, "hexadecimal digit", "HexDigit")
 
 /**
  * One or more hexadecimal digits, `[0-9a-fA-F]+`.
@@ -242,7 +242,7 @@ export const hexDigit0: Parser<string> = /*#__PURE__*/ cls(hexSet, 0, "hexadecim
  * @since 0.1.0
  * @category character classes
  */
-export const hexDigit1: Parser<string> = /*#__PURE__*/ cls(hexSet, 1, "hexadecimal digit", "HexDigit")
+export const hexDigit1: Parser.Parser<string> = /*#__PURE__*/ cls(hexSet, 1, "hexadecimal digit", "HexDigit")
 
 /**
  * Zero or more octal digits, `[0-7]*`.
@@ -250,7 +250,7 @@ export const hexDigit1: Parser<string> = /*#__PURE__*/ cls(hexSet, 1, "hexadecim
  * @since 0.1.0
  * @category character classes
  */
-export const octDigit0: Parser<string> = /*#__PURE__*/ cls(octSet, 0, "octal digit", "OctDigit")
+export const octDigit0: Parser.Parser<string> = /*#__PURE__*/ cls(octSet, 0, "octal digit", "OctDigit")
 
 /**
  * One or more octal digits, `[0-7]+`.
@@ -258,7 +258,7 @@ export const octDigit0: Parser<string> = /*#__PURE__*/ cls(octSet, 0, "octal dig
  * @since 0.1.0
  * @category character classes
  */
-export const octDigit1: Parser<string> = /*#__PURE__*/ cls(octSet, 1, "octal digit", "OctDigit")
+export const octDigit1: Parser.Parser<string> = /*#__PURE__*/ cls(octSet, 1, "octal digit", "OctDigit")
 
 /**
  * Zero or more ASCII letters or digits, `[0-9a-zA-Z]*`.
@@ -266,7 +266,7 @@ export const octDigit1: Parser<string> = /*#__PURE__*/ cls(octSet, 1, "octal dig
  * @since 0.1.0
  * @category character classes
  */
-export const alphanumeric0: Parser<string> = /*#__PURE__*/ cls(alnumSet, 0, "letter or digit", "AlphaNumeric")
+export const alphanumeric0: Parser.Parser<string> = /*#__PURE__*/ cls(alnumSet, 0, "letter or digit", "AlphaNumeric")
 
 /**
  * One or more ASCII letters or digits, `[0-9a-zA-Z]+`.
@@ -274,7 +274,7 @@ export const alphanumeric0: Parser<string> = /*#__PURE__*/ cls(alnumSet, 0, "let
  * @since 0.1.0
  * @category character classes
  */
-export const alphanumeric1: Parser<string> = /*#__PURE__*/ cls(alnumSet, 1, "letter or digit", "AlphaNumeric")
+export const alphanumeric1: Parser.Parser<string> = /*#__PURE__*/ cls(alnumSet, 1, "letter or digit", "AlphaNumeric")
 
 /**
  * Zero or more spaces and tabs, `[ \t]*`.
@@ -282,7 +282,7 @@ export const alphanumeric1: Parser<string> = /*#__PURE__*/ cls(alnumSet, 1, "let
  * @since 0.1.0
  * @category character classes
  */
-export const space0: Parser<string> = /*#__PURE__*/ cls(spaceSet, 0, "space", "Space", false)
+export const space0: Parser.Parser<string> = /*#__PURE__*/ cls(spaceSet, 0, "space", "Space", false)
 
 /**
  * One or more spaces and tabs, `[ \t]+`.
@@ -290,7 +290,7 @@ export const space0: Parser<string> = /*#__PURE__*/ cls(spaceSet, 0, "space", "S
  * @since 0.1.0
  * @category character classes
  */
-export const space1: Parser<string> = /*#__PURE__*/ cls(spaceSet, 1, "space", "Space", false)
+export const space1: Parser.Parser<string> = /*#__PURE__*/ cls(spaceSet, 1, "space", "Space", false)
 
 /**
  * Zero or more spaces, tabs, carriage returns and line feeds,
@@ -299,7 +299,7 @@ export const space1: Parser<string> = /*#__PURE__*/ cls(spaceSet, 1, "space", "S
  * @since 0.1.0
  * @category character classes
  */
-export const multispace0: Parser<string> = /*#__PURE__*/ cls(multispaceSet, 0, "whitespace", "MultiSpace", false)
+export const multispace0: Parser.Parser<string> = /*#__PURE__*/ cls(multispaceSet, 0, "whitespace", "MultiSpace", false)
 
 /**
  * One or more spaces, tabs, carriage returns and line feeds,
@@ -308,7 +308,7 @@ export const multispace0: Parser<string> = /*#__PURE__*/ cls(multispaceSet, 0, "
  * @since 0.1.0
  * @category character classes
  */
-export const multispace1: Parser<string> = /*#__PURE__*/ cls(multispaceSet, 1, "whitespace", "MultiSpace", false)
+export const multispace1: Parser.Parser<string> = /*#__PURE__*/ cls(multispaceSet, 1, "whitespace", "MultiSpace", false)
 
 // -----------------------------------------------------------------------------
 // Line endings
@@ -320,7 +320,7 @@ export const multispace1: Parser<string> = /*#__PURE__*/ cls(multispaceSet, 1, "
  * @since 0.1.0
  * @category line endings
  */
-export const crlf: Parser<"\r\n"> = /*#__PURE__*/ Token.literal("\r\n")
+export const crlf: Parser.Parser<"\r\n"> = /*#__PURE__*/ Token.literal("\r\n")
 
 /**
  * A line feed, `\n` (nom's `newline`).
@@ -328,7 +328,7 @@ export const crlf: Parser<"\r\n"> = /*#__PURE__*/ Token.literal("\r\n")
  * @since 0.1.0
  * @category line endings
  */
-export const newline: Parser<"\n"> = /*#__PURE__*/ Token.literal("\n")
+export const newline: Parser.Parser<"\n"> = /*#__PURE__*/ Token.literal("\n")
 
 /**
  * A tab, `\t`.
@@ -336,7 +336,7 @@ export const newline: Parser<"\n"> = /*#__PURE__*/ Token.literal("\n")
  * @since 0.1.0
  * @category line endings
  */
-export const tab: Parser<"\t"> = /*#__PURE__*/ Token.literal("\t")
+export const tab: Parser.Parser<"\t"> = /*#__PURE__*/ Token.literal("\t")
 
 /**
  * A line ending: `\n` or `\r\n`.
@@ -344,8 +344,8 @@ export const tab: Parser<"\t"> = /*#__PURE__*/ Token.literal("\t")
  * @since 0.1.0
  * @category line endings
  */
-export const lineEnding: Parser<"\n" | "\r\n"> = /*#__PURE__*/ P.alt(newline, crlf).pipe(
-  /*#__PURE__*/ P.expected("line ending")
+export const lineEnding: Parser.Parser<"\n" | "\r\n"> = /*#__PURE__*/ Parser.alt(newline, crlf).pipe(
+  /*#__PURE__*/ Parser.expected("line ending")
 )
 
 const expectedLineEnding = ["line ending"]
@@ -358,7 +358,7 @@ const expectedLineEnding = ["line ending"]
  * @since 0.1.0
  * @category line endings
  */
-export const tillLineEnding: Parser<string> = /*#__PURE__*/ P.described<string>(
+export const tillLineEnding: Parser.Parser<string> = /*#__PURE__*/ Parser.described<string>(
   (state: State<any>) => {
     const start = state.pos
     const input = state.input
@@ -406,9 +406,9 @@ export const overflow = (value: number): Result.Result<number, string> =>
  * @since 0.1.0
  * @category numbers
  */
-export const decUint: Parser<number, string> = /*#__PURE__*/ digit1.pipe(
-  /*#__PURE__*/ P.tryMap((s) => overflow(Number(numbers.toText(s)))),
-  /*#__PURE__*/ P.named("decUint")
+export const decUint: Parser.Parser<number, string> = /*#__PURE__*/ digit1.pipe(
+  /*#__PURE__*/ Parser.tryMap((s) => overflow(Number(numbers.toText(s)))),
+  /*#__PURE__*/ Parser.named("decUint")
 )
 
 /**
@@ -419,11 +419,11 @@ export const decUint: Parser<number, string> = /*#__PURE__*/ digit1.pipe(
  * @since 0.1.0
  * @category numbers
  */
-export const decInt: Parser<number, string> = /*#__PURE__*/ P.taken(
-  /*#__PURE__*/ P.seq(/*#__PURE__*/ P.opt(/*#__PURE__*/ Token.oneOf("+-")), digit1)
+export const decInt: Parser.Parser<number, string> = /*#__PURE__*/ Parser.taken(
+  /*#__PURE__*/ Parser.seq(/*#__PURE__*/ Parser.opt(/*#__PURE__*/ Token.oneOf("+-")), digit1)
 ).pipe(
-  /*#__PURE__*/ P.tryMap((s) => overflow(Number(numbers.toText(s)))),
-  /*#__PURE__*/ P.named("decInt")
+  /*#__PURE__*/ Parser.tryMap((s) => overflow(Number(numbers.toText(s)))),
+  /*#__PURE__*/ Parser.named("decInt")
 )
 
 /**
@@ -432,8 +432,8 @@ export const decInt: Parser<number, string> = /*#__PURE__*/ P.taken(
  * @since 0.1.0
  * @category numbers
  */
-export const decBigUint: Parser<bigint> = /*#__PURE__*/ digit1.pipe(
-  /*#__PURE__*/ P.map((s) => BigInt(numbers.toText(s)))
+export const decBigUint: Parser.Parser<bigint> = /*#__PURE__*/ digit1.pipe(
+  /*#__PURE__*/ Parser.map((s) => BigInt(numbers.toText(s)))
 )
 
 /**
@@ -442,10 +442,10 @@ export const decBigUint: Parser<bigint> = /*#__PURE__*/ digit1.pipe(
  * @since 0.1.0
  * @category numbers
  */
-export const decBigInt: Parser<bigint> = /*#__PURE__*/ P.taken(
-  /*#__PURE__*/ P.seq(/*#__PURE__*/ P.opt(/*#__PURE__*/ Token.oneOf("+-")), digit1)
+export const decBigInt: Parser.Parser<bigint> = /*#__PURE__*/ Parser.taken(
+  /*#__PURE__*/ Parser.seq(/*#__PURE__*/ Parser.opt(/*#__PURE__*/ Token.oneOf("+-")), digit1)
 ).pipe(
-  /*#__PURE__*/ P.map((s) => {
+  /*#__PURE__*/ Parser.map((s) => {
     const t = numbers.toText(s)
     return BigInt(t.startsWith("+") ? t.slice(1) : t)
   })
@@ -458,29 +458,31 @@ export const decBigInt: Parser<bigint> = /*#__PURE__*/ P.taken(
  * @since 0.1.0
  * @category numbers
  */
-export const hexUint: Parser<number, string> = /*#__PURE__*/ hexDigit1.pipe(
-  /*#__PURE__*/ P.tryMap((s) => overflow(parseInt(numbers.toText(s), 16))),
-  /*#__PURE__*/ P.named("hexUint")
+export const hexUint: Parser.Parser<number, string> = /*#__PURE__*/ hexDigit1.pipe(
+  /*#__PURE__*/ Parser.tryMap((s) => overflow(parseInt(numbers.toText(s), 16))),
+  /*#__PURE__*/ Parser.named("hexUint")
 )
 
-const sign = /*#__PURE__*/ P.opt(/*#__PURE__*/ Token.oneOf("+-"))
-const exponent = /*#__PURE__*/ P.opt(/*#__PURE__*/ P.seq(/*#__PURE__*/ Token.oneOf("eE"), sign, digit1))
-const unsignedFloat = /*#__PURE__*/ P.alt(
-  /*#__PURE__*/ P.seq(
+const sign = /*#__PURE__*/ Parser.opt(/*#__PURE__*/ Token.oneOf("+-"))
+const exponent = /*#__PURE__*/ Parser.opt(/*#__PURE__*/ Parser.seq(/*#__PURE__*/ Token.oneOf("eE"), sign, digit1))
+const unsignedFloat = /*#__PURE__*/ Parser.alt(
+  /*#__PURE__*/ Parser.seq(
     /*#__PURE__*/ literalImpl("inf", true),
-    /*#__PURE__*/ P.opt(/*#__PURE__*/ literalImpl("inity", true))
+    /*#__PURE__*/ Parser.opt(/*#__PURE__*/ literalImpl("inity", true))
   ),
-  /*#__PURE__*/ P.seq(/*#__PURE__*/ Token.literal("."), digit1, exponent),
-  /*#__PURE__*/ P.seq(
+  /*#__PURE__*/ Parser.seq(/*#__PURE__*/ Token.literal("."), digit1, exponent),
+  /*#__PURE__*/ Parser.seq(
     digit1,
-    /*#__PURE__*/ P.opt(/*#__PURE__*/ P.seq(/*#__PURE__*/ Token.literal("."), /*#__PURE__*/ P.opt(digit1))),
+    /*#__PURE__*/ Parser.opt(
+      /*#__PURE__*/ Parser.seq(/*#__PURE__*/ Token.literal("."), /*#__PURE__*/ Parser.opt(digit1))
+    ),
     exponent
   )
 )
 const floatText = /*#__PURE__*/ numbers.floatText(
-  /*#__PURE__*/ P.taken(
-    /*#__PURE__*/ P.alt(/*#__PURE__*/ literalImpl("nan", true), /*#__PURE__*/ P.seq(sign, unsignedFloat))
-  ).pipe(/*#__PURE__*/ P.expected("number"))
+  /*#__PURE__*/ Parser.taken(
+    /*#__PURE__*/ Parser.alt(/*#__PURE__*/ literalImpl("nan", true), /*#__PURE__*/ Parser.seq(sign, unsignedFloat))
+  ).pipe(/*#__PURE__*/ Parser.expected("number"))
 )
 
 /** @internal */
@@ -501,9 +503,9 @@ export const toFloat: (s: Input) => number = numbers.toFloat
  * @since 0.1.0
  * @category numbers
  */
-export const float: Parser<number> = /*#__PURE__*/ floatText.pipe(
-  /*#__PURE__*/ P.map(toFloat),
-  /*#__PURE__*/ P.named("float")
+export const float: Parser.Parser<number> = /*#__PURE__*/ floatText.pipe(
+  /*#__PURE__*/ Parser.map(toFloat),
+  /*#__PURE__*/ Parser.named("float")
 )
 
 // -----------------------------------------------------------------------------
@@ -517,8 +519,8 @@ export const float: Parser<number> = /*#__PURE__*/ floatText.pipe(
  * @category literals
  */
 export interface CaselessFn {
-  (literal: string): Parser<string>
-  (literal: Uint8Array): Parser<Uint8Array, never, never, Uint8Array>
+  (literal: string): Parser.Parser<string>
+  (literal: Uint8Array): Parser.Parser<Uint8Array, never, never, Uint8Array>
 }
 
 /**
@@ -565,10 +567,10 @@ const atControl = (state: State<Input>, control: number): boolean => {
  * @category escapes
  */
 export const takeEscaped = <A, E, R, I extends Input, B, E2, R2, I2 extends Input>(
-  normal: Parser<A, E, R, I>,
+  normal: Parser.Parser<A, E, R, I>,
   control: string | number,
-  escapable: Parser<B, E2, R2, I2>
-): Parser<Slice<I & I2>, E | E2, R | R2, I & I2> => {
+  escapable: Parser.Parser<B, E2, R2, I2>
+): Parser.Parser<Slice<I & I2>, E | E2, R | R2, I & I2> => {
   const ctrl = controlCode(control, firstUnit)
   return takeEscapedImpl(
     normal,
@@ -598,17 +600,17 @@ const suspendAt = (state: State<any>, key: Key, start: number, checkpoint: unkno
 
 /** @internal */
 export const takeEscapedImpl = <A, E, R, I extends Input, B, E2, R2, I2 extends Input, S>(
-  normal: Parser<A, E, R, I>,
+  normal: Parser.Parser<A, E, R, I>,
   matchControl: (state: State<any>) => boolean,
-  escapable: Parser<B, E2, R2, I2>,
+  escapable: Parser.Parser<B, E2, R2, I2>,
   slice: (state: State<any>, start: number) => S,
   control: number,
   encoding: Encoding<any> | undefined
-): Parser<S, E | E2, R | R2, I & I2> => {
+): Parser.Parser<S, E | E2, R | R2, I & I2> => {
   const normalStep = normal.step
   const escStep = escapable.step
   const key = new Key()
-  return P.described(
+  return Parser.described(
     (state: State<any>) => {
       const start = state.pos
       let resumed = false
@@ -682,10 +684,10 @@ export const takeEscapedImpl = <A, E, R, I extends Input, B, E2, R2, I2 extends 
  * @category escapes
  */
 export const escaped = <E, R, I extends Input, E2, R2, I2 extends Input>(
-  normal: Parser<string, E, R, I>,
+  normal: Parser.Parser<string, E, R, I>,
   control: string | number,
-  escape: Parser<string, E2, R2, I2>
-): Parser<string, E | E2, R | R2, I & I2> => {
+  escape: Parser.Parser<string, E2, R2, I2>
+): Parser.Parser<string, E | E2, R | R2, I & I2> => {
   const ctrl = controlCode(control, firstUnit)
   return escapedImpl(
     normal,
@@ -708,16 +710,16 @@ interface EscapedCheckpoint {
 
 /** @internal */
 export const escapedImpl = <E, R, I extends Input, E2, R2, I2 extends Input>(
-  normal: Parser<string, E, R, I>,
+  normal: Parser.Parser<string, E, R, I>,
   matchControl: (state: State<any>) => boolean,
-  escape: Parser<string, E2, R2, I2>,
+  escape: Parser.Parser<string, E2, R2, I2>,
   control: number,
   encoding: Encoding<any> | undefined
-): Parser<string, E | E2, R | R2, I & I2> => {
+): Parser.Parser<string, E | E2, R | R2, I & I2> => {
   const normalStep = normal.step
   const escStep = escape.step
   const key = new Key()
-  return P.described(
+  return Parser.described(
     (state: State<any>) => {
       const start = state.pos
       let out = ""
@@ -774,8 +776,8 @@ export const escapedImpl = <E, R, I extends Input, E2, R2, I2 extends Input>(
 // -----------------------------------------------------------------------------
 
 type Bytes<P> =
-  P extends Parser<infer A, infer E, infer R, infer _I>
-    ? Parser<A extends string ? Uint8Array : A, E, R, Uint8Array>
+  P extends Parser.Parser<infer A, infer E, infer R, infer _I>
+    ? Parser.Parser<A extends string ? Uint8Array : A, E, R, Uint8Array>
     : never
 
 /**
@@ -820,17 +822,17 @@ export const bytes: {
   readonly space1: Bytes<typeof space1>
   readonly multispace0: Bytes<typeof multispace0>
   readonly multispace1: Bytes<typeof multispace1>
-  readonly crlf: Parser<Uint8Array, never, never, Uint8Array>
-  readonly newline: Parser<Uint8Array, never, never, Uint8Array>
-  readonly tab: Parser<Uint8Array, never, never, Uint8Array>
-  readonly lineEnding: Parser<Uint8Array, never, never, Uint8Array>
+  readonly crlf: Parser.Parser<Uint8Array, never, never, Uint8Array>
+  readonly newline: Parser.Parser<Uint8Array, never, never, Uint8Array>
+  readonly tab: Parser.Parser<Uint8Array, never, never, Uint8Array>
+  readonly lineEnding: Parser.Parser<Uint8Array, never, never, Uint8Array>
   readonly tillLineEnding: Bytes<typeof tillLineEnding>
-  readonly decUint: Parser<number, string, never, Uint8Array>
-  readonly decInt: Parser<number, string, never, Uint8Array>
-  readonly decBigUint: Parser<bigint, never, never, Uint8Array>
-  readonly decBigInt: Parser<bigint, never, never, Uint8Array>
-  readonly hexUint: Parser<number, string, never, Uint8Array>
-  readonly float: Parser<number, never, never, Uint8Array>
+  readonly decUint: Parser.Parser<number, string, never, Uint8Array>
+  readonly decInt: Parser.Parser<number, string, never, Uint8Array>
+  readonly decBigUint: Parser.Parser<bigint, never, never, Uint8Array>
+  readonly decBigInt: Parser.Parser<bigint, never, never, Uint8Array>
+  readonly hexUint: Parser.Parser<number, string, never, Uint8Array>
+  readonly float: Parser.Parser<number, never, never, Uint8Array>
 } = /*#__PURE__*/ (() => {
   const lit = (s: string) => Token.literal(new TextEncoder().encode(s))
   const crlfB = lit("\r\n")
@@ -853,7 +855,7 @@ export const bytes: {
     crlf: crlfB,
     newline: newlineB,
     tab: lit("\t"),
-    lineEnding: P.alt(newlineB, crlfB).pipe(P.expected("line ending")),
+    lineEnding: Parser.alt(newlineB, crlfB).pipe(Parser.expected("line ending")),
     tillLineEnding,
     decUint,
     decInt,

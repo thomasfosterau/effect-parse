@@ -1,4 +1,4 @@
-import * as Record from "effect/Record"
+import * as R from "effect/Record"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import * as SchemaIssue from "effect/SchemaIssue"
@@ -217,7 +217,7 @@ describe("ParserSchema.toParser", () => {
       )
       expectSuccess(p, "a: 1, b c : 2", { a: 1, "b c": 2 })
       expectSuccess(p, "", {})
-      expect(Record.keys(success(Parser.parse(p, "__proto__:1")))).toEqual(["__proto__"])
+      expect(R.keys(success(Parser.parse(p, "__proto__:1")))).toEqual(["__proto__"])
     })
 
     it("parses records with known keys", () => {

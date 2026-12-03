@@ -24,7 +24,7 @@
 import * as Arr from "effect/Array"
 import * as Option from "effect/Option"
 import * as Order from "effect/Order"
-import * as Predicate from "effect/Predicate"
+import * as P from "effect/Predicate"
 import { Compiler, Expression, Parser, Text } from "@thomasfosterau/effect-parse"
 import { jsonGrammar } from "./json-fast.ts"
 import type { Json } from "./json.ts"
@@ -303,7 +303,7 @@ export const parseFilter = (source: string): Filter => Parser.parseSync(program,
 export class JqError extends Error {
   readonly value: Json
   constructor(value: Json) {
-    super(Predicate.isString(value) ? value : JSON.stringify(value))
+    super(P.isString(value) ? value : JSON.stringify(value))
     this.value = value
   }
 }
@@ -660,9 +660,9 @@ const typeFilters: Record<string, (v: Json) => boolean> = {
   objects: isObject,
   iterables: (v) => isArray(v) || isObject(v),
   scalars: (v) => !isArray(v) && !isObject(v),
-  strings: Predicate.isString,
-  numbers: Predicate.isNumber,
-  booleans: Predicate.isBoolean,
+  strings: P.isString,
+  numbers: P.isNumber,
+  booleans: P.isBoolean,
   nulls: (v) => v === null,
   values: (v) => v !== null
 }
@@ -1032,7 +1032,7 @@ const utf8Parsers: Partial<Record<Backend, Parser.Parser<ReadonlyArray<Json>, ne
 
 /** Parses a stream of JSON values from text or UTF-8 bytes. */
 export const parseJson = (input: string | Uint8Array, backend: Backend = "jit"): ReadonlyArray<Json> => {
-  if (Predicate.isString(input)) {
+  if (P.isString(input)) {
     const p = (stringParsers[backend] ??= compiled(Parser.named(values(Text.string), "json"), backend))
     return Parser.parseSync(p, input)
   }

@@ -22,7 +22,7 @@
  * the JIT.
  */
 import * as Arr from "effect/Array"
-import * as Predicate from "effect/Predicate"
+import * as P from "effect/Predicate"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import type { Encoding } from "../../Encoding.js"
@@ -325,8 +325,7 @@ const pair = (b: Body, hi: number, lo: number): void => {
 /** Whether every key of a record of cases is one unit below `size` (a byte, as a numeric key, for `bytes`). */
 const closedKeys = (keys: ReadonlyArray<PropertyKey>, size: number, bytes: boolean): boolean =>
   keys.every(
-    (k) =>
-      Predicate.isString(k) && (bytes ? /^\d+$/.test(k) && Number(k) < size : k.length === 1 && k.charCodeAt(0) < size)
+    (k) => P.isString(k) && (bytes ? /^\d+$/.test(k) && Number(k) < size : k.length === 1 && k.charCodeAt(0) < size)
   )
 
 /** Per builder function: its variables. */
@@ -418,7 +417,7 @@ const validates = (write: (probe: Body) => void): boolean => {
 }
 
 /** Whether a builder is available: it is generated with `new Function`. */
-const supported = (): boolean => Predicate.isObject(globalThis.WebAssembly) && jitSupported()
+const supported = (): boolean => P.isObject(globalThis.WebAssembly) && jitSupported()
 
 // -----------------------------------------------------------------------------
 // The compiler
@@ -461,8 +460,8 @@ class WasmCompiler {
   /** A JavaScript literal for simple values, otherwise a constant. */
   lit<T>(value: T): string {
     if (value === undefined) return "void 0"
-    if (value === null || Predicate.isBoolean(value)) return String(value)
-    if (Predicate.isNumber(value) && Number.isFinite(value) && !Object.is(value, -0)) return String(value)
+    if (value === null || P.isBoolean(value)) return String(value)
+    if (P.isNumber(value) && Number.isFinite(value) && !Object.is(value, -0)) return String(value)
     return this.const(value)
   }
 
@@ -714,7 +713,7 @@ class WasmCompiler {
    */
   gen(p: ParserLike, out: string, b: Body, fail: Label, bf: Vars, depth: number): string {
     const node = nodeOf(p)
-    if (Predicate.isTagged(node, "Suspend")) return this.call(this.rule(node.resolve(), out !== ""), out, b, fail)
+    if (P.isTagged(node, "Suspend")) return this.call(this.rule(node.resolve(), out !== ""), out, b, fail)
     if (!isLeaf(node) && (((this.refs.get(p) ?? 0) > 1 && !isSmall(p)) || depth > 32)) {
       return this.call(this.rule(p, out !== ""), out, b, fail)
     }
@@ -753,26 +752,26 @@ class WasmCompiler {
   /** Constants, the end of the input, positions and rules. */
   private constant(node: Node, s: Site): Option.Option<string> {
     const { b, fail } = s
-    if (Predicate.isTagged(node, "Succeed")) return Option.some(this.set(s, this.lit(node.value)))
-    if (Predicate.isTagged(node, "Sync")) return Option.some(this.set(s, `${this.const(node.evaluate)}()`))
-    if (Predicate.isTagged(node, "Fail")) {
+    if (P.isTagged(node, "Succeed")) return Option.some(this.set(s, this.lit(node.value)))
+    if (P.isTagged(node, "Sync")) return Option.some(this.set(s, `${this.const(node.evaluate)}()`))
+    if (P.isTagged(node, "Fail")) {
       this.failWith(b, fail, modeOf(node.mode))
       return Option.some(this.set(s, "void 0"))
     }
-    if (Predicate.isTagged(node, "Eof")) {
+    if (P.isTagged(node, "Eof")) {
       this.atEnd(b, 0)
       b.op(Op.i32Eqz)
       this.failIf(b, fail)
       return Option.some(this.set(s, "void 0"))
     }
-    if (Predicate.isTagged(node, "Location") || Predicate.isTagged(node, "RestLen")) {
+    if (P.isTagged(node, "Location") || P.isTagged(node, "RestLen")) {
       if (s.out !== "") this.put(b, [() => b.get(0)])
-      return Option.some(this.set(s, Predicate.isTagged(node, "Location") ? "T[i++]" : "E-T[i++]"))
+      return Option.some(this.set(s, P.isTagged(node, "Location") ? "T[i++]" : "E-T[i++]"))
     }
-    if (Predicate.isTagged(node, "Suspend")) {
+    if (P.isTagged(node, "Suspend")) {
       return Option.some(this.call(this.rule(node.resolve(), s.out !== ""), s.out, b, fail))
     }
-    if (Predicate.isTagged(node, "Fixed") && this.kind === 1) {
+    if (P.isTagged(node, "Fixed") && this.kind === 1) {
       // `Binary`'s numbers on bytes: the scan checks there are `size` bytes, the builder reads the number
       this.end(b.get(0).i32(node.size).op(Op.i32Add)).op(Op.i32GtU)
       this.failIf(b, fail)
@@ -786,18 +785,18 @@ class WasmCompiler {
   /** Tokens, `escaped`, and parsers whose value is the input they consumed. */
   private slices(node: Node, s: Site): Option.Option<string> {
     if (
-      Predicate.isTagged(node, "Any") ||
-      Predicate.isTagged(node, "OneOf") ||
-      Predicate.isTagged(node, "Literal") ||
-      Predicate.isTagged(node, "TakeWhile")
+      P.isTagged(node, "Any") ||
+      P.isTagged(node, "OneOf") ||
+      P.isTagged(node, "Literal") ||
+      P.isTagged(node, "TakeWhile")
     ) {
       return Option.some(this.token(s, node))
     }
-    if (Predicate.isTagged(node, "Escaped")) return Option.some(this.escaped(s, node))
-    if (Predicate.isTagged(node, "TakeUntil") || Predicate.isTagged(node, "TakeUntilAny")) {
+    if (P.isTagged(node, "Escaped")) return Option.some(this.escaped(s, node))
+    if (P.isTagged(node, "TakeUntil") || P.isTagged(node, "TakeUntilAny")) {
       return Option.some(this.takeUntil(s, node))
     }
-    if (Predicate.isTagged(node, "Taken")) {
+    if (P.isTagged(node, "Taken")) {
       if (node.encoding !== undefined) {
         return Option.some(this.island(s.p, s.out, s.b, s.fail, "text slices are validated in JavaScript"))
       }
@@ -805,8 +804,8 @@ class WasmCompiler {
         this.sliceOf(s, node.self, this.kind === 0 ? "I.slice(T[i],T[i+1])" : "I.subarray(T[i],T[i+1])")
       )
     }
-    if (Predicate.isTagged(node, "Span")) return Option.some(this.sliceOf(s, node.self, "{start:T[i],end:T[i+1]}"))
-    if (Predicate.isTagged(node, "WithTaken") || Predicate.isTagged(node, "WithSpan")) {
+    if (P.isTagged(node, "Span")) return Option.some(this.sliceOf(s, node.self, "{start:T[i],end:T[i+1]}"))
+    if (P.isTagged(node, "WithTaken") || P.isTagged(node, "WithSpan")) {
       return Option.some(this.withSlice(s, node))
     }
     return Option.none()
@@ -834,28 +833,28 @@ class WasmCompiler {
     const start = this.v(s.bf)
     const code = this.gen(node.self, x, b, s.fail, s.bf, s.d)
     this.put(b, [() => b.get(0)])
-    const extra = Predicate.isTagged(node, "WithSpan") ? `{start:${start},end:T[i++]}` : `S.slice(${start},T[i++])`
+    const extra = P.isTagged(node, "WithSpan") ? `{start:${start},end:T[i++]}` : `S.slice(${start},T[i++])`
     return `${start}=T[i++];${code}${out}=[${x},${extra}];`
   }
 
   /** Mapping, and callbacks on values. */
   private values(node: Node, s: Site): Option.Option<string> {
     const { b, fail, d } = s
-    if (Predicate.isTagged(node, "Map")) return Option.some(this.map(node, s.out, b, fail, s.bf, d))
-    if (Predicate.isTagged(node, "As")) {
+    if (P.isTagged(node, "Map")) return Option.some(this.map(node, s.out, b, fail, s.bf, d))
+    if (P.isTagged(node, "As")) {
       this.gen(node.self, "", b, fail, s.bf, d)
       return Option.some(this.set(s, this.lit(node.value)))
     }
-    if (Predicate.isTagged(node, "Filter")) return Option.some(this.filter(s, node))
-    if (Predicate.isTagged(node, "TryMap")) {
+    if (P.isTagged(node, "Filter")) return Option.some(this.filter(s, node))
+    if (P.isTagged(node, "TryMap")) {
       const f = node.f
       return Option.some(this.valueIsland(node.self, s.out, b, fail, d, (v) => Result.getOrElse(f(v), () => Fail)))
     }
-    if (Predicate.isTagged(node, "FilterMap")) {
+    if (P.isTagged(node, "FilterMap")) {
       const f = node.f
       return Option.some(this.valueIsland(node.self, s.out, b, fail, d, (v) => Option.getOrElse(f(v), () => Fail)))
     }
-    if (Predicate.isTagged(node, "Tap")) {
+    if (P.isTagged(node, "Tap")) {
       const f = node.f
       return Option.some(
         this.valueIsland(node.self, s.out, b, fail, d, (v) => {
@@ -880,25 +879,24 @@ class WasmCompiler {
   /** Modes, diagnostics and lookahead. */
   private control(node: Node, s: Site): Option.Option<string> {
     const { b, fail, out, d } = s
-    if (Predicate.isTagged(node, "Mode")) {
+    if (P.isTagged(node, "Mode")) {
       return Option.some(this.withMode(b, node, fail, (bad) => this.gen(node.self, out, b, bad, s.bf, d)))
     }
     if (isDiagnostic(node)) return Option.some(this.gen(node.self, out, b, fail, s.bf, d))
-    if (Predicate.isTagged(node, "ResumeAfter")) {
+    if (P.isTagged(node, "ResumeAfter")) {
       if (out === "") return Option.some(this.gen(node.self, "", b, fail, s.bf, d))
       const x = this.v(s.bf)
       return Option.some(this.gen(node.self, x, b, fail, s.bf, d) + `${out}=R.some(${x});`)
     }
-    if (Predicate.isTagged(node, "Opt") || Predicate.isTagged(node, "OrElseSucceed"))
-      return Option.some(this.opt(s, node))
-    if (Predicate.isTagged(node, "Peek")) {
+    if (P.isTagged(node, "Opt") || P.isTagged(node, "OrElseSucceed")) return Option.some(this.opt(s, node))
+    if (P.isTagged(node, "Peek")) {
       const st = b.local()
       b.get(0).set(st)
       const code = this.gen(node.self, out, b, fail, s.bf, d)
       b.get(st).set(0)
       return Option.some(code)
     }
-    if (Predicate.isTagged(node, "Not")) return Option.some(this.not(s, node))
+    if (P.isTagged(node, "Not")) return Option.some(this.not(s, node))
     return Option.none()
   }
 
@@ -952,8 +950,8 @@ class WasmCompiler {
       }
     )
     if (out === "") return ""
-    const some = Predicate.isTagged(node, "Opt") ? `R.some(${x})` : `${x}`
-    const none = Predicate.isTagged(node, "Opt") ? "R.none()" : `${this.const(node.value)}()`
+    const some = P.isTagged(node, "Opt") ? `R.some(${x})` : `${x}`
+    const none = P.isTagged(node, "Opt") ? "R.none()" : `${this.const(node.value)}()`
     return `if(T[i++]===1){${code}${out}=${some}}else ${out}=${none};`
   }
 
@@ -979,22 +977,22 @@ class WasmCompiler {
   /** Sequences, choice and repetition. */
   private structure(node: Node, s: Site): Option.Option<string> {
     const { p, out, b, fail, bf, d } = s
-    if (Predicate.isTagged(node, "Seq")) return Option.some(this.seq(node, out, b, fail, bf, d))
-    if (Predicate.isTagged(node, "Struct")) return Option.some(this.struct(s, node))
-    if (Predicate.isTagged(node, "ZipWith")) return Option.some(this.zipWith(s, node))
-    if (Predicate.isTagged(node, "Alt")) return Option.some(this.alt(node, out, b, fail, bf, d))
-    if (Predicate.isTagged(node, "Dispatch")) return Option.some(this.dispatch(p, node, out, b, fail, bf, d))
-    if (Predicate.isTagged(node, "Repeat")) {
+    if (P.isTagged(node, "Seq")) return Option.some(this.seq(node, out, b, fail, bf, d))
+    if (P.isTagged(node, "Struct")) return Option.some(this.struct(s, node))
+    if (P.isTagged(node, "ZipWith")) return Option.some(this.zipWith(s, node))
+    if (P.isTagged(node, "Alt")) return Option.some(this.alt(node, out, b, fail, bf, d))
+    if (P.isTagged(node, "Dispatch")) return Option.some(this.dispatch(p, node, out, b, fail, bf, d))
+    if (P.isTagged(node, "Repeat")) {
       return Option.some(this.repeat(node, out, b, fail, bf, this.collect(node.self, out, d)))
     }
-    if (Predicate.isTagged(node, "Fold")) {
+    if (P.isTagged(node, "Fold")) {
       return Option.some(
         node.while === undefined
           ? this.fold(node, out, b, fail, bf, d)
           : this.island(p, out, b, fail, "the condition needs the accumulator")
       )
     }
-    if (Predicate.isTagged(node, "Separated")) {
+    if (P.isTagged(node, "Separated")) {
       return Option.some(this.separated(node, out, b, fail, bf, d, this.collect(node.self, out, d)))
     }
     return Option.none()
@@ -1062,8 +1060,8 @@ class WasmCompiler {
    */
   private floatEncoding(p: ParserLike): Option.Option<Enc> {
     let taken = nodeOf(p)
-    while (Predicate.isTagged(taken, "Expected")) taken = nodeOf(taken.self)
-    if (!Predicate.isTagged(taken, "Taken")) return Option.none()
+    while (P.isTagged(taken, "Expected")) taken = nodeOf(taken.self)
+    if (!P.isTagged(taken, "Taken")) return Option.none()
     const enc = taken.encoding
     return this.native(enc) ? Option.some(enc) : Option.none()
   }
@@ -1082,7 +1080,7 @@ class WasmCompiler {
   /** `filter(float, Number.isFinite)`: the float scan, then a test of the double. */
   private finiteFloat(self: ParserLike, out: string, b: Body, fail: Label, bf: Vars, d: number): Option.Option<string> {
     const node = nodeOf(self)
-    if (!Predicate.isTagged(node, "Map") || !this.floatScans(node)) return Option.none()
+    if (!P.isTagged(node, "Map") || !this.floatScans(node)) return Option.none()
     return Option.some(this.scanFloatThen(node, out, b, fail, true, bf, d))
   }
 
@@ -1103,7 +1101,7 @@ class WasmCompiler {
   ): string {
     const enc = Option.getOrUndefined(this.floatEncoding(map.self))
     let taken = nodeOf(map.self)
-    while (Predicate.isTagged(taken, "Expected")) taken = nodeOf(taken.self)
+    while (P.isTagged(taken, "Expected")) taken = nodeOf(taken.self)
     const r = b.local()
     const st = b.local()
     b.get(0).set(st)
@@ -1111,7 +1109,7 @@ class WasmCompiler {
     b.if(
       () => {
         // Not decimal: the text parser (its text is ASCII, so `taken` has nothing to validate)
-        if (Predicate.isTagged(taken, "Taken")) this.gen(taken.self, "", b, fail, bf, d)
+        if (P.isTagged(taken, "Taken")) this.gen(taken.self, "", b, fail, bf, d)
         b.get(st).get(0).call(Imp.float).gset(G.f)
       },
       () => {
@@ -1140,7 +1138,7 @@ class WasmCompiler {
       for (const q of node.parsers) this.gen(q, "", b, fail, bf, d)
       return ""
     }
-    if (Predicate.isNumber(output)) {
+    if (P.isNumber(output)) {
       return node.parsers.map((q, i) => this.gen(q, i === output ? out : "", b, fail, bf, d)).join("")
     }
     const keep = (i: number) => output === "tuple" || output.includes(i)
@@ -1187,7 +1185,7 @@ class WasmCompiler {
   ): string {
     const { node: sel, peek } = selectorOf(node.selector)
     const cases = node.cases
-    if (cases === undefined || !Predicate.isTagged(sel, "Any") || !this.native(sel.encoding)) {
+    if (cases === undefined || !P.isTagged(sel, "Any") || !this.native(sel.encoding)) {
       return this.island(p, out, b, fail, "the selector runs in JavaScript")
     }
     const enc = sel.encoding
@@ -1462,19 +1460,18 @@ class WasmCompiler {
    */
   private entries(p: ParserLike, out: string, b: Body, fail: Label, bf: Vars, d: number): string {
     const node = nodeOf(p)
-    if (Predicate.isTagged(node, "Mode")) {
+    if (P.isTagged(node, "Mode")) {
       return this.withMode(b, node, fail, (bad) => this.entries(node.self, out, b, bad, bf, d))
     }
-    if (Predicate.isTagged(node, "Seq") && Predicate.isNumber(node.output)) {
+    if (P.isTagged(node, "Seq") && P.isNumber(node.output)) {
       const kept = node.output
       return node.parsers
         .map((q, j) => (j === kept ? this.entries(q, out, b, fail, bf, d) : this.gen(q, "", b, fail, bf, d)))
         .join("")
     }
     if (isDiagnostic(node)) return this.entries(node.self, out, b, fail, bf, d)
-    const pair =
-      Predicate.isTagged(node, "Repeat") || Predicate.isTagged(node, "Separated") ? pairOf(node.self) : undefined
-    if ((Predicate.isTagged(node, "Repeat") || Predicate.isTagged(node, "Separated")) && pair !== undefined) {
+    const pair = P.isTagged(node, "Repeat") || P.isTagged(node, "Separated") ? pairOf(node.self) : undefined
+    if ((P.isTagged(node, "Repeat") || P.isTagged(node, "Separated")) && pair !== undefined) {
       const deferred = this.v(bf)
       // The element's variables are declared in the enclosing builder function
       const element: Element = (body, bad) => {
@@ -1491,7 +1488,7 @@ class WasmCompiler {
       }
       const init = `${out}={};${deferred}=void 0;`
       const finish = `if(${deferred}!==void 0)R.flushEntries(${out},${deferred});`
-      return Predicate.isTagged(node, "Repeat")
+      return P.isTagged(node, "Repeat")
         ? this.repeat(node, out, b, fail, bf, element, init, finish)
         : this.separated(node, out, b, fail, bf, d, element, init, finish)
     }
@@ -1681,8 +1678,8 @@ class WasmCompiler {
     const enc = node.encoding
     if (!this.native(enc)) return this.island(s.p, s.out, s.b, s.fail, "the encoding is decoded in JavaScript")
     this.tokenBytes = enc === undefined && this.kind === 1
-    if (Predicate.isTagged(node, "Literal")) return this.literal(s, node)
-    if (Predicate.isTagged(node, "TakeWhile")) return this.takeWhile(s, node)
+    if (P.isTagged(node, "Literal")) return this.literal(s, node)
+    if (P.isTagged(node, "TakeWhile")) return this.takeWhile(s, node)
     return this.single(s, node)
   }
 
@@ -1700,7 +1697,7 @@ class WasmCompiler {
         this.atEnd(b, 0)
         b.brIf(bad)
         this.readCodePoint(enc, b, c, w, bad)
-        if (Predicate.isTagged(node, "OneOf")) {
+        if (P.isTagged(node, "OneOf")) {
           this.member(enc === undefined ? tokenSet(node.set, this.kind) : textSet(node.set), node.negate, c, b)
           b.op(Op.i32Eqz).brIf(bad)
         }
@@ -1912,8 +1909,8 @@ class WasmCompiler {
    * other input, the search runs in JavaScript.
    */
   private takeUntil(s: Site, node: NodeOf<"TakeUntil" | "TakeUntilAny">): string {
-    const literals = Predicate.isTagged(node, "TakeUntil") ? [node.literal] : node.literals
-    const bytes = literals.filter(Predicate.isUint8Array)
+    const literals = P.isTagged(node, "TakeUntil") ? [node.literal] : node.literals
+    const bytes = literals.filter(P.isUint8Array)
     const shortest = Math.min(...bytes.map((lit) => lit.length))
     const searchable =
       this.kind === 1 &&
@@ -2140,15 +2137,15 @@ class WasmCompiler {
     const lit = node.literal
     const enc = node.encoding
     if (enc !== undefined) {
-      if (node.caseless || !Predicate.isString(lit)) return Result.fail("caseless text literal")
+      if (node.caseless || !P.isString(lit)) return Result.fail("caseless text literal")
       const encoded = enc.encode(lit)
       return Result.succeed({
-        codes: Predicate.isString(encoded) ? unitsOf(encoded) : Array.from(encoded),
+        codes: P.isString(encoded) ? unitsOf(encoded) : Array.from(encoded),
         constant: true
       })
     }
     const constant = !node.caseless
-    if (Predicate.isString(lit)) {
+    if (P.isString(lit)) {
       return Result.succeed(
         this.kind === 0
           ? { codes: unitsOf(lit), constant }
@@ -2173,8 +2170,7 @@ class WasmCompiler {
       r,
       pieces,
       // A string of one piece of `takeWhile` is interned as a whole
-      internsWhole:
-        pieces && Predicate.isTagged(nodeOf(node.normal), "TakeWhile") && (enc !== undefined || this.kind === 0),
+      internsWhole: pieces && P.isTagged(nodeOf(node.normal), "TakeWhile") && (enc !== undefined || this.kind === 0),
       start: b.local(),
       seg: b.local(),
       ok: b.local(),
@@ -3156,9 +3152,7 @@ const run = (
     // byte and a zero byte in UTF-16
     float: (start: number, end: number): number => {
       const input: string | Uint8Array = state.input
-      return toFloat(
-        Predicate.isString(input) ? input.slice(start, end) : latin1.text(input, start, end).replace(/\0/g, "")
-      )
+      return toFloat(P.isString(input) ? input.slice(start, end) : latin1.text(input, start, end).replace(/\0/g, ""))
     }
   }
   const module = new WebAssembly.Module(bytes)
@@ -3166,11 +3160,11 @@ const run = (
   const instantiate = (mem: WebAssembly.Memory): Result.Result<Entries, string> => {
     const exported = new WebAssembly.Instance(module, { env: { ...env, mem } }).exports
     const rootFn = exported.root
-    if (!Predicate.isFunction(rootFn)) return Result.fail("no root function")
+    if (!P.isFunction(rootFn)) return Result.fail("no root function")
     const widenFn = kind === 0 ? exported.widen : rootFn
-    if (!Predicate.isFunction(widenFn)) return Result.fail("no widen function")
+    if (!P.isFunction(widenFn)) return Result.fail("no widen function")
     const startFn = exported.start
-    if (!Predicate.isFunction(startFn)) return Result.fail("no start function")
+    if (!P.isFunction(startFn)) return Result.fail("no start function")
     return Result.map(exportedGlobal(exported, "mode"), (mode) => ({ widen: widenFn, start: startFn, mode }))
   }
   const first = instantiate(memory)
@@ -3209,7 +3203,7 @@ const run = (
     // Strings are staged where the trace goes (see `layout`)
     const { reserve: needed, traceStart } = layout(n, kind)
     if (!reserve(needed)) throw new MemoryExhausted()
-    if (Predicate.isString(input)) {
+    if (P.isString(input)) {
       // Strings never change: one already in memory (parsed again, or from another offset) stays there
       if (input !== copied) {
         copied = ""
@@ -3257,7 +3251,7 @@ const run = (
     // A callback that parses with the same parser, while this one runs, runs the JIT
     if (busy) return fallback(s)
     const input: string | Uint8Array = s.input
-    if (!Predicate.isString(input)) {
+    if (!P.isString(input)) {
       // Bytes can change, so they are copied on every parse; a driver parsing one token at a time
       // from a large buffer would copy the rest of it for each token, where the JIT copies nothing
       const again = input === lastBytes && s.pos > 0 && s.end - s.pos > LargeRest

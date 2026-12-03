@@ -85,10 +85,9 @@ export default defineConfig({
       // express (the interpreter's erased step boundary, input kinds known at
       // run time, deliberate type lies in tests).
       "effect/casting-awareness": "off",
-      // Hard-codes abbreviations (`Arr`, `P`, `R`, …) with no options, so it is
-      // unsatisfiable under the full-name convention (`import * as Option from
-      // "effect/Option"`) this library shares with its consumers.
-      "effect/prefer-namespace-imports": "off",
+      // Effect modules as namespaces, under the rule's aliases (`Arr`, `P`,
+      // `R`, `Str`, `Eq`, `Bool`) where it has one.
+      "effect/prefer-namespace-imports": "error",
       "vite-plus/prefer-vite-plus-imports": "error",
       // The suites assert through local helpers (`expectSuccess`,
       // `ok` / `fails`, the differential `same*` / `differential` runners) and

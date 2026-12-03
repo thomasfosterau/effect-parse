@@ -1,5 +1,5 @@
-import * as Record from "effect/Record"
-import * as Predicate from "effect/Predicate"
+import * as R from "effect/Record"
+import * as P from "effect/Predicate"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
@@ -164,7 +164,7 @@ describe.each(sets)("Text.%s", (_, T, enc) => {
   it("partial input split inside a character is Incomplete", () => {
     const full = enc("é😀")
     // Cut each input in the middle of the emoji
-    const cut = Predicate.isString(full) ? full.slice(0, 2) : full.subarray(0, full.length - 1)
+    const cut = P.isString(full) ? full.slice(0, 2) : full.subarray(0, full.length - 1)
     expect(partial(T.alpha0, cut)).toMatchObject({ _tag: "Incomplete" })
     expect(partial(Parser.seq(T.any, T.any), cut)).toMatchObject({ _tag: "Incomplete" })
     expect(
@@ -175,7 +175,7 @@ describe.each(sets)("Text.%s", (_, T, enc) => {
     ).toMatchObject({ _tag: "Incomplete" })
     expect(partial(T.literal("é😀"), cut)).toMatchObject({ _tag: "Incomplete" })
     // ...but the same truncated input in complete mode is malformed
-    fails(T.any.pipe(Parser.zipRight(T.any)), Predicate.isString(full) ? full.slice(0, 2) : "x")
+    fails(T.any.pipe(Parser.zipRight(T.any)), P.isString(full) ? full.slice(0, 2) : "x")
     expect(partial(T.alpha1, enc("abc!"))).toEqual({ _tag: "Done", value: "abc", offset: enc("abc").length })
   })
 })
@@ -312,10 +312,10 @@ describe("UTF-8 strings sliced from a decoded ASCII run", () => {
   const quote = (t: string): string => `"${t.replace(/["\\]/g, (c) => `\\${c}`)}"`
   const isList = (d: Doc): d is ReadonlyArray<Doc> => Array.isArray(d)
   const text = (d: Doc): string => {
-    if (Predicate.isString(d)) return quote(d)
-    if (Predicate.isNumber(d)) return `${d}`
+    if (P.isString(d)) return quote(d)
+    if (P.isNumber(d)) return `${d}`
     if (isList(d)) return `[${d.map(text).join(",")}]`
-    return `{${Record.toEntries(d)
+    return `{${R.toEntries(d)
       .map(([k, v]) => `${quote(k)}:${text(v)}`)
       .join(",")}}`
   }

@@ -29,7 +29,7 @@
  *
  * @since 0.1.0
  */
-import * as Predicate from "effect/Predicate"
+import * as P from "effect/Predicate"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
@@ -214,7 +214,7 @@ class Pending<I extends Chunkable> {
   }
 
   append(chunk: I): void {
-    if (Predicate.isString(chunk)) {
+    if (P.isString(chunk)) {
       this.kind ??= 0
       this.text += chunk
     } else if (chunk instanceof Uint8Array) {
@@ -464,7 +464,7 @@ class Incremental<A, E, I extends Chunkable> {
   }
 
   private append(chunk: I): void {
-    if (Predicate.isString(chunk)) {
+    if (P.isString(chunk)) {
       this.kind ??= 0
       this.text += chunk
       this.length += chunk.length

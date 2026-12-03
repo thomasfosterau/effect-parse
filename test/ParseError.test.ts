@@ -2,7 +2,7 @@ import * as Cause from "effect/Cause"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Formatter from "effect/Formatter"
-import * as Record from "effect/Record"
+import * as R from "effect/Record"
 import { describe, expect, it } from "@effect/vitest"
 import { Parser, ParseError, Text, Token } from "../src/index.js"
 import { expectFailure } from "./utils.js"
@@ -58,7 +58,7 @@ describe("ParseError does not serialise its input", () => {
     expect(json).toContain('"position":{"line":1,"column":4}')
     expect(withoutMessage(json)).not.toContain(secret)
     expect(json).not.toContain('"input"')
-    expect(Record.keys(error.toJSON())).toEqual([
+    expect(R.keys(error.toJSON())).toEqual([
       "_tag",
       "offset",
       "position",

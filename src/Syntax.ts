@@ -47,7 +47,7 @@
  * @since 0.2.0
  */
 import * as Str from "effect/String"
-import * as Predicate from "effect/Predicate"
+import * as P from "effect/Predicate"
 import type * as Context from "effect/Context"
 import { dual } from "effect/Function"
 import * as Option from "effect/Option"
@@ -137,7 +137,7 @@ export const token: {
 
 const defaultTokenKind = (self: Parser.Any): string => {
   const n = nodeOf(self)
-  if (Predicate.isTagged(n, "Literal") && Predicate.isString(n.literal) && !n.caseless) return n.literal
+  if (P.isTagged(n, "Literal") && P.isString(n.literal) && !n.caseless) return n.literal
   return self.name ?? "token"
 }
 
@@ -318,7 +318,7 @@ export class Tree<out A, out E = never, I extends Input = string> {
    */
   lineColumn(offset: number): ParseError.LineColumn {
     const input = this.input
-    if (!Predicate.isString(input)) return ParseError.lineColumn(input, offset, this.encoding)
+    if (!P.isString(input)) return ParseError.lineColumn(input, offset, this.encoding)
     let lines = this.lines
     if (lines === undefined) {
       lines = [0]
@@ -784,7 +784,7 @@ export const parse: ParseFn = <A, E, R, I extends Input>(
   options?: ParseOptions & { readonly context?: Context.Context<R> }
 ): Tree<A, E, I> => {
   const n = nodeOf(grammar)
-  const isRoot = Predicate.isTagged(n, "Syntax") && n.kind !== undefined && n.named
+  const isRoot = P.isTagged(n, "Syntax") && n.kind !== undefined && n.named
   const config: Config = {
     kind: isRoot ? n.kind : (options?.kind ?? "document"),
     // SAFETY: a `Syntax` node's `self` is the parser that `node` wrapped, a parser built by this library
@@ -878,9 +878,7 @@ export const diff = <I extends Input>(before: I, after: I): Edit | undefined => 
   const a: Input = before
   const b: Input = after
   // SAFETY: the string reader is chosen only when `a` is a string, and `b` has the same type `I`
-  const at = Predicate.isString(a)
-    ? (s: Input, i: number) => (s as string).charCodeAt(i)
-    : (s: Input, i: number) => s[i]
+  const at = P.isString(a) ? (s: Input, i: number) => (s as string).charCodeAt(i) : (s: Input, i: number) => s[i]
   const max = Math.min(a.length, b.length)
   let prefix = 0
   while (prefix < max && at(a, prefix) === at(b, prefix)) prefix++
