@@ -287,6 +287,43 @@ describe("streaming parses", () => {
     })
   })
 
+  it("scans resume where they ran out of input", () => {
+    // Every chunking (chunks of one unit included) splits the runs at every
+    // offset: inside a UTF-8 sequence or a surrogate pair, and through a delimiter
+    const x = (n: number) => "aé😀b".repeat(n).slice(0, n)
+    const field = (tag: string, scan: Parser.Parser<string>) => Parser.preceded(Token.literal(tag), scan)
+    const tokens = Parser.repeat(
+      Parser.alt(
+        field("w", Token.takeWhile([Token.range("a", "z"), "é", "😀"], { min: 2, max: 9 })),
+        field("t", Parser.terminated(Token.takeTill(";"), Token.literal(";"))),
+        field("u", Parser.terminated(Token.takeUntil("-->"), Token.literal("-->"))),
+        field("y", Parser.terminated(Token.takeUntilAny(["::", "!!"]), Token.rest)),
+        field("l", Parser.terminated(Ascii.tillLineEnding, Ascii.lineEnding))
+      )
+    )
+    const inputs = [0, 1, 2, 5, 9, 10, 40].flatMap((n) => [
+      `w${x(n)}t${x(n)};u${x(n)}--${x(n)}-->l${x(n)}\r\n`,
+      `t${x(n)}`,
+      `u${x(n)}--`,
+      `y${x(n)}:${x(n)}!!${x(n)}`,
+      `l${x(n)}\r`,
+      `w${x(n)}`
+    ])
+    inputs.forEach((input, i) => same(tokens, input, i))
+    const encodings: ReadonlyArray<Text.TextParsers<any>> = [Text.string, Text.utf8, Text.utf16le]
+    encodings.forEach((T) => {
+      const text = Parser.repeat(
+        Parser.alt(
+          Parser.preceded(T.literal("w"), T.takeWhile([Token.range("a", "z"), "é", "😀"], { min: 2, max: 9 })),
+          Parser.preceded(T.literal("t"), Parser.terminated(T.takeTill(";"), T.literal(";"))),
+          Parser.preceded(T.literal("u"), Parser.terminated(T.takeUntil("-->"), T.literal("-->"))),
+          Parser.preceded(T.literal("l"), Parser.terminated(T.tillLineEnding, T.lineEnding))
+        )
+      )
+      inputs.forEach((input, i) => same(text, T.encoding.encode(input.replace(/^y.*/, "t;")), i))
+    })
+  })
+
   it("checked many splits", () => {
     expect(checked).toBeGreaterThan(15000)
   })
@@ -369,6 +406,42 @@ describe("incremental parsing", () => {
     expect(value).toBe(text)
     expect(segments).toBeLessThan(500 * 1.5 + chunks.length)
   })
+
+  it.each(["interpreted", "closure", "jit", "wasm"] as const)("reads a long scan once (%s)", (backend) => {
+    // Code points above the compilers' tables, so the compiled scans call the predicate too
+    let reads = 0
+    const text = Text.utf8.takeWhile((c: string) => {
+      reads++
+      return c !== "\n"
+    })
+    const value = Parser.terminated(text, Text.utf8.literal("\n"))
+    if (backend !== "interpreted") Compiler[backend](value)
+    const n = 100_000
+    const bytes = new TextEncoder().encode(`${"é".repeat(n)}\n`)
+    const chunks = split(bytes, rng(4), 1024)
+    const all = Effect.runSync(Stream.fromIterable(chunks).pipe(ParserStream.parseAll(value)))
+    expect(all).toHaveLength(n)
+    // The first attempt of a compiled scan reads its run twice, compiled and then interpreted
+    expect(reads).toBeLessThan(n * 1.5)
+    reads = 0
+    const many = Effect.runSync(Stream.fromIterable(chunks).pipe(ParserStream.parseMany(value), Stream.runCollect))
+    expect(many).toEqual([all])
+    expect(reads).toBeLessThan(n * 1.5)
+  })
+
+  it.each(["interpreted", "closure", "jit", "wasm"] as const)(
+    "a search that ran out of input finds a literal split across chunks (%s)",
+    (backend) => {
+      const comment = Parser.delimited(Token.literal("<!--"), Token.takeUntil("-->"), Token.literal("-->"))
+      if (backend !== "interpreted") Compiler[backend](comment)
+      const body = "x-".repeat(5000)
+      // Every chunk ends inside the delimiter or right before it
+      ;["<!--" + body, "-", "-", ">"].forEach((_, cut, parts) => {
+        const chunks = [parts.slice(0, cut + 1).join(""), parts.slice(cut + 1).join("")].filter((c) => c !== "")
+        expect(Effect.runSync(Stream.fromIterable(chunks).pipe(ParserStream.parseAll(comment)))).toBe(body)
+      })
+    }
+  )
 
   it("parses chunks as they arrive", async () => {
     let parsed = 0
@@ -558,6 +631,35 @@ describe("buffer limits and linear re-parsing", () => {
     expect(performance.now() - started).toBeLessThan(2000)
     expect(out).toHaveLength(1)
     expect(out[0]).toHaveLength(2048 * 1024)
+  })
+
+  it("a value of bytes of any size is emitted as soon as its last chunk arrives", async () => {
+    const chunks = Stream.concat(
+      Stream.make(encode("x".repeat(200_000)), encode("yz"), encode("\n"), encode("next")),
+      Stream.never
+    )
+    const out = await Effect.runPromise(
+      chunks.pipe(ParserStream.parseMany(byteLine), Stream.take(1), Stream.runCollect)
+    )
+    expect(out).toHaveLength(1)
+    expect(out[0]).toHaveLength(200_002)
+  })
+
+  it("parseMany resumes scans the same, chunked or whole", () => {
+    const record = Parser.terminated(
+      Parser.separated(Text.utf8.takeTill(",\n"), Text.utf8.literal(",")),
+      Text.utf8.literal("\n")
+    )
+    const x = (n: number) => "aé😀b".repeat(n).slice(0, n)
+    const whole = encode([0, 1, 3, 70, 900].map((n) => `${x(n)},${x(n + 1)},\n`).join("") + `${x(50)}\n`)
+    const expected = outcome(Parser.parse(Parser.repeat(record), whole))
+    variants(record).forEach((v, i) => {
+      ;[1, 3, 64, 4096].forEach((max) => {
+        const chunks = split(whole, rng(max), max)
+        const out = Effect.runSync(Stream.fromIterable(chunks).pipe(ParserStream.parseMany(v), Stream.runCollect))
+        expect({ ok: true, value: out }, `variant ${i}, chunks of up to ${max}`).toEqual(expected)
+      })
+    })
   })
 
   it("a value up to 64 KiB is emitted as soon as its last chunk arrives", async () => {

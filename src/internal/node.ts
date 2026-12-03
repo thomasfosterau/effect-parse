@@ -11,6 +11,7 @@ import type * as Option from "effect/Option"
 import type * as Result from "effect/Result"
 import type { Encoding } from "../Encoding.js"
 import type { ErrMode, Input, State } from "../Input.js"
+import type { Key } from "./key.js"
 
 /** The parts of a parser the compiler needs. */
 export interface ParserLike {
@@ -55,9 +56,26 @@ export type Node =
   | { readonly _tag: "Literal"; readonly literal: Input; readonly caseless: boolean; readonly encoding: Enc }
   | { readonly _tag: "OneOf"; readonly set: unknown; readonly negate: boolean; readonly encoding: Enc }
   | { readonly _tag: "Take"; readonly count: number; readonly encoding: Enc }
-  | ({ readonly _tag: "TakeWhile"; readonly set: unknown; readonly negate: boolean; readonly encoding: Enc } & Bounds)
-  | ({ readonly _tag: "TakeUntil"; readonly literal: Input; readonly encoding: Enc } & Bounds)
-  | ({ readonly _tag: "TakeUntilAny"; readonly literals: ReadonlyArray<Input>; readonly encoding: Enc } & Bounds)
+  | ({
+      readonly _tag: "TakeWhile"
+      readonly set: unknown
+      readonly negate: boolean
+      readonly encoding: Enc
+      /** The key a streaming scan saves its checkpoints under (see `internal/resume.ts`). */
+      readonly key?: Key | undefined
+    } & Bounds)
+  | ({
+      readonly _tag: "TakeUntil"
+      readonly literal: Input
+      readonly encoding: Enc
+      readonly key?: Key | undefined
+    } & Bounds)
+  | ({
+      readonly _tag: "TakeUntilAny"
+      readonly literals: ReadonlyArray<Input>
+      readonly encoding: Enc
+      readonly key?: Key | undefined
+    } & Bounds)
   | { readonly _tag: "Rest"; readonly encoding: Enc }
   // `Binary`'s fixed-size numbers: `read` reads `size` bytes at an offset of the state's bytes
   | {
