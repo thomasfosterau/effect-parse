@@ -7,7 +7,7 @@ import * as Json from "../examples/json-syntax.js"
 import type { Input } from "../src/index.js"
 import { Ascii, Compiler, Expression, Parser, Syntax, Text, Token } from "../src/index.js"
 import { randomJson, rng } from "./generators.js"
-import { defined } from "./utils.js"
+import { some } from "./utils.js"
 
 const ws = Ascii.multispace0
 const number = Syntax.node(Ascii.decInt, "number")
@@ -85,26 +85,26 @@ describe("Syntax", () => {
       )
       const tree = Syntax.parse(Parser.separated(pair, Token.literal(";")), "a=1;b=2")
       expect(String(tree)).toBe("(document (pair key: (name) value: (number)) (pair key: (name) value: (number)))")
-      const second = defined(tree.root.child(1))
-      expect(second.childByField("key")?.text).toBe("b")
-      expect(second.childByField("value")?.value).toBe(2)
-      expect(second.childByField("other")).toBeUndefined()
+      const second = some(tree.root.child(1))
+      expect(some(second.childByField("key")).text).toBe("b")
+      expect(some(second.childByField("value")).value).toBe(2)
+      expect(second.childByField("other")).toEqual(Option.none())
       expect(second.childrenByField("key").map((n) => n.text)).toEqual(["b"])
-      expect(second.child(0)?.field).toBe("key")
+      expect(second.child(0).pipe(Option.flatMap((n) => n.field))).toEqual(Option.some("key"))
     })
 
     it("navigates parents and siblings", () => {
       const tree = Syntax.parse(list, "[1,2,3]")
       const two = tree.descendantAt(3)
       expect([two.kind, two.text]).toEqual(["number", "2"])
-      expect(two.parent?.kind).toBe("list")
-      expect(two.nextSibling?.kind).toBe(",")
-      expect(two.nextNamedSibling?.text).toBe("3")
-      expect(two.previousNamedSibling?.text).toBe("1")
-      expect(two.previousSibling?.text).toBe(",")
-      expect(tree.root.child(-1)?.kind).toBe("]")
-      expect(tree.root.child(99)).toBeUndefined()
-      expect(tree.root.parent).toBeUndefined()
+      expect(Option.map(two.parent, (n) => n.kind)).toEqual(Option.some("list"))
+      expect(Option.map(two.nextSibling, (n) => n.kind)).toEqual(Option.some(","))
+      expect(Option.map(two.nextNamedSibling, (n) => n.text)).toEqual(Option.some("3"))
+      expect(Option.map(two.previousNamedSibling, (n) => n.text)).toEqual(Option.some("1"))
+      expect(Option.map(two.previousSibling, (n) => n.text)).toEqual(Option.some(","))
+      expect(Option.map(tree.root.child(-1), (n) => n.kind)).toEqual(Option.some("]"))
+      expect(tree.root.child(99)).toEqual(Option.none())
+      expect(tree.root.parent).toEqual(Option.none())
     })
 
     it("finds the smallest node containing a range", () => {
@@ -115,7 +115,7 @@ describe("Syntax", () => {
       expect(tree.descendantAt(3).kind).toBe(",")
       expect(tree.root.namedDescendantAt(3).kind).toBe("list")
       expect(tree.descendantAt(7).kind).toBe("list")
-      expect(tree.root.childAt(3)?.kind).toBe(",")
+      expect(Option.map(tree.root.childAt(3), (n) => n.kind)).toEqual(Option.some(","))
       expect(tree.root.childIndexAt(100)).toBe(-1)
     })
 
@@ -138,7 +138,7 @@ describe("Syntax", () => {
       expect([...tree.root.descendants()].map((n) => n.kind)).toEqual(["list", "[", "number", ",", "number", "]"])
       expect([...tree.root.descendantsOfKind("number")].map((n) => n.value)).toEqual([1, 2])
       // A cursor started at a node stays inside it
-      const sub = defined(tree.root.child(1)).walk()
+      const sub = some(tree.root.child(1)).walk()
       expect(sub.gotoNextSibling()).toBe(false)
       expect(sub.gotoParent()).toBe(false)
     })
@@ -166,7 +166,7 @@ describe("Syntax", () => {
         [0, 2],
         [2, 4]
       ])
-      expect(tree.root.child(0)?.text).toEqual(new Uint8Array([0xc3, 0xa9]))
+      expect(some(tree.root.child(0)).text).toEqual(new Uint8Array([0xc3, 0xa9]))
       const tokens = Syntax.node(Token.anyToken<ReadonlyArray<number>>(), "t")
       expect(Syntax.parse(Parser.repeat(tokens), [1, 2, 3]).root.namedChildren.map((n) => n.value)).toEqual([1, 2, 3])
     })
@@ -211,16 +211,16 @@ describe("Syntax", () => {
       expect(tree.errors.map((e) => e.offset)).toEqual([4, 17])
       const errorNode = tree.root.descendantAt(5)
       expect([errorNode.kind, errorNode.isError, errorNode.text]).toEqual([Syntax.ERROR, true, "tru"])
-      expect(errorNode.error?.message).toContain("expected")
+      expect(some(errorNode.error).message).toContain("expected")
       expect(tree.root.hasError).toBe(true)
-      expect(tree.root.child(0)?.child(1)?.hasError).toBe(false)
+      expect(some(some(tree.root.child(0)).child(1)).hasError).toBe(false)
     })
 
     it("covers the rest of the input after a fatal failure", () => {
       const tree = Syntax.parse(list, "[1,2;3]")
       expect(tree.value).toEqual(Option.none())
       expect(String(tree)).toBe("(list (number) (number) (ERROR))")
-      const error = defined(tree.root.child(-1))
+      const error = some(tree.root.child(-1))
       expect([error.start, error.end]).toEqual([4, 7])
       expect(tree.errors).toHaveLength(1)
       const fresh = Parser.parse(list, "[1,2;3]")
@@ -271,8 +271,9 @@ describe("Syntax", () => {
     it("keeps the values of reused nodes", () => {
       const tree = Syntax.parse(Json.json, '[{"a": 1}, {"b": 2}]')
       const edited = Syntax.reparse(tree, '[{"a": 1}, {"b": 3}]')
-      expect(edited.root.child(0)?.child(1)?.value).toBe(tree.root.child(0)?.child(1)?.value)
-      expect(edited.root.child(0)?.child(3)?.value).toEqual({ b: 3 })
+      const at = (t: typeof tree, i: number, j: number) => some(some(t.root.child(i)).child(j)).value
+      expect(at(edited, 0, 1)).toBe(at(tree, 0, 1))
+      expect(at(edited, 0, 3)).toEqual({ b: 3 })
     })
 
     it("re-parses nodes whose lookahead reached the edit", () => {
@@ -320,9 +321,10 @@ describe("Syntax", () => {
       cases.forEach(([p, input, at, text]) => {
         const grammar = Parser.seq(Syntax.node(p, "x"), Token.rest)
         const edited = Syntax.replace(Syntax.parse(grammar, input), at, at + 1, text)
-        expect(snapshot(edited), `${p.name} on ${Formatter.formatJson(input)}`).toEqual(
-          snapshot(Syntax.parse(grammar, edited.input))
-        )
+        expect(
+          snapshot(edited),
+          `${Option.getOrElse(p.name, () => "parser")} on ${Formatter.formatJson(input)}`
+        ).toEqual(snapshot(Syntax.parse(grammar, edited.input)))
         expect(edited.reused).toBe(0)
       })
     })
@@ -341,10 +343,12 @@ describe("Syntax", () => {
     })
 
     it("finds the edit by comparing inputs", () => {
-      expect(Syntax.diff("abcdef", "abXYef")).toEqual({ start: 2, oldEnd: 4, newEnd: 4 })
-      expect(Syntax.diff("aaa", "aaaa")).toEqual({ start: 3, oldEnd: 3, newEnd: 4 })
-      expect(Syntax.diff("abc", "abc")).toBeUndefined()
-      expect(Syntax.diff(new Uint8Array([1, 2, 3]), new Uint8Array([1, 3]))).toEqual({ start: 1, oldEnd: 2, newEnd: 1 })
+      expect(Syntax.diff("abcdef", "abXYef")).toEqual(Option.some({ start: 2, oldEnd: 4, newEnd: 4 }))
+      expect(Syntax.diff("aaa", "aaaa")).toEqual(Option.some({ start: 3, oldEnd: 3, newEnd: 4 }))
+      expect(Syntax.diff("abc", "abc")).toEqual(Option.none())
+      expect(Syntax.diff(new Uint8Array([1, 2, 3]), new Uint8Array([1, 3]))).toEqual(
+        Option.some({ start: 1, oldEnd: 2, newEnd: 1 })
+      )
       const tree = Syntax.parse(list, "[1,2]")
       expect(Syntax.reparse(tree, "[1,2]").reused).toBe(5)
     })

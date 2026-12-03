@@ -124,7 +124,7 @@ export interface BufferOptions {
    * {@link parseReadable} and {@link parseResponse} hold the whole input, so
    * they count all of it.
    */
-  readonly maxBufferSize?: number | undefined
+  readonly maxBufferSize?: number
 }
 
 /**
@@ -310,7 +310,7 @@ const noProgress = (input: Input, offset: number) =>
  */
 export interface ParseManyOptions<I> extends BufferOptions {
   /** The empty input, used to initialise the buffer (inferred from the first chunk if omitted). */
-  readonly empty?: Source<I> | undefined
+  readonly empty?: Source<I>
 }
 
 /**
@@ -707,7 +707,7 @@ export const parseReadable: {
     parseAll(
       Stream.fromReadableStream({ evaluate: () => self, onError: (cause) => new ReadError({ cause }) }),
       parser,
-      { empty: new Uint8Array(0), maxBufferSize: options?.maxBufferSize }
+      { ...options, empty: new Uint8Array(0) }
     )
 )
 

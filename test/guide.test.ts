@@ -89,7 +89,7 @@ it.effect("guide examples behave as documented", () =>
       )
     )
     const e = Parser.parse(port, "70000")
-    expect(Result.isFailure(e) && e.failure.cause).toBeInstanceOf(OutOfRange)
+    expect(Result.isFailure(e) && Option.getOrUndefined(e.failure.cause)).toBeInstanceOf(OutOfRange)
 
     const line = Parser.terminated(Ascii.decInt, Token.literal("\n"))
     expect(yield* Stream.make("1\n2", "3\n", "4\n").pipe(ParserStream.parseMany(line), Stream.runCollect)).toEqual([
@@ -232,7 +232,12 @@ it.effect("Syntax examples behave as documented", () =>
     expect(String(tree.root)).toBe("(document (pair key: (name) value: (number)) (pair key: (name) value: (number)))")
     const node = tree.descendantAt(16)
     expect([node.kind, node.text, node.value]).toEqual(["number", "24", 24])
-    expect(node.parent?.childByField("key")?.text).toBe("height")
+    expect(
+      node.parent.pipe(
+        Option.flatMap((pair) => pair.childByField("key")),
+        Option.map((key) => key.text)
+      )
+    ).toEqual(Option.some("height"))
     expect(tree.lineColumn(node.start)).toEqual({ line: 2, column: 8 })
     expect(tree.value).toEqual(
       Option.some([
@@ -265,11 +270,11 @@ it.effect("Syntax examples behave as documented", () =>
     expect(String(t.root)).toBe("(list (number) (number) (number))")
     expect(t.root.descendantAt(4).text).toBe("2")
     const e = Syntax.replace(t, 4, 5, "20")
-    expect(e.root.namedChild(1)?.value).toBe(20)
+    expect(Option.map(e.root.namedChild(1), (node) => node.value)).toEqual(Option.some(20))
     expect(e.reused).toBe(2)
     expect(Syntax.reparse(Syntax.parse(n, "12"), "123", [{ start: 2, oldEnd: 2, newEnd: 3 }]).root.value).toBe(123)
     const comma = Syntax.token(Token.literal(","))
-    expect(Syntax.parse(comma, ",").root.child(0)?.kind).toBe(",")
+    expect(Option.map(Syntax.parse(comma, ",").root.child(0), (node) => node.kind)).toEqual(Option.some(","))
     // "Untrusted streams": a stream over `maxBufferSize` fails with its own tagged error
     const unterminated = Parser.terminated(Token.takeTill("\n"), Token.literal("\n"))
     const tooLarge = Stream.make("no newline, ", "ever").pipe(

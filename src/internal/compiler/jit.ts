@@ -1386,7 +1386,7 @@ class Emitter {
  * when its value is unused.
  */
 const synthetic = (node: Node, step: Step): ParserLike => {
-  const described: ParserLike & { readonly [NodeId]: Node } = { step, name: undefined, [NodeId]: node }
+  const described: ParserLike & { readonly [NodeId]: Node } = { step, name: Option.none(), [NodeId]: node }
   return described
 }
 

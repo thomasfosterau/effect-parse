@@ -189,17 +189,25 @@ export const emptyStrings = empty
  * @since 0.1.0
  * @category tracing
  */
-export interface TraceEvent {
-  readonly _tag: "Enter" | "Exit"
-  readonly name: string
-  readonly depth: number
-  readonly offset: number
-  /** For `Exit` events: the outcome. */
-  readonly result?: "Ok" | ErrMode
-  /** For `Exit` events: the offset reached. */
-  readonly endOffset?: number
-  readonly state: State
-}
+export type TraceEvent =
+  | {
+      readonly _tag: "Enter"
+      readonly name: string
+      readonly depth: number
+      readonly offset: number
+      readonly state: State
+    }
+  | {
+      readonly _tag: "Exit"
+      readonly name: string
+      readonly depth: number
+      readonly offset: number
+      /** The outcome. */
+      readonly result: "Ok" | ErrMode
+      /** The offset reached. */
+      readonly endOffset: number
+      readonly state: State
+    }
 
 /**
  * The mutable parsing cursor.
@@ -344,9 +352,9 @@ export class State<I extends Input = Input> {
   constructor(
     source: I | Source<I>,
     options?: {
-      readonly partial?: boolean | undefined
-      readonly context?: Context.Context<never> | undefined
-      readonly offset?: number | undefined
+      readonly partial?: boolean
+      readonly context?: Context.Context<never>
+      readonly offset?: number
     }
   ) {
     const input = fromSource<I>(source)
@@ -424,8 +432,8 @@ export class State<I extends Input = Input> {
   reset(
     offset: number = 0,
     options?: {
-      readonly partial?: boolean | undefined
-      readonly context?: Context.Context<never> | undefined
+      readonly partial?: boolean
+      readonly context?: Context.Context<never>
     }
   ): this {
     this.pos = offset

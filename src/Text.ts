@@ -46,7 +46,7 @@ import { codePointPredicate, compile, indexOf, matchLiteral } from "./internal/t
 import { floatText as markFloatText } from "./internal/numbers.js"
 import * as internal from "./internal/text.js"
 import type { Node } from "./internal/node.js"
-import { bounds, checkCount, controlCode } from "./internal/node.js"
+import { bounds, checkCount, controlCode, labelOf } from "./internal/node.js"
 import type { ErrorKind } from "./ParseError.js"
 import type { Range } from "./Parser.js"
 import * as Parser from "./Parser.js"
@@ -624,7 +624,7 @@ export const make = <I extends string | Uint8Array>(encoding: Encoding<I>): Text
         if (step(state) === Fail) return Fail
         return textOf(state, start, state.pos, "Slice", expectedAny)
       },
-      self.name,
+      labelOf(self),
       { _tag: "Taken", self, encoding: enc }
     )
   }

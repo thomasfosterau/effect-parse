@@ -69,7 +69,7 @@ declare module "effect/Schema" {
        * and `ParserSchema.toPrinter`: a parser for the schema's type, or a
        * `ParserSchema.Grammar`.
        */
-      readonly [annotationKey]?: Annotation<any> | undefined
+      readonly [annotationKey]?: Annotation<any>
     }
   }
 }
@@ -82,9 +82,9 @@ declare module "effect/Schema" {
  */
 export interface Options<A> {
   /** Prints a value back to a string. Without it, encoding fails. */
-  readonly encode?: ((value: A) => string) | undefined
+  readonly encode?: (value: A) => string
   /** A description of the decoded type, used by schema tooling. */
-  readonly description?: string | undefined
+  readonly description?: string
 }
 
 /**
@@ -164,27 +164,27 @@ export interface Grammar<A = unknown> {
    * checks, and its failures' causes become `SchemaError`s with their message.
    * Give a {@link Grammar.print} with it, or the schema cannot be printed.
    */
-  readonly parser?: Parser.Parser<A, unknown, never, string> | undefined
+  readonly parser?: Parser.Parser<A, unknown, never, string>
   /** Writes a value as the text {@link Grammar.parser} reads, replacing what {@link toPrinter} would derive. */
-  readonly print?: ((value: A) => string) | undefined
+  readonly print?: (value: A) => string
   /** Text written before the value. */
-  readonly prefix?: string | undefined
+  readonly prefix?: string
   /** Text written after the value. */
-  readonly suffix?: string | undefined
+  readonly suffix?: string
   /** Text written between the fields of a struct, the elements of a tuple or array, or the entries of a record. */
-  readonly separator?: string | undefined
+  readonly separator?: string
   /**
    * Text written between a key and its value. On a struct, it writes each
    * field as `key`, separator, value, in any order; records always need one.
    */
-  readonly keySeparator?: string | undefined
+  readonly keySeparator?: string
   /**
    * Whether whitespace may surround the text this schema writes (its prefix,
    * suffix and separators), and whitespace around unannotated strings is
    * trimmed. Inherited by the schemas inside it. Printers write no
    * whitespace.
    */
-  readonly whitespace?: boolean | undefined
+  readonly whitespace?: boolean
 }
 
 /**
@@ -196,6 +196,9 @@ export interface Grammar<A = unknown> {
  * @category models
  */
 export type Annotation<A = unknown> = Grammar<A> | Parser.Parser<A, unknown, never, string>
+
+/** A {@link Grammar} as the module reads it: any member may be absent or `undefined`. */
+type Settings = { readonly [K in keyof Grammar]?: Grammar[K] | undefined }
 
 /**
  * Annotates a schema with how it is written as text, for {@link toParser}
@@ -394,7 +397,7 @@ export const toPrinter = <S extends Schema.ConstraintCodec<unknown, unknown, unk
  */
 export const fromSchema = <S extends Schema.ConstraintCodec<unknown, unknown, never, never> & Schema.Top>(
   schema: S,
-  options?: { readonly encode?: ((value: S["Type"]) => string) | undefined }
+  options?: { readonly encode?: (value: S["Type"]) => string }
 ): Schema.decodeTo<Schema.toType<S>, Schema.String> => {
   const parser = toParser(schema)
   const encode = options?.encode
@@ -423,7 +426,7 @@ export const fromSchema = <S extends Schema.ConstraintCodec<unknown, unknown, ne
  */
 export const toParserResult = <S extends Schema.ConstraintDecoder<unknown>>(
   schema: S
-): Result.Result<Parser<S["Type"], Schema.SchemaError, never, string>, ParserSchemaError> =>
+): Result.Result<Parser.Parser<S["Type"], Schema.SchemaError, never, string>, ParserSchemaError> =>
   deriving(() => toParser(schema))
 
 /**
@@ -443,7 +446,7 @@ export const toParserResult = <S extends Schema.ConstraintDecoder<unknown>>(
  */
 export const fromSchemaResult = <S extends Schema.ConstraintCodec<unknown, unknown, never, never> & Schema.Top>(
   schema: S,
-  options?: { readonly encode?: ((value: S["Type"]) => string) | undefined }
+  options?: { readonly encode?: (value: S["Type"]) => string }
 ): Result.Result<Schema.decodeTo<Schema.toType<S>, Schema.String>, ParserSchemaError> =>
   deriving(() => fromSchema(schema, options))
 
@@ -479,7 +482,7 @@ interface Context<T> {
   readonly stop: string
   readonly whitespace: boolean
   /** Grammar passed from a transformation to its encoded side. */
-  readonly inherit: Grammar | undefined
+  readonly inherit: Settings | undefined
   readonly path: ReadonlyArray<PropertyKey>
   /** What was derived for the recursive schemas met so far, by context. */
   readonly recursions: Array<Recursion<T>>
@@ -505,11 +508,11 @@ const lookup = (ast: SchemaAST.AST, key: string): unknown => {
   return ast.annotations?.[key]
 }
 
-const grammarOf = (ast: SchemaAST.AST): Grammar => {
+const grammarOf = (ast: SchemaAST.AST): Settings => {
   const value = lookup(ast, annotationKey)
   if (value === undefined) return {}
   // SAFETY: the annotation is typed `Annotation`, a parser or a grammar
-  return Parser.isParser(value) ? { parser: value as ForeignParser } : (value as Grammar)
+  return Parser.isParser(value) ? { parser: value as ForeignParser } : (value as Settings)
 }
 
 const isAnnotated = (ast: SchemaAST.AST): boolean => lookup(ast, annotationKey) !== undefined
@@ -536,7 +539,7 @@ const unsupported = <T>(ast: SchemaAST.AST, ctx: Context<T>, what: string): neve
 }
 
 interface Resolved<T> {
-  readonly grammar: Grammar
+  readonly grammar: Settings
   readonly whitespace: boolean
   /** The context of what the node contains. */
   readonly inner: Context<T>
@@ -546,7 +549,7 @@ interface Resolved<T> {
 const resolve = <T>(ast: SchemaAST.AST, ctx: Context<T>): Resolved<T> => {
   const own = grammarOf(ast)
   const inherit = ctx.inherit
-  const grammar: Grammar =
+  const grammar: Settings =
     inherit === undefined
       ? own
       : {
@@ -559,7 +562,7 @@ const resolve = <T>(ast: SchemaAST.AST, ctx: Context<T>): Resolved<T> => {
 }
 
 /** The context of a transformation's encoded side, which the transformation's separators apply to. */
-const encodedContext = <T>(grammar: Grammar, ctx: Context<T>): Context<T> => ({
+const encodedContext = <T>(grammar: Settings, ctx: Context<T>): Context<T> => ({
   ...ctx,
   inherit: { separator: grammar.separator, keySeparator: grammar.keySeparator }
 })
@@ -593,7 +596,7 @@ const recursive = <T>(ast: SchemaAST.Suspend, ctx: Context<T>, make: () => T): T
 }
 
 /** The context for the items of a sequence: unannotated strings also stop at the separator. */
-const itemContext = <T>(grammar: Grammar, ctx: Context<T>): Context<T> => withStop(ctx, grammar.separator)
+const itemContext = <T>(grammar: Settings, ctx: Context<T>): Context<T> => withStop(ctx, grammar.separator)
 
 /** The rest element of an array schema, if any; elements after it are not supported. */
 const restOf = <T>(ast: SchemaAST.Arrays, ctx: Context<T>, what: string): SchemaAST.AST | undefined => {
@@ -606,7 +609,7 @@ const restOf = <T>(ast: SchemaAST.Arrays, ctx: Context<T>, what: string): Schema
 const elementContexts = <T>(
   ast: SchemaAST.Arrays,
   rest: SchemaAST.AST | undefined,
-  grammar: Grammar,
+  grammar: Settings,
   ctx: Context<T>
 ): ReadonlyArray<Context<T>> => {
   const n = ast.elements.length
@@ -614,15 +617,15 @@ const elementContexts = <T>(
 }
 
 /** The contexts of a struct's fields, written in order. */
-const fieldContexts = <T>(ast: SchemaAST.Objects, grammar: Grammar, ctx: Context<T>): ReadonlyArray<Context<T>> => {
+const fieldContexts = <T>(ast: SchemaAST.Objects, grammar: Settings, ctx: Context<T>): ReadonlyArray<Context<T>> => {
   const fields = ast.propertySignatures
   return fields.map((field, i) => at(i < fields.length - 1 ? itemContext(grammar, ctx) : ctx, field.name))
 }
 
-const isKeyed = (ast: SchemaAST.Objects, grammar: Grammar): boolean =>
+const isKeyed = (ast: SchemaAST.Objects, grammar: Settings): boolean =>
   grammar.keySeparator !== undefined || Arr.isReadonlyArrayNonEmpty(ast.indexSignatures)
 
-const keySeparatorOf = <T>(grammar: Grammar, ctx: Context<T>): string => {
+const keySeparatorOf = <T>(grammar: Settings, ctx: Context<T>): string => {
   if (grammar.keySeparator === undefined) {
     throw new ParserSchemaError({
       path: where(ctx),
@@ -725,14 +728,14 @@ const checked = (ast: SchemaAST.AST, parser: AnyParser): AnyParser =>
 const decoded = (
   ast: SchemaAST.AST,
   links: SchemaAST.Encoding,
-  grammar: Grammar,
+  grammar: Settings,
   ctx: Context<AnyParser>
 ): AnyParser => {
   const from = derive(links[links.length - 1].to, encodedContext(grammar, ctx))
   return Parser.tryMap(from, decoder(Schema.make<Schema.Codec<unknown>>(linkTarget(ast, links))))
 }
 
-const structural = (ast: SchemaAST.AST, grammar: Grammar, ctx: Context<AnyParser>): AnyParser =>
+const structural = (ast: SchemaAST.AST, grammar: Settings, ctx: Context<AnyParser>): AnyParser =>
   Match.valueTags(ast, {
     String: () => unannotatedString(ctx, 1),
     Number: (number) => (isIntegral(number.checks) ? integer : Ascii.float),
@@ -849,10 +852,10 @@ const sequence = (
   return from(0, false)
 }
 
-const separatorOf = (grammar: Grammar, ctx: Context<AnyParser>): AnyParser | undefined =>
+const separatorOf = (grammar: Settings, ctx: Context<AnyParser>): AnyParser | undefined =>
   grammar.separator === undefined ? undefined : text(grammar.separator, ctx.whitespace)
 
-const sequenceOf = (ast: SchemaAST.Arrays, grammar: Grammar, ctx: Context<AnyParser>): AnyParser => {
+const sequenceOf = (ast: SchemaAST.Arrays, grammar: Settings, ctx: Context<AnyParser>): AnyParser => {
   const head = restOf(ast, ctx, "parser")
   const contexts = elementContexts(ast, head, grammar, ctx)
   const items = ast.elements.map((element, i) => ({
@@ -864,7 +867,7 @@ const sequenceOf = (ast: SchemaAST.Arrays, grammar: Grammar, ctx: Context<AnyPar
   return Parser.map(sequence(items, rest, separatorOf(grammar, ctx)), (out) => out.filter((_, i) => i in out))
 }
 
-const positional = (ast: SchemaAST.Objects, grammar: Grammar, ctx: Context<AnyParser>): AnyParser => {
+const positional = (ast: SchemaAST.Objects, grammar: Settings, ctx: Context<AnyParser>): AnyParser => {
   const fields = ast.propertySignatures
   const contexts = fieldContexts(ast, grammar, ctx)
   const items = fields.map((field, i) => ({
@@ -878,7 +881,7 @@ const positional = (ast: SchemaAST.Objects, grammar: Grammar, ctx: Context<AnyPa
 
 type Entry = readonly [key: string | symbol, value: unknown, known: boolean]
 
-const keyed = (ast: SchemaAST.Objects, grammar: Grammar, ctx: Context<AnyParser>): AnyParser => {
+const keyed = (ast: SchemaAST.Objects, grammar: Settings, ctx: Context<AnyParser>): AnyParser => {
   const keySeparator = keySeparatorOf(grammar, ctx)
   const between = text(keySeparator, ctx.whitespace)
   const valueCtx = itemContext(grammar, ctx)
@@ -986,7 +989,7 @@ const unprintable =
     unwritable(ctx, "This value has a parser in its annotation but no print, so it cannot be written", value)
 
 /** Encodes a transformation's value and prints its encoded side. */
-const encoded = (ast: SchemaAST.AST, links: SchemaAST.Encoding, grammar: Grammar, ctx: Context<Printer>): Printer => {
+const encoded = (ast: SchemaAST.AST, links: SchemaAST.Encoding, grammar: Settings, ctx: Context<Printer>): Printer => {
   const to = printerOf(links[links.length - 1].to, encodedContext(grammar, ctx))
   const encode = Schema.encodeUnknownResult(Schema.make<Schema.Codec<unknown, unknown>>(linkTarget(ast, links)))
   return (value, out) => {
@@ -995,7 +998,7 @@ const encoded = (ast: SchemaAST.AST, links: SchemaAST.Encoding, grammar: Grammar
   }
 }
 
-const printerFor = (ast: SchemaAST.AST, grammar: Grammar, ctx: Context<Printer>): Printer =>
+const printerFor = (ast: SchemaAST.AST, grammar: Settings, ctx: Context<Printer>): Printer =>
   Match.valueTags(ast, {
     String: () => stringPrinter(ctx),
     Number: () => writing(String),
@@ -1058,7 +1061,7 @@ const writeAll = (
   return undefined
 }
 
-const arraysPrinter = (ast: SchemaAST.Arrays, grammar: Grammar, ctx: Context<Printer>): Printer => {
+const arraysPrinter = (ast: SchemaAST.Arrays, grammar: Settings, ctx: Context<Printer>): Printer => {
   const head = restOf(ast, ctx, "printer")
   const contexts = elementContexts(ast, head, grammar, ctx)
   const elements = ast.elements.map((element, i) => printerOf(element, contexts[i]))
@@ -1072,7 +1075,7 @@ const arraysPrinter = (ast: SchemaAST.Arrays, grammar: Grammar, ctx: Context<Pri
     )
 }
 
-const positionalPrinter = (ast: SchemaAST.Objects, grammar: Grammar, ctx: Context<Printer>): Printer => {
+const positionalPrinter = (ast: SchemaAST.Objects, grammar: Settings, ctx: Context<Printer>): Printer => {
   const contexts = fieldContexts(ast, grammar, ctx)
   const fields = ast.propertySignatures.map((field, i) => ({
     name: propertyName(field.name),
@@ -1089,7 +1092,7 @@ const positionalPrinter = (ast: SchemaAST.Objects, grammar: Grammar, ctx: Contex
     )
 }
 
-const keyedPrinter = (ast: SchemaAST.Objects, grammar: Grammar, ctx: Context<Printer>): Printer => {
+const keyedPrinter = (ast: SchemaAST.Objects, grammar: Settings, ctx: Context<Printer>): Printer => {
   const keySeparator = keySeparatorOf(grammar, ctx)
   const valueCtx = itemContext(grammar, ctx)
   const fields = ast.propertySignatures.map((field) => {

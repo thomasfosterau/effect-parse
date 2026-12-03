@@ -14,7 +14,7 @@ import * as JsonTape from "../examples/json-tape.js"
 import { jsonGrammar } from "../examples/json-text.js"
 import * as Sexpr from "../examples/sexpr.js"
 import { Compiler, Encoding, type ParseError, Parser, ParserStream, Text } from "../src/index.js"
-import { expectFailure, expectSuccess } from "./utils.js"
+import { expectFailure, expectSuccess, some } from "./utils.js"
 
 describe("examples/json", () => {
   it("parses documents", () => {
@@ -311,7 +311,7 @@ describe("examples/sexpr", () => {
 
   it("surfaces typed evaluation errors", () => {
     const err = expectFailure(Sexpr.program, "(/ 1 0)")
-    expect(err.cause).toBeInstanceOf(Sexpr.EvalError)
+    expect(some(err.cause)).toBeInstanceOf(Sexpr.EvalError)
     expect(err.message).toContain("division by zero")
   })
 
@@ -319,7 +319,7 @@ describe("examples/sexpr", () => {
     const err = expectFailure(Sexpr.program, "(+ 1 2")
     expect(err.mode).toBe("Cut")
     expect(err.expected).toContain('")"')
-    expect(Option.isNone(Option.fromNullishOr(err.cause))).toBe(true)
+    expect(Option.isNone(err.cause)).toBe(true)
   })
 })
 

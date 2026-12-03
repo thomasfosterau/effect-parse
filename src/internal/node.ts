@@ -7,7 +7,7 @@
  * `Suspend` is just a reference.
  */
 import * as P from "effect/Predicate"
-import type * as Option from "effect/Option"
+import * as Option from "effect/Option"
 import type * as Result from "effect/Result"
 import type { Encoding } from "../Encoding.js"
 import type { ErrMode, Input, State } from "../Input.js"
@@ -15,8 +15,11 @@ import type { ErrMode, Input, State } from "../Input.js"
 /** The parts of a parser the compiler needs. */
 export interface ParserLike {
   readonly step: (state: State<any>) => unknown
-  readonly name: string | undefined
+  readonly name: Option.Option<string>
 }
+
+/** A parser's name, or `undefined` when it has none. */
+export const labelOf = (p: ParserLike): string | undefined => Option.getOrUndefined(p.name)
 
 type P = ParserLike
 type Step = (state: State<any>) => unknown

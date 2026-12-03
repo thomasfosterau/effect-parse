@@ -56,7 +56,7 @@ describe("binary inputs", () => {
       expect(yield* Parser.parseEffect(Binary.beU16, buffer)).toBe(0x1234)
       expect(Parser.parseRecoverable(Binary.beU16, buffer).errors).toEqual([])
       const err = Parser.parse(Token.literal(new Uint8Array([0x12, 0x99])), buffer)
-      expect(Result.isFailure(err) && err.failure.input).toEqual(new Uint8Array([0x12, 0x34]))
+      expect(Result.isFailure(err) && err.failure.input).toEqual(Option.some(new Uint8Array([0x12, 0x34])))
     })
   )
 

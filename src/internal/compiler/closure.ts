@@ -15,7 +15,7 @@ import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import type { Node, NodeOf, ParserLike } from "../node.js"
 import { addEntry, flushEntries, fromEntries, isPlainKey } from "../entries.js"
-import { Defer, nodeOf, scansFloat } from "../node.js"
+import { Defer, labelOf, nodeOf, scansFloat } from "../node.js"
 import { floatScan, floatTexts, scanFloatBytes, scanFloatString, toFloat } from "../numbers.js"
 import { charOf, fastLimit, firstCodePoint, fold, textIn, utf16be, utf16le, utf8, utf8Text, validate } from "../text.js"
 import { countTokens, indexOf, indexOfAny } from "../tokens.js"
@@ -126,7 +126,7 @@ class Compiler {
   note(p: ParserLike, node: Node, reason: string): void {
     if (!this.fellBack.has(p)) {
       this.fellBack.add(p)
-      this.fallbacks.push({ name: p.name, tag: node._tag, reason })
+      this.fallbacks.push({ name: labelOf(p), tag: node._tag, reason })
     }
   }
 

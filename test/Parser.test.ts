@@ -22,7 +22,7 @@ describe("Parser", () => {
 
     it("fail carries a typed cause", () => {
       const err = expectFailure(Parser.fail({ code: 42 }), "")
-      expect(err.cause).toEqual({ code: 42 })
+      expect(err.cause).toEqual(Option.some({ code: 42 }))
       expect(err.kind).toBe("Fail")
     })
 
@@ -39,7 +39,7 @@ describe("Parser", () => {
         expectSuccess(element, "<a></a>", "a")
         const err = expectFailure(element, "<ab></a>")
         expect(err.offset).toBe(4)
-        expect(err.cause).toEqual({ start: "ab", end: "a" })
+        expect(err.cause).toEqual(Option.some({ start: "ab", end: "a" }))
         expect(err.position).toEqual({ line: 1, column: 5 })
       })
 
@@ -118,7 +118,7 @@ describe("Parser", () => {
       const p = Token.take(2).pipe(Parser.tryMap((s) => (s === "ok" ? Result.succeed(1) : Result.fail(`bad: ${s}`))))
       expectSuccess(p, "ok", 1)
       const err = expectFailure(p, "no")
-      expect(err.cause).toBe("bad: no")
+      expect(err.cause).toEqual(Option.some("bad: no"))
       expect(err.offset).toBe(0)
       expect(err.message).toContain("bad: no")
     })
@@ -135,14 +135,14 @@ describe("Parser", () => {
       // `Fail` is not part of the output type
       const typed: Parser.Parser<number, string> = p
       const err = expectFailure(typed, "no")
-      expect(err.cause).toBe("bad: no")
+      expect(err.cause).toEqual(Option.some("bad: no"))
       expect(err.offset).toBe(0)
       expect(err.kind).toBe("Verify")
       // Without an error, like filterMap
       const q = Parser.mapOrFail(pair, (s) => (s === "ok" ? s.length : Input.Fail))
       expectSuccess(q, "ok", 2)
       const plain = expectFailure(q, "no")
-      expect(plain.cause).toBeUndefined()
+      expect(plain.cause).toEqual(Option.none())
       expect(plain.kind).toBe("Verify")
       // It backtracks
       expectSuccess(Parser.alt(q, Parser.as(pair, 0)), "no", 0)
@@ -162,7 +162,7 @@ describe("Parser", () => {
           () => "zero" as const
         )
       )
-      expect(expectFailure(typed, "0").cause).toBe("zero")
+      expect(expectFailure(typed, "0").cause).toEqual(Option.some("zero"))
     })
 
     it("mapParser", () => {
@@ -629,9 +629,9 @@ describe("Parser", () => {
 
     it("mapError / orFail", () => {
       const p = Parser.fail("x").pipe(Parser.mapError((e) => e.length))
-      expect(expectFailure(p, "").cause).toBe(1)
+      expect(expectFailure(p, "").cause).toEqual(Option.some(1))
       const q = a.pipe(Parser.orFail(() => "custom"))
-      expect(expectFailure(q, "b").cause).toBe("custom")
+      expect(expectFailure(q, "b").cause).toEqual(Option.some("custom"))
     })
 
     it("orElse / orElseSucceed", () => {
@@ -703,7 +703,7 @@ describe("Parser", () => {
     it("trace", () => {
       const events: Array<string> = []
       const p = Parser.trace(Parser.alt(Parser.trace(a, "a"), Parser.trace(b, "b")), "alt")
-      Parser.parse(p, "b", { trace: (e) => events.push(`${e._tag}:${e.name}:${e.result ?? ""}`) })
+      Parser.parse(p, "b", { trace: (e) => events.push(`${e._tag}:${e.name}:${"result" in e ? e.result : ""}`) })
       expect(events).toEqual(["Enter:alt:", "Enter:a:", "Exit:a:Backtrack", "Enter:b:", "Exit:b:Ok", "Exit:alt:Ok"])
     })
   })

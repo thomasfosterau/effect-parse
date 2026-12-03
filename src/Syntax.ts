@@ -23,6 +23,7 @@
  * @example
  * ```ts
  * import { Ascii, Parser, Syntax, Token } from "@thomasfosterau/effect-parse"
+ * import * as Option from "effect/Option"
  *
  * const ws = Ascii.multispace0
  * const number = Syntax.node(Ascii.decInt, "number")
@@ -37,10 +38,10 @@
  *
  * const tree = Syntax.parse(list, "[1, 2, 3]")
  * String(tree.root) // "(list (number) (number) (number))"
- * tree.root.descendantAt(4)?.text // "2"
+ * tree.root.descendantAt(4).text // "2"
  *
  * const edited = Syntax.replace(tree, 4, 5, "20") // "[1, 20, 3]"
- * edited.root.namedChild(1)?.value // 20
+ * Option.map(edited.root.namedChild(1), (node) => node.value) // Option.some(20)
  * edited.reused // 2: only "20" was parsed again
  * ```
  *
@@ -48,13 +49,14 @@
  */
 import * as Str from "effect/String"
 import * as P from "effect/Predicate"
-import type * as Context from "effect/Context"
+import * as Context from "effect/Context"
 import { dual } from "effect/Function"
 import * as Option from "effect/Option"
 import type { Input, Slice, Source } from "./Input.js"
 import { Fail, fromSource, State } from "./Input.js"
+import type { Encoding } from "./Encoding.js"
 import * as ParseError from "./ParseError.js"
-import { nodeOf } from "./internal/node.js"
+import { labelOf, nodeOf } from "./internal/node.js"
 import { Key } from "./internal/key.js"
 import * as Stack from "./internal/stack.js"
 import type { ErrorInfo, Green, Previous, Segment } from "./internal/syntax.js"
@@ -79,7 +81,7 @@ const syntaxNode = <A, E, R, I extends Input>(
       const builder = state.syntax
       return builder === undefined ? step(state) : builder.node(state, step, key, kind, named)
     },
-    self.name,
+    labelOf(self),
     { _tag: "Syntax", self, kind, named }
   )
 }
@@ -138,7 +140,7 @@ export const token: {
 const defaultTokenKind = (self: Parser.Any): string => {
   const n = nodeOf(self)
   if (P.isTagged(n, "Literal") && P.isString(n.literal) && !n.caseless) return n.literal
-  return self.name ?? "token"
+  return labelOf(self) ?? "token"
 }
 
 /**
@@ -149,6 +151,7 @@ const defaultTokenKind = (self: Parser.Any): string => {
  * @example
  * ```ts
  * import { Ascii, Parser, Syntax, Token } from "@thomasfosterau/effect-parse"
+ * import * as Option from "effect/Option"
  *
  * const name = Syntax.node(Ascii.alpha1, "name")
  * const number = Syntax.node(Ascii.decInt, "number")
@@ -156,7 +159,7 @@ const defaultTokenKind = (self: Parser.Any): string => {
  *   Parser.separatedPair(Syntax.field(name, "key"), Token.literal("="), Syntax.field(number, "value")),
  *   "pair"
  * )
- * Syntax.parse(pair, "x=1").root.childByField("value")?.value // 1
+ * Option.map(Syntax.parse(pair, "x=1").root.childByField("value"), (node) => node.value) // Option.some(1)
  * ```
  *
  * @since 0.2.0
@@ -172,7 +175,7 @@ export const field: {
       const builder = state.syntax
       return builder === undefined ? step(state) : builder.field(state, step, name)
     },
-    self.name,
+    labelOf(self),
     { _tag: "Syntax", self, kind: undefined, named: false }
   )
 })
@@ -214,7 +217,7 @@ export interface ParseOptions {
    * The kind of the root node, when the grammar itself is not a
    * {@link node}. Defaults to `"document"`.
    */
-  readonly kind?: string | undefined
+  readonly kind?: string
   /**
    * For {@link reparse}: how many input units custom parsers may read past
    * the furthest position they move the cursor to or record a failure at,
@@ -226,7 +229,7 @@ export interface ParseOptions {
    * Built-in parsers that read further, such as a literal that fails part
    * way or `Token.takeUntil`, record how far they read.
    */
-  readonly lookahead?: number | undefined
+  readonly lookahead?: number
 }
 
 /**
@@ -272,7 +275,7 @@ export class Tree<out A, out E = never, I extends Input = string> {
     /** @internal */
     readonly config: Config,
     /** @internal */
-    readonly encoding: ParseError.ParseError<never>["encoding"]
+    readonly encoding: Encoding<Uint8Array> | undefined
   ) {
     this.root = new SyntaxNode(this, green, 0, undefined, 0)
   }
@@ -379,8 +382,8 @@ export class SyntaxNode<I extends Input = string> {
     readonly green: Green,
     /** The offset where the node starts. */
     readonly start: number,
-    /** The parent node; `undefined` for the root. */
-    readonly parent: SyntaxNode<I> | undefined,
+    /** @internal */
+    readonly parentNode: SyntaxNode<I> | undefined,
     /** The node's index among its parent's children. */
     readonly index: number
   ) {}
@@ -395,9 +398,19 @@ export class SyntaxNode<I extends Input = string> {
     return this.green.named
   }
 
+  /** The parent node; `None` for the root. */
+  get parent(): Option.Option<SyntaxNode<I>> {
+    return Option.fromUndefinedOr(this.parentNode)
+  }
+
   /** The field name given by {@link field}, if any. */
-  get field(): string | undefined {
-    return this.parent?.green.fields?.[this.index]
+  get field(): Option.Option<string> {
+    return Option.fromUndefinedOr(this.fieldName)
+  }
+
+  /** @internal */
+  get fieldName(): string | undefined {
+    return this.parentNode?.green.fields?.[this.index]
   }
 
   /** The offset where the node ends (exclusive). */
@@ -435,9 +448,9 @@ export class SyntaxNode<I extends Input = string> {
   }
 
   /** For an `ERROR` node, the error it stands for. */
-  get error(): ParseError.ParseError<unknown> | undefined {
+  get error(): Option.Option<ParseError.ParseError<unknown>> {
     const error = this.green.error
-    return error === undefined ? undefined : this.tree.toError(error, this.start)
+    return error === undefined ? Option.none() : Option.some(this.tree.toError(error, this.start))
   }
 
   /** The child nodes, named and anonymous, in input order. */
@@ -457,7 +470,12 @@ export class SyntaxNode<I extends Input = string> {
   }
 
   /** The child at `index` (negative indices count from the end). */
-  child(index: number): SyntaxNode<I> | undefined {
+  child(index: number): Option.Option<SyntaxNode<I>> {
+    return Option.fromUndefinedOr(this.childOrUndefined(index))
+  }
+
+  /** @internal */
+  childOrUndefined(index: number): SyntaxNode<I> | undefined {
     const n = this.green.children.length
     const i = index < 0 ? n + index : index
     return i >= 0 && i < n ? this.children[i] : undefined
@@ -469,16 +487,14 @@ export class SyntaxNode<I extends Input = string> {
   }
 
   /** The named child at `index`. */
-  namedChild(index: number): SyntaxNode<I> | undefined {
-    return this.namedChildren[index]
+  namedChild(index: number): Option.Option<SyntaxNode<I>> {
+    return Option.fromUndefinedOr(this.namedChildren[index])
   }
 
   /** The first child with the given field name. */
-  childByField(name: string): SyntaxNode<I> | undefined {
-    const fields = this.green.fields
-    if (fields === undefined) return undefined
-    const i = fields.indexOf(name)
-    return i < 0 ? undefined : this.children[i]
+  childByField(name: string): Option.Option<SyntaxNode<I>> {
+    const i = this.green.fields?.indexOf(name) ?? -1
+    return i < 0 ? Option.none() : Option.some(this.children[i])
   }
 
   /** The children with the given field name. */
@@ -489,29 +505,37 @@ export class SyntaxNode<I extends Input = string> {
   }
 
   /** The next sibling, named or anonymous. */
-  get nextSibling(): SyntaxNode<I> | undefined {
-    return this.parent?.children[this.index + 1]
+  get nextSibling(): Option.Option<SyntaxNode<I>> {
+    return Option.fromUndefinedOr(this.nextSiblingNode)
+  }
+
+  /** @internal */
+  get nextSiblingNode(): SyntaxNode<I> | undefined {
+    return this.parentNode?.children[this.index + 1]
   }
 
   /** The previous sibling, named or anonymous. */
-  get previousSibling(): SyntaxNode<I> | undefined {
-    return this.index > 0 ? this.parent?.children[this.index - 1] : undefined
+  get previousSibling(): Option.Option<SyntaxNode<I>> {
+    return Option.fromUndefinedOr(this.previousSiblingNode)
+  }
+
+  /** @internal */
+  get previousSiblingNode(): SyntaxNode<I> | undefined {
+    return this.index > 0 ? this.parentNode?.children[this.index - 1] : undefined
   }
 
   /** The next named sibling. */
-  get nextNamedSibling(): SyntaxNode<I> | undefined {
-    const siblings = this.parent?.children
-    if (siblings === undefined) return undefined
-    for (let i = this.index + 1; i < siblings.length; i++) if (siblings[i].named) return siblings[i]
-    return undefined
+  get nextNamedSibling(): Option.Option<SyntaxNode<I>> {
+    const siblings = this.parentNode?.children ?? []
+    for (let i = this.index + 1; i < siblings.length; i++) if (siblings[i].named) return Option.some(siblings[i])
+    return Option.none()
   }
 
   /** The previous named sibling. */
-  get previousNamedSibling(): SyntaxNode<I> | undefined {
-    const siblings = this.parent?.children
-    if (siblings === undefined) return undefined
-    for (let i = this.index - 1; i >= 0; i--) if (siblings[i].named) return siblings[i]
-    return undefined
+  get previousNamedSibling(): Option.Option<SyntaxNode<I>> {
+    const siblings = this.parentNode?.children ?? []
+    for (let i = this.index - 1; i >= 0; i--) if (siblings[i].named) return Option.some(siblings[i])
+    return Option.none()
   }
 
   /**
@@ -540,7 +564,12 @@ export class SyntaxNode<I extends Input = string> {
   }
 
   /** The child containing the input unit at `offset`. */
-  childAt(offset: number): SyntaxNode<I> | undefined {
+  childAt(offset: number): Option.Option<SyntaxNode<I>> {
+    return Option.fromUndefinedOr(this.childAtOrUndefined(offset))
+  }
+
+  /** @internal */
+  childAtOrUndefined(offset: number): SyntaxNode<I> | undefined {
     const i = this.childIndexAt(offset)
     return i < 0 ? undefined : this.children[i]
   }
@@ -560,7 +589,7 @@ export class SyntaxNode<I extends Input = string> {
   namedDescendantAt(start: number, end: number = start + 1): SyntaxNode<I> {
     let node: SyntaxNode<I> = this.descendantAt(start, end)
     // Every node below `this` has a parent, so the walk stops at `this` at the latest
-    while (!node.named && node !== this) node = node.parent ?? this
+    while (!node.named && node !== this) node = node.parentNode ?? this
     return node
   }
 
@@ -603,7 +632,7 @@ export class SyntaxNode<I extends Input = string> {
         for (let i = 0; i < green.children.length; i++) visit(green.children[i], green.fields?.[i])
       }
     }
-    visit(this.green, this.field)
+    visit(this.green, this.fieldName)
     return out
   }
 
@@ -651,29 +680,29 @@ export class TreeCursor<I extends Input = string> {
   }
 
   /** The field name of the node at the cursor, if any. */
-  get field(): string | undefined {
-    return this.depth === 0 ? undefined : this.current.field
+  get field(): Option.Option<string> {
+    return this.depth === 0 ? Option.none() : this.current.field
   }
 
   /** Moves to the first child; `false` if there is none. */
   gotoFirstChild(): boolean {
-    return this.goto(this.current.child(0))
+    return this.goto(this.current.childOrUndefined(0))
   }
 
   /** Moves to the last child; `false` if there is none. */
   gotoLastChild(): boolean {
-    return this.goto(this.current.child(-1))
+    return this.goto(this.current.childOrUndefined(-1))
   }
 
   /** Moves to the child containing the input unit at `offset`; `false` if there is none. */
   gotoFirstChildForOffset(offset: number): boolean {
-    return this.goto(this.current.childAt(offset))
+    return this.goto(this.current.childAtOrUndefined(offset))
   }
 
   /** Moves to the next sibling; `false` if there is none. */
   gotoNextSibling(): boolean {
     if (this.depth === 0) return false
-    const next = this.current.nextSibling
+    const next = this.current.nextSiblingNode
     if (next === undefined) return false
     this.current = next
     return true
@@ -682,7 +711,7 @@ export class TreeCursor<I extends Input = string> {
   /** Moves to the previous sibling; `false` if there is none. */
   gotoPreviousSibling(): boolean {
     if (this.depth === 0) return false
-    const previous = this.current.previousSibling
+    const previous = this.current.previousSiblingNode
     if (previous === undefined) return false
     this.current = previous
     return true
@@ -690,7 +719,7 @@ export class TreeCursor<I extends Input = string> {
 
   /** Moves to the parent; `false` at the node the cursor started at. */
   gotoParent(): boolean {
-    const parent = this.current.parent
+    const parent = this.current.parentNode
     if (this.depth === 0 || parent === undefined) return false
     this.current = parent
     this.depth--
@@ -725,7 +754,7 @@ export class TreeCursor<I extends Input = string> {
 const expectedEof = ["end of input"]
 
 const run = <A, E, I extends Input>(config: Config, input: I, previous: Previous | undefined): Tree<A, E, I> => {
-  const state = new State<I>(input, { context: config.context })
+  const state = new State<I>(input, { context: config.context ?? Context.empty() })
   const builder = new SyntaxBuilder(state, previous)
   const a = Stack.run(config.inner.step, state)
   // Text parsers record the encoding when they fail, which they may have done inside reused nodes
@@ -869,12 +898,15 @@ export const replace = <A, E>(
 
 /**
  * Finds the edit that turns `before` into `after`: the part between their
- * longest common prefix and suffix. `undefined` when they are equal.
+ * longest common prefix and suffix. `None` when they are equal.
  *
  * @since 0.2.0
  * @category parsing
  */
-export const diff = <I extends Input>(before: I, after: I): Edit | undefined => {
+export const diff = <I extends Input>(before: I, after: I): Option.Option<Edit> =>
+  Option.fromUndefinedOr(diffEdit(before, after))
+
+const diffEdit = (before: Input, after: Input): Edit | undefined => {
   const a: Input = before
   const b: Input = after
   // SAFETY: the string reader is chosen only when `a` is a string, and `b` has the same type `I`
@@ -889,7 +921,7 @@ export const diff = <I extends Input>(before: I, after: I): Edit | undefined => 
 }
 
 const diffList = (before: Input, after: Input): ReadonlyArray<Edit> => {
-  const edit = diff(before, after)
+  const edit = diffEdit(before, after)
   return edit === undefined ? [] : [edit]
 }
 

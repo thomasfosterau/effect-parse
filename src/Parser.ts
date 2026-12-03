@@ -54,7 +54,7 @@ import * as Stack from "./internal/stack.js"
 import { TiedFailures } from "./internal/ties.js"
 import { tupleStep } from "./internal/tuple.js"
 import type { Node } from "./internal/node.js"
-import { bounds, Defer as DeferSymbol, describedNode, NodeId } from "./internal/node.js"
+import { bounds, Defer as DeferSymbol, describedNode, labelOf, NodeId } from "./internal/node.js"
 
 // -----------------------------------------------------------------------------
 // Models
@@ -84,7 +84,7 @@ export interface Parser<out A, out E = never, out R = never, in I extends Input 
    */
   readonly step: (state: State<I>) => A | Fail
   /** A human-readable name, used by `toString` and tracing. */
-  readonly name: string | undefined
+  readonly name: Option.Option<string>
   [Symbol.iterator](): ParserIterator<Parser<A, E, R, I>>
   /** Describes the parser: `Parser(<name>)`, or `Parser` when it has no name. */
   toString(): string
@@ -176,7 +176,7 @@ export declare namespace Parser {
  * @since 0.1.0
  * @category models
  */
-export type Range = number | { readonly min?: number | undefined; readonly max?: number | undefined }
+export type Range = number | { readonly min?: number; readonly max?: number }
 
 /**
  * The output of a repetition: a non-empty array when the range has a literal
@@ -246,11 +246,13 @@ class ParserImpl<A, E, R, I extends Input> implements Parser<A, E, R, I> {
   readonly [TypeId]: Parser.Variance<A, E, R, I> = variance
   /** The description used by the compiler; `undefined` for `Opaque`. */
   readonly [NodeId]: Node | undefined
+  readonly name: Option.Option<string>
   constructor(
     readonly step: (state: State<I>) => A | Fail,
-    readonly name: string | undefined,
+    name: string | undefined,
     node: Node | undefined
   ) {
+    this.name = Option.fromUndefinedOr(name)
     this[NodeId] = node
   }
   pipe() {
@@ -260,10 +262,10 @@ class ParserImpl<A, E, R, I extends Input> implements Parser<A, E, R, I> {
     return new SingleShotGen(this)
   }
   toString() {
-    return this.name === undefined ? "Parser" : `Parser(${this.name})`
+    return Option.match(this.name, { onNone: () => "Parser", onSome: (name) => `Parser(${name})` })
   }
   toJSON() {
-    return { _id: "Parser", name: this.name }
+    return { _id: "Parser", name: Option.getOrUndefined(this.name) }
   }
   [NodeInspectSymbol]() {
     return this.toJSON()
@@ -621,7 +623,7 @@ export const map: {
         const a = step(state)
         return a === Fail ? Fail : f(a)
       },
-      self.name,
+      labelOf(self),
       { _tag: "Map", self, f }
     )
   }
@@ -665,7 +667,7 @@ export const as: {
   <A, E, R, I extends Input, B>(self: Parser<A, E, R, I>, value: B): Parser<B, E, R, I>
 } = /*#__PURE__*/ dual(2, <A, E, R, I extends Input, B>(self: Parser<A, E, R, I>, value: B): Parser<B, E, R, I> => {
   const step = self.step
-  return described((state) => (step(state) === Fail ? Fail : value), self.name, { _tag: "As", self, value })
+  return described((state) => (step(state) === Fail ? Fail : value), labelOf(self), { _tag: "As", self, value })
 })
 
 /**
@@ -704,7 +706,7 @@ export const tap: {
         if (a !== Fail) f(a)
         return a
       },
-      self.name,
+      labelOf(self),
       { _tag: "Tap", self, f }
     )
   }
@@ -837,7 +839,7 @@ export const tryMap: {
         state.rewind(start)
         return state.failCause("Backtrack", "Verify", r.failure)
       },
-      self.name,
+      labelOf(self),
       { _tag: "TryMap", self, f }
     )
   }
@@ -903,7 +905,7 @@ export const mapOrFail: {
           ? state.backtrack("Verify")
           : state.failCause("Backtrack", "Verify", orFailWith(a))
       },
-      self.name,
+      labelOf(self),
       { _tag: "MapOrFail", self, f }
     )
   }
@@ -962,7 +964,7 @@ export const filterMap: {
         state.rewind(start)
         return state.backtrack("Verify")
       },
-      self.name,
+      labelOf(self),
       { _tag: "FilterMap", self, f }
     )
   }
@@ -993,7 +995,7 @@ export const filter: {
       state.rewind(start)
       return state.backtrack("Verify")
     },
-    self.name,
+    labelOf(self),
     { _tag: "Filter", self, predicate }
   )
 })
@@ -1037,7 +1039,7 @@ export const filterOrFail: {
         state.rewind(start)
         return state.failCause("Backtrack", "Verify", orFailWith(a))
       },
-      self.name,
+      labelOf(self),
       { _tag: "Filter", self, predicate }
     )
   }
@@ -1061,7 +1063,7 @@ export const taken = <A, E, R, I extends Input>(self: Parser<A, E, R, I>): Parse
       const start = state.pos
       return step(state) === Fail ? Fail : state.slice(start, state.pos)
     },
-    self.name,
+    labelOf(self),
     { _tag: "Taken", self, encoding: undefined }
   )
 }
@@ -1083,7 +1085,7 @@ export const withTaken = <A, E, R, I extends Input>(
       const a = step(state)
       return a === Fail ? Fail : [a, state.slice(start, state.pos)]
     },
-    self.name,
+    labelOf(self),
     { _tag: "WithTaken", self }
   )
 }
@@ -1102,7 +1104,7 @@ export const span = <A, E, R, I extends Input>(self: Parser<A, E, R, I>): Parser
       const start = state.pos
       return step(state) === Fail ? Fail : { start, end: state.pos }
     },
-    self.name,
+    labelOf(self),
     { _tag: "Span", self }
   )
 }
@@ -1124,7 +1126,7 @@ export const withSpan = <A, E, R, I extends Input>(
       const a = step(state)
       return a === Fail ? Fail : [a, { start, end: state.pos }]
     },
-    self.name,
+    labelOf(self),
     { _tag: "WithSpan", self }
   )
 }
@@ -1168,7 +1170,7 @@ export const mapSpan: {
         const a = step(state)
         return a === Fail ? Fail : f(a, start, state.pos)
       },
-      self.name,
+      labelOf(self),
       { _tag: "MapSpan", self, f }
     )
   }
@@ -1190,7 +1192,7 @@ const changeMode = <A, E, R, I extends Input>(
       if (a === Fail && state.mode === from) state.mode = to
       return a
     },
-    self.name,
+    labelOf(self),
     { _tag: "Mode", self, from, to }
   )
 }
@@ -1233,7 +1235,7 @@ export const cut = <A, E, R, I extends Input>(self: Parser<A, E, R, I>): Parser<
       if (deepest !== undefined && (inner === undefined || deepest.offset > inner.offset)) state.deepest = deepest
       return a
     },
-    self.name,
+    labelOf(self),
     { _tag: "Mode", self, from: "Backtrack", to: "Cut" }
   )
 }
@@ -1267,7 +1269,7 @@ export const complete = <A, E, R, I extends Input>(self: Parser<A, E, R, I>): Pa
       }
       return a
     },
-    self.name,
+    labelOf(self),
     { _tag: "Mode", self, from: "Incomplete", to: "Backtrack" }
   )
 }
@@ -1296,7 +1298,7 @@ export const context: {
       }
       return a
     },
-    self.name ?? label,
+    labelOf(self) ?? label,
     { _tag: "Context", self, label }
   )
 })
@@ -1393,7 +1395,7 @@ export const quiet = <A, E, R, I extends Input>(self: Parser<A, E, R, I>): Parse
       }
       return a
     },
-    self.name,
+    labelOf(self),
     { _tag: "Quiet", self }
   )
 }
@@ -1459,7 +1461,7 @@ export const withFastPath: {
   2,
   <A, E, R, I extends Input>(grammar: Parser<A, E, R, I>, fast: (state: State<I>) => A | Defer): Parser<A, E, R, I> =>
     // The interpreter runs the grammar alone: it is the reference, and it builds every error
-    described(grammar.step, grammar.name, { _tag: "FastPath", self: grammar, fast })
+    described(grammar.step, labelOf(grammar), { _tag: "FastPath", self: grammar, fast })
 )
 
 /**
@@ -1510,7 +1512,7 @@ export const verifyFastPath = <A, E, I extends Input>(
   grammar: Parser<A, E, never, I>,
   fast: (state: State<I>) => A | Defer,
   inputs: Iterable<I>,
-  options?: { readonly equivalence?: ((a: A, b: A) => boolean) | undefined }
+  options?: { readonly equivalence?: (a: A, b: A) => boolean }
 ): ReadonlyArray<FastPathMismatch<A, I>> => {
   const equivalence = options?.equivalence ?? Eq.equals
   const mismatches: Array<FastPathMismatch<A, I>> = []
@@ -1571,7 +1573,7 @@ export const mapError: {
         }
         return a
       },
-      self.name,
+      labelOf(self),
       { _tag: "MapError", self }
     )
   }
@@ -1601,7 +1603,7 @@ export const orFail: {
         }
         return a
       },
-      self.name,
+      labelOf(self),
       { _tag: "OrFail", self }
     )
   }
@@ -1653,7 +1655,7 @@ export const orElseSucceed: {
         recover(state, start)
         return value()
       },
-      self.name,
+      labelOf(self),
       { _tag: "OrElseSucceed", self, value }
     )
   }
@@ -1691,7 +1693,7 @@ export const opt = <A, E, R, I extends Input>(self: Parser<A, E, R, I>): Parser<
       recover(state, start)
       return Option.none()
     },
-    self.name,
+    labelOf(self),
     { _tag: "Opt", self }
   )
 }
@@ -1742,7 +1744,7 @@ export const peek = <A, E, R, I extends Input>(self: Parser<A, E, R, I>): Parser
       }
       return a
     },
-    self.name,
+    labelOf(self),
     { _tag: "Peek", self }
   )
 }
@@ -1776,7 +1778,7 @@ export const not = <A, E, R, I extends Input>(self: Parser<A, E, R, I>): Parser<
       state.deepest = deepest
       return undefined
     },
-    self.name,
+    labelOf(self),
     { _tag: "Not", self }
   )
 }
@@ -2014,7 +2016,7 @@ export const preceded = <A1, E1, R1, I1 extends Input, A2, E2, R2, I2 extends In
 ): Parser<A2, E1 | E2, R1 | R2, I1 & I2> => {
   const s1 = prefix.step
   const s2 = parser.step
-  return described((state) => (s1(state) === Fail ? Fail : s2(state)), parser.name, {
+  return described((state) => (s1(state) === Fail ? Fail : s2(state)), labelOf(parser), {
     _tag: "Seq",
     parsers: [prefix, parser],
     output: 1
@@ -2040,7 +2042,7 @@ export const terminated = <A1, E1, R1, I1 extends Input, A2, E2, R2, I2 extends 
       if (a === Fail) return Fail
       return s2(state) === Fail ? Fail : a
     },
-    parser.name,
+    labelOf(parser),
     { _tag: "Seq", parsers: [parser, suffix], output: 0 }
   )
 }
@@ -2067,7 +2069,7 @@ export const delimited = <A1, E1, R1, I1 extends Input, A2, E2, R2, I2 extends I
       if (a === Fail) return Fail
       return s3(state) === Fail ? Fail : a
     },
-    parser.name,
+    labelOf(parser),
     { _tag: "Seq", parsers: [open, parser, close], output: 1 }
   )
 }
@@ -2619,16 +2621,16 @@ export const fold: {
   <A, B>(options: {
     readonly init: () => B
     readonly f: (acc: B, a: A) => B
-    readonly range?: Range | undefined
-    readonly while?: ((acc: B) => boolean) | undefined
+    readonly range?: Range
+    readonly while?: (acc: B) => boolean
   }): <E, R, I extends Input>(self: Parser<A, E, R, I>) => Parser<B, E, R, I>
   <A, E, R, I extends Input, B>(
     self: Parser<A, E, R, I>,
     options: {
       readonly init: () => B
       readonly f: (acc: B, a: A) => B
-      readonly range?: Range | undefined
-      readonly while?: ((acc: B) => boolean) | undefined
+      readonly range?: Range
+      readonly while?: (acc: B) => boolean
     }
   ): Parser<B, E, R, I>
 } = /*#__PURE__*/ dual(
@@ -2638,8 +2640,8 @@ export const fold: {
     options: {
       readonly init: () => B
       readonly f: (acc: B, a: A) => B
-      readonly range?: Range | undefined
-      readonly while?: ((acc: B) => boolean) | undefined
+      readonly range?: Range
+      readonly while?: (acc: B) => boolean
     }
   ): Parser<B, E, R, I> => foldImpl(self, options.range, options.init, options.f, "fold", undefined, options.while)
 )
@@ -3006,7 +3008,7 @@ export const provideService: {
           state.context = prev
         }
       },
-      self.name,
+      labelOf(self),
       { _tag: "Provide", self }
     )
   }
@@ -3043,7 +3045,7 @@ export const provide: {
           state.context = prev
         }
       },
-      self.name,
+      labelOf(self),
       { _tag: "Provide", self }
     )
   }
@@ -3094,7 +3096,7 @@ export const resumeAfter: {
         state.syntax?.skipped(start, failure, mode)
         return Option.none()
       },
-      self.name,
+      labelOf(self),
       { _tag: "ResumeAfter", self, recover }
     )
   }
@@ -3142,7 +3144,7 @@ export const retryAfter: {
           state.syntax?.skipped(start, failure, mode)
         }
       },
-      self.name,
+      labelOf(self),
       { _tag: "RetryAfter", self, recover }
     )
   }
@@ -3216,7 +3218,7 @@ export const consoleTracer = (event: TraceEvent): void => {
   if (P.isTagged(event, "Enter")) {
     console.log(`${indent}> ${event.name} @${event.offset} | ${preview(event.state, event.offset)}`)
   } else {
-    const consumed = (event.endOffset ?? event.offset) - event.offset
+    const consumed = event.endOffset - event.offset
     console.log(`${indent}< ${event.name} | ${event.result === "Ok" ? `+${consumed}` : event.result}`)
   }
 }
@@ -3265,7 +3267,7 @@ export interface ParseOptions {
    * Install a tracer for {@link trace}d parsers: `true` uses
    * {@link consoleTracer}.
    */
-  readonly trace?: boolean | ((event: TraceEvent) => void) | undefined
+  readonly trace?: boolean | ((event: TraceEvent) => void)
   /**
    * Where to start parsing (default `0`): in code units for strings, bytes
    * for byte input and elements for arrays. The result is that of parsing
@@ -3278,7 +3280,7 @@ export interface ParseOptions {
    * Throws a `RangeError` unless it is an integer from `0` to the input's
    * length.
    */
-  readonly offset?: number | undefined
+  readonly offset?: number
 }
 
 /**
@@ -3297,7 +3299,7 @@ const makeState = <I extends Input>(
   partial: boolean
 ): State<I> => {
   const offset = options?.offset
-  const state = new State(input, { partial, context: options?.context, offset })
+  const state = new State(input, { partial, context: options?.context ?? Context.empty(), offset: offset ?? 0 })
   if (offset !== undefined && !(Number.isInteger(offset) && offset >= 0 && offset <= state.end)) {
     throw new RangeError(`Invalid offset ${offset} for an input of length ${state.end}`)
   }
@@ -3644,7 +3646,7 @@ export interface RunOptions {
    * halves the cost of each failure. Parsers that run interpreted record
    * their diagnostics either way.
    */
-  readonly diagnostics?: boolean | undefined
+  readonly diagnostics?: boolean
 }
 
 /**

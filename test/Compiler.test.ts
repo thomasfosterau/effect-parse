@@ -81,7 +81,12 @@ const twin = <P extends Parser.Parser.Any>(p: P, backend: Backend): P => {
   const byParser = compiledCopy[backend]
   let c = byParser.get(p)
   if (c === undefined) {
-    c = Compiler[backend](Parser.named(p, p.name ?? "root"))
+    c = Compiler[backend](
+      Parser.named(
+        p,
+        Option.getOrElse(p.name, () => "root")
+      )
+    )
     byParser.set(p, c)
     backendOf.set(c, backend)
   }
@@ -95,7 +100,7 @@ const beyondLatin1 = (s: string): boolean => Array.from(s).some((c) => (c.codePo
 
 /** Runs the compiled step alone, to catch compiled failures that the fallback would hide. */
 const fast = (p: Parser.Parser.Any, input: Input.Input, context?: Context.Context<any>) => {
-  const state = new State(input, { context })
+  const state = new State(input, { context: context ?? Context.empty() })
   const step = defined(Registry.stepFor(p, state))
   const kind = state.inputKind
   const compiled = defined(Registry.compiled(p, kind))
@@ -118,7 +123,7 @@ const stepOutcome = (
   partial: boolean,
   context: Context.Context<any> | undefined
 ) => {
-  const state = new State(input, { partial, context })
+  const state = new State(input, { partial, context: context ?? Context.empty() })
   if (step === undefined) return "missing"
   const a = step(state)
   return a === Fail ? { mode: state.mode } : { value: a, pos: state.pos }
@@ -1930,7 +1935,7 @@ describe("ParserStream.parseMany", () => {
       expect(w.interpreted).toBe(1)
       assert(P.isTagged(failed, "ParseError"))
       expect(failed.offset).toBe(2)
-      expect(failed.input).toBe("1\nx\n")
+      expect(failed.input).toEqual(Option.some("1\nx\n"))
     })
   )
 })

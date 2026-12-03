@@ -29,7 +29,7 @@ import type { Encoding } from "../../Encoding.js"
 import { Fail, State } from "../../Input.js"
 import type { Node, NodeOf, ParserLike } from "../node.js"
 import { addEntry, flushEntries, fromEntries, isPlainKey } from "../entries.js"
-import { nodeOf } from "../node.js"
+import { labelOf, nodeOf } from "../node.js"
 import { floatTexts, toFloat } from "../numbers.js"
 import { charOf, fastLimit, latin1, string, utf16be, utf16le, utf8 } from "../text.js"
 import type { Fallback, Step } from "./closure.js"
@@ -643,7 +643,7 @@ class WasmCompiler {
   island(p: ParserLike, out: string, b: Body, fail: Label, reason: string): string {
     const id = this.islands.length
     this.islands.push({ parser: p, used: out !== "" })
-    this.fallbacks.push({ name: p.name, tag: nodeOf(p)._tag, reason })
+    this.fallbacks.push({ name: labelOf(p), tag: nodeOf(p)._tag, reason })
     const r = b.local()
     b.i32(id).get(0).call(Imp.island).tee(r).i32(0).op(Op.i32LtS)
     // -1: Backtrack, -2: Cut

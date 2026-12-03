@@ -2,10 +2,12 @@ import * as Cause from "effect/Cause"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Formatter from "effect/Formatter"
+import * as Option from "effect/Option"
 import * as R from "effect/Record"
+import * as Schema from "effect/Schema"
 import { describe, expect, it } from "@effect/vitest"
 import { Parser, ParseError, Text, Token } from "../src/index.js"
-import { expectFailure } from "./utils.js"
+import { expectFailure, some } from "./utils.js"
 
 describe("ParseError does not serialise its input", () => {
   const secret = "hunter2-hunter2"
@@ -19,10 +21,10 @@ describe("ParseError does not serialise its input", () => {
   )
 
   it("keeps input and encoding readable", () => {
-    expect(error.input).toBe(input)
+    expect(error.input).toEqual(Option.some(input))
     expect(error.position).toEqual({ line: 1, column: 4 })
-    expect(byteError.input).toBe(bytes)
-    expect(byteError.encoding?.name).toBe("UTF-8")
+    expect(byteError.input).toEqual(Option.some(bytes))
+    expect(Option.map(byteError.encoding, (e) => e.name)).toEqual(Option.some("UTF-8"))
     expect(byteError.position).toEqual({ line: 1, column: 4 })
     expect(ParseError.lineColumn(input, error.offset)).toEqual({ line: 1, column: 4 })
   })
@@ -47,7 +49,7 @@ describe("ParseError does not serialise its input", () => {
     )
     expect(reachable.length).toBeGreaterThan(8)
     expect(reachable.join("\n")).not.toContain(secret)
-    expect(far.input).toContain(secret)
+    expect(some(far.input)).toContain(secret)
   })
 
   it("is not written by JSON.stringify, toJSON, Formatter or inspect, beyond the message's window", () => {
@@ -156,5 +158,30 @@ describe("ParseError.message shows a window around the failure", () => {
       "2 | éé!é",
       "  |   ^"
     ])
+  })
+})
+
+describe("ParseError's optional fields are Options", () => {
+  it("tells an undefined cause from no cause", () => {
+    expect(expectFailure(Parser.fail(undefined), "").cause).toEqual(Option.some(undefined))
+    expect(expectFailure(Token.literal("a"), "b").cause).toEqual(Option.none())
+  })
+
+  it("keeps the cause and description as optional keys on the wire", () => {
+    const plain = expectFailure(Token.literal("a"), "b")
+    const wire = Schema.encodeSync(ParseError.ParseError)(plain)
+    expect(wire).not.toHaveProperty("cause")
+    expect(wire).not.toHaveProperty("description")
+    const back = Schema.decodeSync(ParseError.ParseError)(wire)
+    expect([back.cause, back.description, back.input, back.encoding]).toEqual([
+      Option.none(),
+      Option.none(),
+      Option.none(),
+      Option.none()
+    ])
+    const described = expectFailure(Parser.failMessage("no"), "")
+    const decoded = Schema.decodeSync(ParseError.ParseError)(Schema.encodeSync(ParseError.ParseError)(described))
+    expect(decoded.description).toEqual(Option.some("no"))
+    expect(described.description).toEqual(Option.some("no"))
   })
 })
