@@ -350,6 +350,14 @@ export const lineEnding: Parser.Parser<"\n" | "\r\n"> = /*#__PURE__*/ Parser.alt
 
 const expectedLineEnding = ["line ending"]
 
+const lineKey = /*#__PURE__*/ new Key()
+
+/** `tillLineEnding` ran out of input at `offset`: records where its next attempt reads from. */
+const suspendLine = (state: State<any>, start: number, offset: number): Fail => {
+  if (state.resume !== undefined) Resume.save(state, lineKey, start, offset)
+  return state.incomplete(1, expectedLineEnding)
+}
+
 /**
  * Everything up to (not including) a line ending, `[^\r\n]*` (winnow's
  * `till_line_ending`, nom's `not_line_ending`). A carriage return that is
@@ -363,7 +371,13 @@ export const tillLineEnding: Parser.Parser<string> = /*#__PURE__*/ Parser.descri
     const start = state.pos
     const input = state.input
     const isString = state.inputKind === 0
-    let i = start
+    const checkpoint = Resume.takeOffset(state, lineKey, start)
+    if (checkpoint instanceof Resume.Done) {
+      // SAFETY: a `Done` saved under `lineKey` holds the slice it returned
+      return Resume.restore(state, checkpoint) as string
+    }
+    const resumed = checkpoint !== undefined
+    let i = checkpoint ?? start
     while (i < state.end) {
       // SAFETY: `Ascii` parsers run on strings or `Uint8Array`s, and `isString` is `inputKind === 0`, set only for a string
       const c = isString ? (input as string).charCodeAt(i) : (input as Uint8Array)[i]
@@ -372,7 +386,7 @@ export const tillLineEnding: Parser.Parser<string> = /*#__PURE__*/ Parser.descri
         // The line feed after it is read, not consumed
         state.syntax?.read(i + 2)
         if (i + 1 >= state.end) {
-          if (state.partial) return state.incomplete(1, expectedLineEnding)
+          if (state.partial) return suspendLine(state, start, i)
           return state.backtrack("LineEnding", expectedLineEnding, i)
         }
         // SAFETY: `Ascii` parsers run on strings or `Uint8Array`s, and `isString` is `inputKind === 0`, set only for a string
@@ -382,10 +396,10 @@ export const tillLineEnding: Parser.Parser<string> = /*#__PURE__*/ Parser.descri
       }
       i++
     }
-    if (i >= state.end && state.partial) return state.incomplete(1, expectedLineEnding)
+    if (i >= state.end && state.partial) return suspendLine(state, start, i)
     state.pos = i
     // SAFETY: on string input, the input type of a `Parser<string>`, the slice is a string (`bytes` retypes it for bytes)
-    return state.slice(start, i) as string
+    return Resume.done(state, lineKey, start, resumed, state.slice(start, i) as string)
   },
   "tillLineEnding",
   { _tag: "TillLineEnding", encoding: undefined }
@@ -614,7 +628,7 @@ export const takeEscapedImpl = <A, E, R, I extends Input, B, E2, R2, I2 extends 
     (state: State<any>) => {
       const start = state.pos
       let resumed = false
-      if (state.resume !== undefined) {
+      if (Resume.mayResume(state, start)) {
         // SAFETY: under its own `key`, this parser saves only a resume offset (`suspendAt`) or a `Done`
         const checkpoint = Resume.take(state, key, start) as number | Resume.Done | undefined
         if (checkpoint instanceof Resume.Done) {

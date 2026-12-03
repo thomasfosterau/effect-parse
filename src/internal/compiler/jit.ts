@@ -43,7 +43,7 @@ import {
   validate
 } from "../text.js"
 import type { ClosureCompiler, CompiledRoot, Fallback, Step } from "./closure.js"
-import { backend as closureBackend, createClosureCompiler } from "./closure.js"
+import { backend as closureBackend, createClosureCompiler, scanKey } from "./closure.js"
 import { buildsEntries, pairOf } from "./entries.js"
 import { countInlined, countRefs, isLeaf, isLetter, isSmall, lowerAscii, selectorOf } from "./graph.js"
 import type { Backend } from "./registry.js"
@@ -59,6 +59,7 @@ const runtime = {
   nextStop,
   take: Resume.take,
   save: Resume.save,
+  has: Resume.has,
   Done: Resume.Done,
   /** Records the result of a resumed repetition (see `Resume.done`). */
   done: (state: State<any>, key: Key, entry: number, value: unknown, pos: number): void =>
@@ -324,7 +325,7 @@ class Emitter {
     const done = this.label()
     const body = this.inline(p, used, out, `break ${done};`, fn, 0)
     this.functions.push(
-      `function ${name}(p){const I=$I,E=$E;${Arr.isArrayNonEmpty(fn.vars) ? `let ${fn.vars.join(",")};` : ""}` +
+      `function ${name}(p){const I=$I,E=$E${this.resumable ? ",L=$L" : ""};${Arr.isArrayNonEmpty(fn.vars) ? `let ${fn.vars.join(",")};` : ""}` +
         `${done}:{${body}P=p;return ${out ?? "void 0"}}return F}`
     )
     return name
@@ -363,9 +364,12 @@ class Emitter {
     const ok = this.v(fn)
     const t = this.v(fn)
     const leaf = this.label()
+    // A scan that ran out of input in an earlier attempt resumes from its checkpoint, interpreted
+    const key = scanKey(p)
+    const resumes = key === undefined ? "" : `if(p>L||!R.has($S,${this.const(key)},p))`
     return (
-      `${st}=p;${ok}=false;${leaf}:{${bad}:{${code}${ok}=true;}` +
-      `if(!$S.partial||p+${ahead}<=E){if(${ok})break ${leaf};${fail}}` +
+      `${st}=p;${ok}=false;${leaf}:{${resumes}{${bad}:{${code}${ok}=true;}` +
+      `if(!$S.partial||p+${ahead}<=E){if(${ok})break ${leaf};${fail}}}` +
       `p=${st};$S.pos=p;${t}=${this.const(p.step)}($S);if(${t}===F){${fail}}p=$S.pos;${out === null ? "" : `${out}=${t};`}}`
     )
   }
@@ -1411,13 +1415,17 @@ const generate = (root: ParserLike, kind: 0 | 1 | 2, resumable = false): Generat
   const short = e.const((state: State<any>) =>
     (closure ??= createClosureCompiler(kind, resumable).compile(root, true))(state)
   )
+  // `$L` is the highest offset with a checkpoint as the run starts (see
+  // `Checkpoints.last`): one the run saves itself is missed, which only
+  // costs a scan that runs again rather than resuming
   const source =
-    `"use strict";let $I,$E,$S,P;${e.functions.join("\n")}\n` +
+    `"use strict";let $I,$E,$S,$L,P;${e.functions.join("\n")}\n` +
     `return function run(state){if(state.end!==state.input.length)return ${short}(state);` +
-    `const sI=$I,sE=$E,sS=$S,sP=P;$I=state.input;$E=state.end;$S=state;` +
+    `const sI=$I,sE=$E,sS=$S,sL=$L,sP=P;$I=state.input;$E=state.end;$S=state;` +
+    `$L=state.resume===void 0?-1:state.resume.last;` +
     `try{const v=${main}(state.pos);if(v!==F)state.pos=P;return v}` +
     // A call-stack overflow is a `TooDeep` failure, as `Stack.run` reports it
-    `catch(e){if(!R.isStackOverflow(e))throw e;return R.tooDeep(state)}finally{$I=sI;$E=sE;$S=sS;P=sP}}`
+    `catch(e){if(!R.isStackOverflow(e))throw e;return R.tooDeep(state)}finally{$I=sI;$E=sE;$S=sS;$L=sL;P=sP}}`
   return { source, constants: e.constants, fallbacks: e.fallbacks }
 }
 

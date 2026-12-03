@@ -35,6 +35,7 @@ Every version lives in the `pnpm-workspace.yaml` catalog; `package.json` uses `c
 - `vite`, `vitest` and `@vitest/coverage-istanbul` must equal what `vite-plus` pins: run `vp dlx --package=vite-plus@<v> vp migrate --no-interactive` (it re-pins `vite` and `vitest`; drop the `minimumReleaseAgeExclude` entries it adds), set `@vitest/coverage-istanbul` to the new `vitest`, and run `vp install`.
 - `@effect/tsgo`, `@typescript/native` (an npm alias) and vite-plus's oxlint must be a combination the `components` table in `node_modules/@effect/tsgo/dist/effect-tsgo.cjs` supports, or `vp install` fails.
 - The devcontainer image tag equals the `vite-plus` pin.
+- `packageManager` pins pnpm with the SHA-512 of its `pnpm` npm tarball; Vite+ fails on a mismatch. From pnpm 12 the executable is in the `@pnpm/exe.*` platform package, which the pin does not cover: Vite+ checks that against the registry's `dist.integrity`. After changing the version, print the new pin with `vp pm view pnpm@<v> dist.integrity | cut -d- -f2 | base64 -d | od -An -v -tx1 | tr -d ' \n'` and write it as `pnpm@<v>+sha512.<hex>`.
 
 ## Coding guidelines
 

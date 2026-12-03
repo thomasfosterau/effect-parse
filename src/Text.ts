@@ -45,7 +45,9 @@ import { escapedImpl, overflow, takeEscapedImpl, toFloat } from "./Ascii.js"
 import { codePointPredicate, compile, indexOf, matchLiteral } from "./internal/tokens.js"
 import { floatText as markFloatText } from "./internal/numbers.js"
 import * as internal from "./internal/text.js"
+import { Key } from "./internal/key.js"
 import type { Node } from "./internal/node.js"
+import * as Resume from "./internal/resume.js"
 import { bounds, checkCount, controlCode, labelOf } from "./internal/node.js"
 import type { ErrorKind } from "./ParseError.js"
 import type { Range } from "./Parser.js"
@@ -424,16 +426,54 @@ export const make = <I extends string | Uint8Array>(encoding: Encoding<I>): Text
     set: unknown = test
   ): Parser.Parser<string, never, never, I> => {
     const [min, max] = normalize(r)
+    const key = new Key()
+    /** Ends a scan entered at `start` that passed `count` characters, up to `offset`. */
+    const finish = (
+      state: State<any>,
+      start: number,
+      offset: number,
+      count: number,
+      resumed: boolean
+    ): string | Fail => {
+      const stop = internal.scanStop
+      if (state.partial && (stop === internal.End || stop === internal.Truncated)) {
+        if (state.resume !== undefined) Resume.save(state, key, start, new Resume.Scan(offset, count))
+        return state.incomplete(1, expected)
+      }
+      if (count < min) return backtrack(state, kind, expected, offset)
+      // More matching characters would have been accepted where we stopped
+      if (hint && count < max) state.setHint(offset, expected)
+      state.pos = offset
+      const text = internal.textIn(enc, state, start, offset)
+      return resumed ? Resume.done(state, key, start, true, text) : text
+    }
+    /** A streaming attempt that may resume from a checkpoint. */
+    const resume = (state: State<any>, start: number): string | Fail => {
+      // SAFETY: under its own `key`, this parser saves only a `Resume.Scan` or a `Done` of its text
+      const checkpoint = Resume.take(state, key, start) as Resume.Scan | Resume.Done | undefined
+      if (checkpoint instanceof Resume.Done) {
+        state.pos = checkpoint.pos
+        // SAFETY: a `Done` saved under this parser's `key` holds the text it returned
+        return checkpoint.value as string
+      }
+      const resumed = checkpoint !== undefined && checkpoint.pos <= state.end
+      const from = resumed ? checkpoint.pos : start
+      const done = resumed ? checkpoint.count : 0
+      internal.scan(enc, state, test, negate, max - done, from, fast)
+      return finish(state, start, internal.scanOffset, done + internal.scanCount, resumed)
+    }
     return Parser.described<string, never, never, I>(
       (state: State<any>) => {
         if (state.inputKind === 1) state.encoding = enc
         const start = state.pos
-        internal.scan(enc, state, test, negate, max, state.pos, fast)
+        // Apart from the plain scan below, which V8 inlines only while this step stays small
+        if (Resume.mayResume(state, start)) return resume(state, start)
+        internal.scan(enc, state, test, negate, max, start, fast)
         const offset = internal.scanOffset
         const count = internal.scanCount
         const stop = internal.scanStop
         if (state.partial && (stop === internal.End || stop === internal.Truncated))
-          return state.incomplete(1, expected)
+          return finish(state, start, offset, count, false)
         if (count < min) return backtrack(state, kind, expected, offset)
         // More matching characters would have been accepted where we stopped
         if (hint && count < max) state.setHint(offset, expected)
@@ -441,7 +481,7 @@ export const make = <I extends string | Uint8Array>(encoding: Encoding<I>): Text
         return internal.textIn(enc, state, start, offset)
       },
       name,
-      { _tag: "TakeWhile", set, negate, min, max, encoding: enc }
+      { _tag: "TakeWhile", set, negate, min, max, encoding: enc, key }
     )
   }
 
@@ -573,15 +613,28 @@ export const make = <I extends string | Uint8Array>(encoding: Encoding<I>): Text
     const needle = enc.encode(lit)
     const unit = enc.unit
     const expected = [JSON.stringify(lit)]
+    // Streaming, the next search starts where an occurrence could straddle the end of the input so far
+    const overlap = Math.max(0, needle.length - 1)
+    const key = new Key()
     return Parser.described<string, never, never, I>(
       (state: State<any>) => {
         if (state.inputKind === 1) state.encoding = enc
         const start = state.pos
-        let idx = indexOf(state, needle, start)
+        const checkpoint = Resume.takeOffset(state, key, start)
+        if (checkpoint instanceof Resume.Done) {
+          // SAFETY: a `Done` saved under this parser's `key` holds the text it returned
+          return Resume.restore(state, checkpoint) as string
+        }
+        const resumed = checkpoint !== undefined
+        const from = checkpoint ?? start
+        let idx = indexOf(state, needle, from)
         // Multi-unit encodings: only accept matches on a character boundary
         while (unit > 1 && idx >= 0 && (idx - start) % unit !== 0) idx = indexOf(state, needle, idx + 1)
         if (idx < 0) {
-          if (state.partial) return state.incomplete(0, expected)
+          if (state.partial) {
+            if (state.resume !== undefined) Resume.save(state, key, start, Math.max(start, state.end - overlap))
+            return state.incomplete(0, expected)
+          }
           return backtrack(state, "TakeUntil", expected, state.end)
         }
         // The literal was read but is not consumed
@@ -592,10 +645,10 @@ export const make = <I extends string | Uint8Array>(encoding: Encoding<I>): Text
         if (count < min) return backtrack(state, "TakeUntil", expected, idx)
         if (count > max) return backtrack(state, "TakeUntil", expected)
         state.pos = idx
-        return internal.textIn(enc, state, start, idx)
+        return Resume.done(state, key, start, resumed, internal.textIn(enc, state, start, idx))
       },
       "takeUntil",
-      { _tag: "TakeUntil", literal: lit, min, max, encoding: enc }
+      { _tag: "TakeUntil", literal: lit, min, max, encoding: enc, key }
     )
   }
 
@@ -673,15 +726,28 @@ export const make = <I extends string | Uint8Array>(encoding: Encoding<I>): Text
   const newline = literal("\n")
   const crlf = literal("\r\n")
 
+  const lineKey = new Key()
+  /** `tillLineEnding` ran out of input: records where its next attempt scans from. */
+  const suspendLine = (state: State<any>, start: number, offset: number): Fail => {
+    if (state.resume !== undefined) Resume.save(state, lineKey, start, offset)
+    return state.incomplete(1, expectedLineEnding)
+  }
   const tillLineEnding: Parser.Parser<string, never, never, I> = Parser.described<string, never, never, I>(
     (state: State<any>) => {
       if (state.inputKind === 1) state.encoding = enc
       const start = state.pos
-      internal.scan(enc, state, isLineBreak, true, Infinity, state.pos, fast)
+      const checkpoint = Resume.takeOffset(state, lineKey, start)
+      if (checkpoint instanceof Resume.Done) {
+        // SAFETY: a `Done` saved under `lineKey` holds the text it returned
+        return Resume.restore(state, checkpoint) as string
+      }
+      const resumed = checkpoint !== undefined
+      const from = checkpoint ?? start
+      internal.scan(enc, state, isLineBreak, true, Infinity, from, fast)
       const offset = internal.scanOffset
       const stop = internal.scanStop
       if (stop === internal.Truncated || (stop === internal.End && state.partial)) {
-        return state.incomplete(1, expectedLineEnding)
+        return suspendLine(state, start, offset)
       }
       if (stop === internal.Invalid) return backtrack(state, "LineEnding", expectedLineEnding, offset)
       if (stop === 0 && internal.next(enc, state, offset) === 13) {
@@ -689,11 +755,11 @@ export const make = <I extends string | Uint8Array>(encoding: Encoding<I>): Text
         // The line feed after it is read, not consumed
         state.syntax?.read(offset + 2 * cr)
         const after = internal.next(enc, state, offset + cr)
-        if (after === internal.End && state.partial) return state.incomplete(1, expectedLineEnding)
+        if (after === internal.End && state.partial) return suspendLine(state, start, offset)
         if (after !== 10) return backtrack(state, "LineEnding", expectedLineEnding, offset)
       }
       state.pos = offset
-      return internal.textIn(enc, state, start, offset)
+      return Resume.done(state, lineKey, start, resumed, internal.textIn(enc, state, start, offset))
     },
     "tillLineEnding",
     { _tag: "TillLineEnding", encoding: enc }

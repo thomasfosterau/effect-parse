@@ -39,7 +39,7 @@ import type { BinaryInput, Input, Source } from "./Input.js"
 import { Fail, Failure, fromSource, State } from "./Input.js"
 import * as ParseError from "./ParseError.js"
 import * as Registry from "./internal/compiler/registry.js"
-import type * as Resume from "./internal/resume.js"
+import * as Resume from "./internal/resume.js"
 import * as Run from "./internal/run.js"
 import * as Stack from "./internal/stack.js"
 import { isEmptyUnits } from "./internal/text.js"
@@ -176,8 +176,8 @@ const limitIn = <R>(option: number | undefined, context: Context.Context<R>): nu
   option ?? checkLimit(Context.get(context, MaxBufferSize))
 
 /**
- * Above this many unconsumed tokens, {@link parseMany} stops retrying its
- * unfinished value on every chunk (see {@link Pending.due}).
+ * Above this many unconsumed characters, {@link parseMany} stops retrying
+ * an unfinished value of text on every chunk (see {@link Pending.due}).
  */
 const BackoffThreshold = 64 * 1024
 
@@ -280,18 +280,18 @@ class Pending<I extends Chunkable> {
   }
 
   /**
-   * Whether to parse now. A value that is still unfinished is parsed again
-   * from its start, so retrying on every chunk costs the square of its
-   * size: a megabyte with no delimiter, in 1 KiB chunks, took seconds. Past
-   * {@link BackoffThreshold} tokens, the next attempt therefore waits until
-   * the buffer has grown by an eighth, which keeps the total work linear
-   * (each token is re-read at most about nine times). Smaller values are
-   * retried on every chunk, as cheaply as before, so a record is emitted
-   * as soon as its last chunk arrives.
+   * Whether to parse now. An unfinished value resumes from its checkpoints
+   * (see `internal/resume.ts`), so bytes and elements are retried on every
+   * chunk, at the cost of the new input. Text is different: appending to a
+   * string makes a rope, which the next parse flattens by copying all of
+   * it, so retrying a long value on every chunk would cost the square of
+   * its size. Past {@link BackoffThreshold} characters the next attempt
+   * therefore waits until the text has grown by an eighth, which keeps the
+   * copying linear.
    */
   due(): boolean {
     const attempted = this.attempted
-    return attempted <= BackoffThreshold || this.size - attempted >= attempted >>> 3
+    return this.kind !== 0 || attempted <= BackoffThreshold || this.size - attempted >= attempted >>> 3
   }
 }
 
@@ -331,12 +331,14 @@ export interface ParseManyOptions<I> extends BufferOptions {
  * is limited to `maxBufferSize` tokens, 64 MiB by default
  * ({@link defaultMaxBufferSize}); past it the stream fails with a
  * {@link BufferLimitError}, so a peer that never sends the delimiter cannot
- * grow the buffer without bound. An unfinished value is parsed again from
- * its start when more input arrives. Up to 64 KiB that happens on every
- * chunk; a larger one is retried only once the buffer has grown by an
- * eighth, so the work stays linear in its size. The cost: the last chunk of
- * a value larger than 64 KiB may not complete it in the output until more
- * input arrives or the stream ends, when everything left is parsed.
+ * grow the buffer without bound. An unfinished value is retried on every
+ * chunk, and its scans and repetitions resume where the last attempt ran
+ * out of input (as in {@link parseAll}), so a long value costs about the
+ * same in many chunks as in one. Text is the exception: a string value
+ * larger than 64 KiB is retried only once the text has grown by an eighth,
+ * since each retry copies it, so the chunk that completes it may not emit
+ * it until more input arrives or the stream ends. Byte and array streams
+ * emit every value as soon as its last chunk arrives.
  *
  * @example
  * ```ts
@@ -380,6 +382,8 @@ export const parseMany: {
         const limit = limitIn(option, services)
         const step = parser.step
         const pending = new Pending<I>()
+        // The checkpoints of the unfinished value, keyed by offsets into the unconsumed input
+        const checkpoints = new Resume.Checkpoints()
         if (options?.empty !== undefined) pending.append(fromSource<I>(options.empty))
 
         const drain = (
@@ -394,6 +398,7 @@ export const parseMany: {
           let offset = 0
           while (offset < input.length) {
             state.reset(offset, { partial, context })
+            state.resume = checkpoints
             // A compiled `Incomplete` is the interpreter's: only an error needs the interpreted run
             const a = Run.runOn(parser, step, state, false)
             if (a === Fail) {
@@ -406,6 +411,8 @@ export const parseMany: {
             out.push(a)
             offset = state.pos
           }
+          // Consuming input moves the offsets the checkpoints are keyed by
+          if (offset > 0) checkpoints.clear()
           pending.consume(offset)
           pending.attemptedWith(offset < input.length)
           // Only what no value consumed counts: an unfinished value larger than the limit
@@ -437,9 +444,9 @@ export const parseMany: {
 /**
  * Parses a stream of chunks incrementally, as one input. Chunks are parsed
  * as they arrive, in partial mode; when the parser runs out of input, its
- * repetitions keep checkpoints (see `internal/resume.ts`), so the next
- * attempt carries on from where the last one stopped instead of starting
- * over.
+ * repetitions and scans keep checkpoints (see `internal/resume.ts`), so the
+ * next attempt carries on from where the last one stopped instead of
+ * starting over.
  */
 class Incremental<A, E, I extends Chunkable> {
   private kind: 0 | 1 | 2 | undefined
@@ -447,7 +454,7 @@ class Incremental<A, E, I extends Chunkable> {
   private bytes = new Uint8Array(0)
   private items: Array<unknown> = []
   private length = 0
-  private readonly resume: Resume.Checkpoints = new Map()
+  private readonly resume = new Resume.Checkpoints()
   /** The input length at the last attempt, and where that attempt ran out of input. */
   private attempted = 0
   private restart = 0
@@ -578,11 +585,12 @@ class Incremental<A, E, I extends Chunkable> {
  *
  * Parsing does not wait for the stream to end: each chunk is parsed as it
  * arrives, in partial mode, and when the parser runs out of input its
- * repetitions (`repeat`, `separated`, `fold`, `escaped`, ...) remember how
- * far they got, so that the next attempt resumes there rather than starting
- * over. A large document, such as the body of a `fetch` response, is
- * therefore parsed while it downloads, and is ready soon after its last
- * byte. Use {@link parseReadable} or {@link parseResponse} for web streams.
+ * repetitions (`repeat`, `separated`, `fold`, `escaped`, ...) and scans
+ * (`takeWhile`, `takeTill`, `takeUntil`, ...) remember how far they got,
+ * so that the next attempt resumes there rather than starting over. A
+ * large document, such as the body of a `fetch` response, is therefore
+ * parsed while it downloads, and is ready soon after its last byte. Use
+ * {@link parseReadable} or {@link parseResponse} for web streams.
  *
  * The result and any `ParseError` are those of parsing the whole input at
  * once: errors are reported once the stream has ended, by an ordinary

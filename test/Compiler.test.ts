@@ -41,6 +41,7 @@ import { State } from "../src/Input.js"
 import { Fail } from "../src/Input.js"
 import { FirstSets } from "../src/internal/compiler/first.js"
 import * as Registry from "../src/internal/compiler/registry.js"
+import { Checkpoints } from "../src/internal/resume.js"
 import * as Wasm from "../src/internal/compiler/wasm.js"
 import { allStrings, mutations, randomJson, rng } from "./generators.js"
 import { defined, expectFailure, runOfAs } from "./utils.js"
@@ -137,7 +138,7 @@ const resumableStep = (p: Parser.Parser.Any, input: Input.Input) => {
   if (compiled.jitError !== undefined) throw compiled.jitError
   const step = defined(compiled.step)
   return (state: State<any>) => {
-    state.resume = new Map()
+    state.resume = new Checkpoints()
     return step(state)
   }
 }

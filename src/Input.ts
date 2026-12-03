@@ -18,6 +18,7 @@ import * as P from "effect/Predicate"
 import * as Context from "effect/Context"
 import type { Encoding } from "./Encoding.js"
 import type { ErrorKind } from "./ParseError.js"
+import type { Checkpoints } from "./internal/resume.js"
 import type { Builder as SyntaxBuilder } from "./internal/syntax.js"
 import type { AsciiRun } from "./internal/text.js"
 
@@ -313,7 +314,7 @@ export class State<I extends Input = Input> {
    *
    * @internal
    */
-  resume: Map<object, Map<number, unknown>> | undefined = undefined
+  resume: Checkpoints | undefined = undefined
   /**
    * The tree builder of a `Syntax` parse; `undefined` otherwise. A builder
    * rather than a subclass of `State`, so that every state has one shape.

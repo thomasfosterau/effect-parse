@@ -21,7 +21,7 @@
  * @since 0.1.0
  */
 import * as P from "effect/Predicate"
-import type { Input, Slice, State, Token } from "./Input.js"
+import type { Fail, Input, Slice, State, Token } from "./Input.js"
 import {
   advance,
   codePointPredicate,
@@ -38,7 +38,9 @@ import {
   splitSurrogate
 } from "./internal/tokens.js"
 import type { ErrorKind } from "./ParseError.js"
+import { Key } from "./internal/key.js"
 import { bounds, checkCount } from "./internal/node.js"
+import * as Resume from "./internal/resume.js"
 import type { Parser, Range } from "./Parser.js"
 import { described } from "./Parser.js"
 
@@ -401,11 +403,50 @@ export const takeWhileImpl = <I extends Input>(
   const m = compileAny(set)
   const [min, max] = normalize(r)
   const expected = [description ?? (negate ? `anything but ${m.description}` : m.description)]
+  const key = new Key()
+  /** Ends a scan entered at `start` that passed `count` tokens, up to `offset`. */
+  const finish = (
+    state: State<Input>,
+    start: number,
+    offset: number,
+    count: number,
+    hitEnd: boolean,
+    resumed: boolean
+  ): Slice<I> | Fail => {
+    if (hitEnd && state.partial) {
+      if (state.resume !== undefined) Resume.save(state, key, start, new Resume.Scan(offset, count))
+      return state.incomplete(1, expected)
+    }
+    if (count < min) return state.backtrack(kind, expected, offset)
+    if (hint && count < max) state.setHint(offset, expected)
+    state.pos = offset
+    // SAFETY: `State.slice` returns the input's own slice type
+    const slice = state.slice(start, offset) as Slice<I>
+    return resumed ? Resume.done(state, key, start, true, slice) : slice
+  }
+  /** A streaming attempt that may resume from a checkpoint. */
+  const resume = (state: State<Input>, start: number): Slice<I> | Fail => {
+    // SAFETY: under its own `key`, this parser saves only a `Resume.Scan` or a `Done` of its slice
+    const checkpoint = Resume.take(state, key, start) as Resume.Scan | Resume.Done | undefined
+    if (checkpoint instanceof Resume.Done) {
+      state.pos = checkpoint.pos
+      // SAFETY: a `Done` saved under this parser's `key` holds the slice it returned
+      return checkpoint.value as Slice<I>
+    }
+    const resumed = checkpoint !== undefined && checkpoint.pos <= state.end
+    const done = resumed ? checkpoint.count : 0
+    if (resumed) state.pos = checkpoint.pos
+    const { count, hitEnd, offset } = scan(state, m, negate, max - done)
+    state.pos = start
+    return finish(state, start, offset, done + count, hitEnd, resumed)
+  }
   return described(
     (state) => {
       const start = state.pos
+      // Apart from the plain scan below, which V8 inlines only while this step stays small
+      if (Resume.mayResume(state, start)) return resume(state, start)
       const { count, hitEnd, offset } = scan(state, m, negate, max)
-      if (hitEnd && state.partial) return state.incomplete(1, expected)
+      if (hitEnd && state.partial) return finish(state, start, offset, count, true, false)
       if (count < min) return state.backtrack(kind, expected, offset)
       // More matching tokens would have been accepted where we stopped
       if (hint && count < max) state.setHint(offset, expected)
@@ -413,7 +454,7 @@ export const takeWhileImpl = <I extends Input>(
       return state.slice(start, offset)
     },
     name,
-    { _tag: "TakeWhile", set, negate, min, max, encoding: undefined }
+    { _tag: "TakeWhile", set, negate, min, max, encoding: undefined, key }
   )
 }
 
@@ -478,37 +519,55 @@ export interface TakeUntilFn {
  * @since 0.1.0
  * @category slices
  */
-export const takeUntil: TakeUntilFn = (lit: Input, r?: Range): Parser<any, never, never, any> =>
-  untilParser(
+export const takeUntil: TakeUntilFn = (lit: Input, r?: Range): Parser<any, never, never, any> => {
+  const key = new Key()
+  return untilParser(
     (state, from) => indexOf(state, lit, from),
     // A string literal is up to three bytes per unit of UTF-8
     (state) => lit.length * (P.isString(lit) && state.inputKind === 1 ? 3 : 1),
+    lit.length,
     [describeLiteral(lit)],
     r,
     "takeUntil",
-    { _tag: "TakeUntil", literal: lit, ...bounds(r), encoding: undefined }
+    { _tag: "TakeUntil", literal: lit, ...bounds(r), encoding: undefined, key },
+    key
   )
+}
 
 /**
  * The parser of `takeUntil` and `takeUntilAny`: `search` finds the first
  * occurrence, which is not consumed (`read` is how far past it the search
  * read). As in winnow, the first occurrence must lie within the range.
+ *
+ * Streaming, a search that runs out of input saves where the next one
+ * starts: `longest - 1` tokens before the end, since an occurrence can
+ * straddle the end of the input so far.
  */
 const untilParser = (
   search: (state: State<Input>, from: number) => number,
   read: (state: State<Input>) => number,
+  longest: number,
   expected: ReadonlyArray<string>,
   r: Range | undefined,
   name: string,
-  node: Parameters<typeof described>[2]
+  node: Parameters<typeof described>[2],
+  key: Key
 ): Parser<any, never, never, any> => {
   const [min, max] = normalize(r)
+  const overlap = Math.max(0, longest - 1)
   return described(
     (state: State<Input>) => {
       const start = state.pos
-      const idx = search(state, start)
+      const checkpoint = Resume.takeOffset(state, key, start)
+      if (checkpoint instanceof Resume.Done) return Resume.restore(state, checkpoint)
+      const resumed = checkpoint !== undefined
+      const from = checkpoint ?? start
+      const idx = search(state, from)
       if (idx < 0) {
-        if (state.partial) return state.incomplete(0, expected)
+        if (state.partial) {
+          if (state.resume !== undefined) Resume.save(state, key, start, Math.max(start, state.end - overlap))
+          return state.incomplete(0, expected)
+        }
         return state.backtrack("TakeUntil", expected, state.end)
       }
       state.syntax?.read(idx + read(state))
@@ -518,7 +577,7 @@ const untilParser = (
         if (count > max) return state.backtrack("TakeUntil", expected)
       }
       state.pos = idx
-      return state.slice(start, idx)
+      return Resume.done(state, key, start, resumed, state.slice(start, idx))
     },
     name,
     node
@@ -561,14 +620,17 @@ export const takeUntilAny: TakeUntilAnyFn = (
   r?: Range
 ): Parser<any, never, never, any> => {
   const longest = Math.max(0, ...literals.map((lit) => lit.length))
+  const key = new Key()
   return untilParser(
     (state, from) => indexOfAny(state, literals, from),
     // Every literal was read up to where it would end (a string literal is up to three bytes per unit of UTF-8)
     (state) => longest * (state.inputKind === 1 ? 3 : 1),
+    longest,
     literals.map(describeLiteral),
     r,
     "takeUntilAny",
-    { _tag: "TakeUntilAny", literals, ...bounds(r), encoding: undefined }
+    { _tag: "TakeUntilAny", literals, ...bounds(r), encoding: undefined, key },
+    key
   )
 }
 
