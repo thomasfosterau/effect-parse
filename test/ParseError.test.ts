@@ -24,7 +24,7 @@ describe("ParseError does not serialise its input", () => {
     expect(byteError.input).toBe(bytes)
     expect(byteError.encoding?.name).toBe("UTF-8")
     expect(byteError.position).toEqual({ line: 1, column: 4 })
-    expect(ParseError.lineColumn(error.input, error.offset)).toEqual({ line: 1, column: 4 })
+    expect(ParseError.lineColumn(input, error.offset)).toEqual({ line: 1, column: 4 })
   })
 
   it("hides them from everything that walks the error's own properties", () => {
