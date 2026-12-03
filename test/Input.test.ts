@@ -8,6 +8,7 @@ import * as Result from "effect/Result"
 import * as Stream from "effect/Stream"
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test"
 import { Ascii, Binary, Compiler, Input, Parser, ParseError, ParserStream, Text, Token } from "../src/index.js"
+import { Checkpoints } from "../src/internal/resume.js"
 
 const encode = (s: string) => new TextEncoder().encode(s)
 
@@ -159,7 +160,7 @@ describe("State.reset", () => {
     state.recovered = []
     state.tracer = () => {}
     state.depth = 3
-    state.resume = new Map()
+    state.resume = new Checkpoints()
     state.end = 2
     state.context = Context.add(Context.empty(), Context.Service<never, number>("n"), 1)
     expect([state.mode, state.encoding]).toEqual(["Incomplete", Text.utf8.encoding])

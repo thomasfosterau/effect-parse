@@ -54,6 +54,16 @@ const INC: ErrMode = "Incomplete"
  */
 const Margin = 4
 
+/** The key a scan's interpreted step saves its streaming checkpoints under (see `internal/resume.ts`), if any. */
+export const scanKey = (p: ParserLike): Key | undefined => {
+  const node = nodeOf(p)
+  return Predicate.isTagged(node, "TakeWhile") ||
+    Predicate.isTagged(node, "TakeUntil") ||
+    Predicate.isTagged(node, "TakeUntilAny")
+    ? node.key
+    : undefined
+}
+
 const lowerAscii = (c: number): number => (c >= 65 && c <= 90 ? c + 32 : c)
 
 interface Slot {
@@ -90,6 +100,19 @@ class Compiler {
     if (!this.resumable) return step
     const interpreted = p.step
     const ahead = Math.max(lookahead, Margin)
+    const key = scanKey(p)
+    if (key !== undefined) {
+      // A scan that ran out of input in an earlier attempt resumes from its checkpoint, interpreted
+      return (s) => {
+        if (Resume.has(s, key, s.pos)) return interpreted(s)
+        if (!s.partial) return step(s)
+        const start = s.pos
+        const r = step(s)
+        if (s.pos + ahead <= s.end) return r
+        s.pos = start
+        return interpreted(s)
+      }
+    }
     return (s) => {
       if (!s.partial) return step(s)
       const start = s.pos
