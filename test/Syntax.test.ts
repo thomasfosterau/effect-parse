@@ -1,12 +1,13 @@
 import * as Formatter from "effect/Formatter"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
-import { describe, expect, it } from "@effect/vitest"
+import * as Schema from "effect/Schema"
+import { assert, describe, expect, it } from "@effect/vitest"
 import * as Json from "../examples/json-syntax.js"
 
 import type { Input } from "../src/index.js"
 import { Ascii, Compiler, Expression, Parser, Syntax, Text, Token } from "../src/index.js"
-import { randomJson, rng } from "./generators.js"
+import { JsonDocument, jsonText, randomJson, rng } from "./generators.js"
 import { some } from "./utils.js"
 
 const ws = Ascii.multispace0
@@ -429,6 +430,27 @@ describe("Syntax", () => {
       )
       expect(reused).toBeGreaterThan(500)
     })
+
+    const offset = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1 << 16 }))
+
+    it.prop(
+      "agrees with fresh parses: generated JSON and edits",
+      {
+        doc: JsonDocument,
+        start: offset,
+        length: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 4 })),
+        insert: Schema.String.check(Schema.isMaxLength(3))
+      },
+      ({ doc, start: s, length, insert }) => {
+        const text = jsonText(doc, '[]{},:"1a \nt-e.')
+        const tree = Syntax.parse(Json.json, text)
+        const start = s % (text.length + 1)
+        const next = Syntax.replace(tree, start, Math.min(text.length, start + length), insert)
+        assert.deepStrictEqual(snapshot(next), snapshot(Syntax.parse(Json.json, next.input)))
+        assert.deepStrictEqual(snapshot(Syntax.reparse(next, text)), snapshot(tree))
+      },
+      { arbitrary: { runs: 150 } }
+    )
 
     it("agrees with fresh parses: lookahead", () => {
       // Keywords need a boundary, comments end at a delimiter, and literals share prefixes

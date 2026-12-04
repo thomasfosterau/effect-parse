@@ -9,6 +9,7 @@ import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as Formatter from "effect/Formatter"
 import * as Result from "effect/Result"
+import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import { assert, describe, expect, it } from "@effect/vitest"
 import * as Arithmetic from "../examples/arithmetic.js"
@@ -21,7 +22,7 @@ import * as Sexpr from "../examples/sexpr.js"
 import type { Input } from "../src/index.js"
 import { Ascii, Binary, Compiler, Encoding, Expression, Parser, ParserStream, Text, Token } from "../src/index.js"
 import * as Registry from "../src/internal/compiler/registry.js"
-import { mutations, randomJson, rng } from "./generators.js"
+import { JsonDocument, jsonText, mutations, randomJson, rng } from "./generators.js"
 import { runOfAs } from "./utils.js"
 
 const errorFields = (e: any) => ({
@@ -50,6 +51,12 @@ const split = <I extends string | Uint8Array>(input: I, random: () => number, ma
   }
   return take(0)
 }
+
+/** Splits an input into chunks of the given sizes, taken in turn and repeated. */
+const splitAt = (input: string, sizes: ReadonlyArray<number>, i = 0, k = 0): Array<string> =>
+  i >= input.length
+    ? []
+    : [input.slice(i, i + sizes[k % sizes.length]), ...splitAt(input, sizes, i + sizes[k % sizes.length], k + 1)]
 
 const streamed = (
   p: Parser.Parser<any, any, never, any>,
@@ -115,6 +122,29 @@ const jsonDocs = (() => {
 
 describe("streaming parses", () => {
   it.effect("json (Token/Ascii) on strings", () => sameAll(Json.json, jsonDocs))
+
+  // Generated documents split at generated boundaries: chunk sizes cycle
+  it.effect.prop(
+    "json (Token/Ascii) on generated documents and chunk boundaries",
+    {
+      doc: JsonDocument,
+      sizes: Schema.NonEmptyArray(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 24 })))
+    },
+    ({ doc, sizes }) => {
+      const input = jsonText(doc, '{}[],:"\\0123456789.e-tfnul é😀')
+      const chunks = splitAt(input, sizes)
+      const expected = outcome(Parser.parse(Json.json, input))
+      return Effect.forEach(
+        variants(Json.json),
+        (v, i) =>
+          Effect.map(streamed(v, chunks, ""), (result) => {
+            assert.deepStrictEqual(outcome(result), expected, `variant ${i}`)
+          }),
+        { concurrency: 1, discard: true }
+      )
+    },
+    { arbitrary: { runs: 100 } }
+  )
 
   it.effect.each<[name: string, T: Text.TextParsers<any>]>([
     ["Text.string", Text.string],

@@ -43,7 +43,7 @@ import { FirstSets } from "../src/internal/compiler/first.js"
 import * as Registry from "../src/internal/compiler/registry.js"
 import { Checkpoints } from "../src/internal/resume.js"
 import * as Wasm from "../src/internal/compiler/wasm.js"
-import { allStrings, mutations, randomJson, rng } from "./generators.js"
+import { allStrings, JsonDocument, jsonText, mutations, randomJson, rng } from "./generators.js"
 import { defined, expectFailure, runOfAs } from "./utils.js"
 
 const backends = ["closure", "jit", "wasm"] as const
@@ -218,6 +218,21 @@ describe("compiled examples", () => {
   it("json (Token/Ascii)", () => {
     jsonInputs.forEach((input) => same(Json.json, input))
   })
+
+  // Generated documents, edited, shrink to a small failing input
+  const jsonTextString = jsonGrammar(Text.string)
+  const jsonTextUtf8 = jsonGrammar(Text.utf8)
+  it.prop(
+    "json (Token/Ascii) and json-text on generated documents",
+    { doc: JsonDocument },
+    ({ doc }) => {
+      const input = jsonText(doc, jsonAlphabet)
+      same(Json.json, input)
+      same(jsonTextString, input)
+      same(jsonTextUtf8, Encoding.utf8.encode(input))
+    },
+    { arbitrary: { runs: 150 } }
+  )
 
   it.each<TextBackend>([
     ["Text.string", Text.string, (s: string) => s],
