@@ -500,6 +500,32 @@ A printer writes the text its parser reads, without optional whitespace, and fai
 
 A derived parser is an ordinary parser: it composes with the combinators, and the [compilers](#compiled-parsers) compile it. `ParserSchema.fromSchema(schema)` wraps the parser and the printer as a `Schema` from `string`. Encoding parses the printed text back, and fails if that gives a different value, so decoding what it encoded always gives the value back, even where the grammar is ambiguous.
 
+### Schema tooling
+
+A `ParserSchema` from `make` or `fromSchema` is a `Schema` from `string`, so Effect's schema tooling applies to it, with what a parser implies:
+
+```ts
+const Version = ParserSchema.make(
+  Parser.struct({ major: Ascii.decUint, minor: Parser.preceded(Token.literal("."), Ascii.decUint) }),
+  { encode: ({ major, minor }) => `${major}.${minor}` }
+)
+
+const standard = Schema.toStandardSchemaV1(Version)
+standard["~standard"].validate("1.2") // { value: { major: 1, minor: 2 } }
+standard["~standard"].validate("1;2")
+// { issues: [{ path: [], message: "Parse error at line 1, column 2: …" }] }
+
+Schema.toJsonSchemaDocument(Version).schema // { type: "string" }
+
+const PointText = ParserSchema.fromSchema(Point)
+Schema.toJsonSchemaDocument(Schema.toType(PointText)).schema
+// { type: "object", properties: { x: { type: "integer", … }, y: … }, required: ["x", "y"], … }
+```
+
+- `Schema.toStandardSchemaV1` validates by parsing. A value that is not a string fails with `Expected string`, and a parse error is one issue at the root path whose message is the rendered `ParseError`.
+- `Schema.toJsonSchemaDocument` describes the encoded side, which is a plain `string`: JSON Schema can't express the grammar, so it has no `pattern`. Annotations on the `ParserSchema`, or a checked string piped into it, don't change that, so if a JSON Schema consumer needs the format, describe it there by hand. The decoded side, `Schema.toType(schema)`, is the source schema for `fromSchema` and exports as that; for `make` it is an opaque declaration, which exports as `{}`.
+- `Arbitrary.schema`, still unstable in Effect, generates decoded values from a `fromSchema` schema, which `Schema.encode` prints; a `make` schema has no arbitrary to derive, so it throws.
+
 ## Unicode text and encodings
 
 `Token` reads strings by code point, but the `Ascii` character classes and numbers only cover ASCII, and they treat bytes as ASCII. The `Text` module adds Unicode parsers that work with any encoding. `Text.make(encoding)` builds a set of parsers (`Text.TextParsers<I>`), and sets are provided for the common encodings:
