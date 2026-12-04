@@ -11,6 +11,12 @@
  * written. {@link toPrinter} derives the printer that writes that text, and
  * {@link fromSchema} wraps both as a schema.
  *
+ * Both are schemas from `string`, so `Schema.toStandardSchemaV1` validates
+ * by parsing, and `Schema.toJsonSchemaDocument` gives `{ type: "string" }`:
+ * JSON Schema can't express the grammar. The decoded side of a
+ * {@link fromSchema} schema is the source schema, with its JSON Schema and
+ * arbitraries; that of a {@link make} schema is an opaque declaration.
+ *
  * @example
  * ```ts
  * import { Schema } from "effect"

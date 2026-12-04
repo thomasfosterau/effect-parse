@@ -1,6 +1,7 @@
 /** Input generators shared by the differential test suites. */
 import * as Formatter from "effect/Formatter"
 import * as Match from "effect/Match"
+import * as Schema from "effect/Schema"
 
 /** A deterministic PRNG (mulberry32). */
 export const rng = (seed: number) => () => {
@@ -10,21 +11,53 @@ export const rng = (seed: number) => () => {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296
 }
 
+type EditOp = "delete" | "insert" | "replace" | "truncate"
+
+const editOps: ReadonlyArray<EditOp> = ["delete", "insert", "replace", "truncate"]
+
+/** Applies one single-character edit at `at` (from `0` to `doc.length`). */
+const edit = (doc: string, op: EditOp, at: number, c: string): string =>
+  Match.value(op).pipe(
+    Match.when("delete", () => doc.slice(0, at) + doc.slice(at + 1)),
+    Match.when("insert", () => doc.slice(0, at) + c + doc.slice(at)),
+    Match.when("replace", () => doc.slice(0, at) + c + doc.slice(at + 1)),
+    Match.orElse(() => doc.slice(0, at))
+  )
+
 /** Random mutations of a valid input: deletions, insertions, replacements and truncations. */
 export const mutations = (doc: string, alphabet: string, count: number, seed: number): Array<string> => {
   const random = rng(seed)
   const chars = Array.from(alphabet)
-  return Array.from({ length: count }, (_, i) => {
-    const at = Math.floor(random() * (doc.length + 1))
-    const c = chars[Math.floor(random() * chars.length)]
-    return Match.value(i % 4).pipe(
-      Match.when(0, () => doc.slice(0, at) + doc.slice(at + 1)),
-      Match.when(1, () => doc.slice(0, at) + c + doc.slice(at)),
-      Match.when(2, () => doc.slice(0, at) + c + doc.slice(at + 1)),
-      Match.orElse(() => doc.slice(0, at))
-    )
-  })
+  return Array.from({ length: count }, (_, i) =>
+    edit(doc, editOps[i % 4], Math.floor(random() * (doc.length + 1)), chars[Math.floor(random() * chars.length)])
+  )
 }
+
+const index = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1 << 16 }))
+
+/**
+ * A generated edit, for property tests: its position and character are
+ * indices, taken modulo the document's length and the alphabet's.
+ */
+const Edit = Schema.Struct({ op: Schema.Literals(editOps), at: index, char: index })
+
+/** Up to three generated edits. */
+const Edits = Schema.Array(Edit).check(Schema.isMaxLength(3))
+type Edits = typeof Edits.Type
+
+/** Applies generated edits in turn, with characters from `alphabet`. */
+const applyEdits = (doc: string, edits: Edits, alphabet: string): string => {
+  const chars = Array.from(alphabet)
+  return edits.reduce((s, e) => edit(s, e.op, e.at % (s.length + 1), chars[e.char % chars.length]), doc)
+}
+
+/** A generated JSON document: a JSON value written with or without indentation, then edited. */
+export const JsonDocument = Schema.Struct({ value: Schema.Json, space: Schema.Literals([0, 2]), edits: Edits })
+export type JsonDocument = typeof JsonDocument.Type
+
+/** The text of a generated JSON document, with edit characters from `alphabet`. */
+export const jsonText = (doc: JsonDocument, alphabet: string): string =>
+  applyEdits(Formatter.formatJson(doc.value, { space: doc.space }), doc.edits, alphabet)
 
 /** Every string over `alphabet` up to length `max`. */
 export const allStrings = (alphabet: ReadonlyArray<string>, max: number): Array<string> => {

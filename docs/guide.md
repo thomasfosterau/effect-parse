@@ -235,6 +235,31 @@ Parser.parse(Binary.beU32, new DataView(buffer, 4))
 
 Wider typed arrays are viewed in the platform's byte order, which is little endian on all common platforms. So a `Uint16Array` of UTF-16 code units can be parsed with `Text.utf16le`. `Input.fromSource` performs the same conversion.
 
+### Tracing
+
+`Parser.trace(p, name)` reports when `p` is entered and exited, with the offset and outcome, to the tracer given as a runner's `trace` option. `trace: true` writes an indented trace to `console.log`. To send it through Effect's `Logger` instead, record the run with `Parser.collectingTracer()` and log it afterwards; nothing is written while the parser runs:
+
+```ts
+import { Effect, References } from "effect"
+
+const pair = Parser.separatedPair(
+  Parser.trace(Ascii.alpha1, "key"),
+  Token.literal("="),
+  Parser.trace(Ascii.digit1, "value")
+)
+const { tracer, events, log } = Parser.collectingTracer()
+Parser.parse(pair, "x=1", { trace: tracer })
+events.length // 4: an Enter and an Exit for each traced parser
+
+yield * log.pipe(Effect.provideService(References.MinimumLogLevel, "Debug"))
+// > key @0 | "x=1"∅
+// < key | +1
+// > value @2 | "1"∅
+// < value | +1
+```
+
+`log` logs at the `Debug` level, which the default minimum level drops. A run with a tracer is interpreted, so a compiled parser reports its traced parts too.
+
 ## Compiled parsers
 
 Combinators are flexible but run as a tree of closures. The `Compiler` module turns a grammar into fused, specialized code, without changing how it is written or what it returns:
@@ -474,6 +499,32 @@ Without annotations, a struct or tuple is its fields in order, an array its elem
 A printer writes the text its parser reads, without optional whitespace, and fails with a `SchemaError` on a value it cannot write so that it reads back: a string holding the separator that would end it, or a part with a `parser` but no `print`.
 
 A derived parser is an ordinary parser: it composes with the combinators, and the [compilers](#compiled-parsers) compile it. `ParserSchema.fromSchema(schema)` wraps the parser and the printer as a `Schema` from `string`. Encoding parses the printed text back, and fails if that gives a different value, so decoding what it encoded always gives the value back, even where the grammar is ambiguous.
+
+### Schema tooling
+
+A `ParserSchema` from `make` or `fromSchema` is a `Schema` from `string`, so Effect's schema tooling applies to it, with what a parser implies:
+
+```ts
+const Version = ParserSchema.make(
+  Parser.struct({ major: Ascii.decUint, minor: Parser.preceded(Token.literal("."), Ascii.decUint) }),
+  { encode: ({ major, minor }) => `${major}.${minor}` }
+)
+
+const standard = Schema.toStandardSchemaV1(Version)
+standard["~standard"].validate("1.2") // { value: { major: 1, minor: 2 } }
+standard["~standard"].validate("1;2")
+// { issues: [{ path: [], message: "Parse error at line 1, column 2: …" }] }
+
+Schema.toJsonSchemaDocument(Version).schema // { type: "string" }
+
+const PointText = ParserSchema.fromSchema(Point)
+Schema.toJsonSchemaDocument(Schema.toType(PointText)).schema
+// { type: "object", properties: { x: { type: "integer", … }, y: … }, required: ["x", "y"], … }
+```
+
+- `Schema.toStandardSchemaV1` validates by parsing. A value that is not a string fails with `Expected string`, and a parse error is one issue at the root path whose message is the rendered `ParseError`.
+- `Schema.toJsonSchemaDocument` describes the encoded side, which is a plain `string`: JSON Schema can't express the grammar, so it has no `pattern`. Annotations on the `ParserSchema`, or a checked string piped into it, don't change that, so if a JSON Schema consumer needs the format, describe it there by hand. The decoded side, `Schema.toType(schema)`, is the source schema for `fromSchema` and exports as that; for `make` it is an opaque declaration, which exports as `{}`.
+- `Arbitrary.schema`, still unstable in Effect, generates decoded values from a `fromSchema` schema, which `Schema.encode` prints; a `make` schema has no arbitrary to derive, so it throws.
 
 ## Unicode text and encodings
 

@@ -1,7 +1,10 @@
+import * as Arbitrary from "effect/Arbitrary"
 import * as Context from "effect/Context"
 import * as Schema from "effect/Schema"
 import * as Effect from "effect/Effect"
+import * as Logger from "effect/Logger"
 import * as Option from "effect/Option"
+import * as References from "effect/References"
 import * as Result from "effect/Result"
 import * as Stream from "effect/Stream"
 import { expect, it } from "@effect/vitest"
@@ -45,6 +48,21 @@ it.effect("guide examples behave as documented", () =>
     )
     expect(Parser.parsePeek(lexeme, "let x = 1", { offset: 0 })).toEqual(Result.succeed([" x = 1", "let"]))
 
+    const pair = Parser.separatedPair(
+      Parser.trace(Ascii.alpha1, "key"),
+      Token.literal("="),
+      Parser.trace(Ascii.digit1, "value")
+    )
+    const collector = Parser.collectingTracer()
+    Parser.parse(pair, "x=1", { trace: collector.tracer })
+    expect(collector.events.length).toBe(4)
+    const traceLines: Array<string> = []
+    yield* collector.log.pipe(
+      Effect.provide(Logger.layer([Logger.make(({ message }) => traceLines.push([message].flat().join(" ")))])),
+      Effect.provideService(References.MinimumLogLevel, "Debug")
+    )
+    expect(traceLines).toEqual(['> key @0 | "x=1"∅', "< key | +1", '> value @2 | "1"∅', "< value | +1"])
+
     class Radix extends Context.Service<Radix, number>()("Radix") {}
     const number = Parser.service(Radix).pipe(
       Parser.flatMap((radix) => Ascii.alphanumeric1.pipe(Parser.map((s) => parseInt(s, radix))))
@@ -78,6 +96,43 @@ it.effect("guide examples behave as documented", () =>
     expect(ParserSchema.toPrinter(Config)({ name: "main", origin: { x: 1, y: -2 }, color: 255 })).toEqual(
       Result.succeed("name=main;origin=(1,-2);color=#ff")
     )
+
+    const Version = ParserSchema.make(
+      Parser.struct({ major: Ascii.decUint, minor: Parser.preceded(Token.literal("."), Ascii.decUint) }),
+      { encode: ({ major, minor }) => `${major}.${minor}` }
+    )
+    const standard = Schema.toStandardSchemaV1(Version)
+    expect(standard["~standard"].validate("1.2")).toEqual({
+      value: { major: 1, minor: 2 }
+    })
+    expect(standard["~standard"].validate("1;2")).toEqual({
+      issues: [
+        {
+          path: [],
+          message: ["Parse error at line 1, column 2:", "1 | 1;2", "  |  ^", 'expected digit or ".", found ";"'].join(
+            "\n"
+          )
+        }
+      ]
+    })
+    expect(standard["~standard"].validate(12)).toEqual({
+      issues: [{ path: [], message: "Expected string" }]
+    })
+    expect(Schema.toJsonSchemaDocument(Version).schema).toEqual({ type: "string" })
+    expect(
+      Schema.toJsonSchemaDocument(Schema.String.check(Schema.isPattern(/^\d+\.\d+$/)).pipe(Schema.decodeTo(Version)))
+        .schema
+    ).toEqual({ type: "string" })
+    expect(Schema.toJsonSchemaDocument(Schema.toType(Version)).schema).toEqual({})
+    const PointText = ParserSchema.fromSchema(SchemaPoint)
+    expect(Schema.toJsonSchemaDocument(Schema.toType(PointText)).schema).toMatchObject({
+      type: "object",
+      properties: { x: { type: "integer" }, y: { type: "integer" } },
+      required: ["x", "y"]
+    })
+    const points = yield* Arbitrary.sampleEffect(Arbitrary.schema(PointText))
+    points.forEach((point) => expect(Schema.decodeSync(PointText)(Schema.encodeSync(PointText)(point))).toEqual(point))
+    expect(() => Arbitrary.schema(Version)).toThrow("Unable to derive an arbitrary for an unsupported Declaration")
 
     class OutOfRange extends Schema.TaggedError<OutOfRange, { readonly brand: unique symbol }>()("OutOfRange", {
       value: Schema.Finite

@@ -44,7 +44,7 @@ Every version lives in the `pnpm-workspace.yaml` catalog; `package.json` uses `c
 - Exports follow Effect's layout: one PascalCase module per file, re-exported from `src/index.ts` as a namespace (`export * as Parser from "./Parser.js"`) and importable through its own PascalCase subpath (`./Parser`). A new module adds its `exports` and `.fallowrc.json` entries.
 - Public failures are `ParseError`; inside step functions the protocol is plain values and the `Fail` sentinel, for speed. Read the installed `effect` package (`node_modules/effect/dist/*.d.ts`) rather than guessing at its API.
 - Step functions are hot loops: keep allocation and closures out of them, and report `vp run bench` (and the benchmark for the area) before and after changing a parser hot path or a compiler.
-- Compiled and interpreted parsers must agree exactly; extend the differential suites in `test/Compiler.test.ts`, `test/Streaming.test.ts` and `test/Syntax.test.ts` with any new combinator.
+- Compiled and interpreted parsers must agree exactly; extend the differential suites in `test/Compiler.test.ts`, `test/Streaming.test.ts` and `test/Syntax.test.ts` with any new combinator. Their property tests (`it.prop` over the schemas in `test/generators.ts`) shrink a failure to a small input; keep a failing case they find as a fixed regression.
 - `"sideEffects": false` holds only if every top-level call is marked `/*#__PURE__*/`.
 - Fix lint findings rather than disabling rules; a rule is turned off only in `vite.config.ts`, scoped and with its reason.
 
