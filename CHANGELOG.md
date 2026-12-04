@@ -1,5 +1,49 @@
 # @thomasfosterau/effect-parse
 
+## 0.7.0
+
+### Minor Changes
+
+- [#199](https://github.com/thomasfosterau/effect-parse/pull/199) [`31ba74c`](https://github.com/thomasfosterau/effect-parse/commit/31ba74cfecf04637ab2feafcdef1e01f8562790f) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - `ParserStream.MaxBufferSize` is a `Context.Reference` holding the default `maxBufferSize` of every stream runner (64 MiB unless provided), so an application sets its limit once with `Effect.provideService(ParserStream.MaxBufferSize, n)`; a `maxBufferSize` option still overrides it per call. The runners now run in spans (`ParserStream.parseMany`, `ParserStream.parseAll`, `ParserStream.parseResponse`), with the limit and input size as attributes. `Encoding.encode`, `Bits.take` and `Parser.tryMapUnknown` document when they throw and what to prefer.
+
+- [#202](https://github.com/thomasfosterau/effect-parse/pull/202) [`38197fd`](https://github.com/thomasfosterau/effect-parse/commit/38197fd08075180c2489491ffc2711b9af671bd8) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Values that may be absent are `Option`s in the public API, and options bags no longer accept `undefined` for a member.
+  
+  Migration:
+  
+  - `ParseError`: `cause` is `Option<E>` and `description` is `Option<string>`, and the `input` and `encoding` getters return `Option`s (`None` on a decoded error, and `encoding` for any input that is not encoded text). Read the cause with `Option.getOrUndefined(error.cause)`, `Option.match` or `error.cause.pipe(…)`; `ParseError.getCause` still works and now returns the field. A `cause` that is itself `undefined` (`Parser.fail(undefined)`) is now `Option.some(undefined)`, no longer indistinguishable from no cause. `new ParseError(…)` takes `cause` and `description` as `Option`s. The encoded form is unchanged: each is an optional key, absent for `None`. `ParseErrorJson`'s `cause` and `description` are `Option`s too.
+  - `Parser.name` (the `name` of every parser) is `Option<string>`: write `Option.getOrElse(p.name, () => "parser")` where you used `p.name ?? "parser"`. `Parser.make(step, name?)` and `Parser.named` still take a plain string.
+  - `Syntax.SyntaxNode`: `parent`, `field`, `error`, `nextSibling`, `previousSibling`, `nextNamedSibling`, `previousNamedSibling`, `child(i)`, `namedChild(i)`, `childByField(name)` and `childAt(offset)` return `Option`s, and so do `TreeCursor.field` and `Syntax.diff`. `node.parent?.childByField("key")?.text` becomes `node.parent.pipe(Option.flatMap((p) => p.childByField("key")), Option.map((n) => n.text))`.
+  - `TraceEvent` is a union on `_tag`: an `Exit` event always has `result` and `endOffset`, and an `Enter` event has neither. Check `event._tag === "Exit"` before reading them.
+  - Options bags (`Parser.ParseOptions`, `Parser.RunOptions`, `Parser.Range`'s `min` and `max`, `ParserStream.BufferOptions` and `ParseManyOptions`, `Syntax.ParseOptions`, `ParserSchema.Options` and `Grammar`, the `State` constructor's options and `verifyFastPath`'s and `fromSchema`'s) declare their members as `readonly x?: T`. The package compiles with `exactOptionalPropertyTypes`, and so should yours to see the difference: leave a member out rather than setting it to `undefined`.
+  
+  `Failure` and `State`, which custom step functions read and write in the parsing hot loop, keep their plain `T | undefined` fields, as does `Parser.optional`, which still yields `A | undefined`.
+
+- [#199](https://github.com/thomasfosterau/effect-parse/pull/199) [`1154f12`](https://github.com/thomasfosterau/effect-parse/commit/1154f12e429123c5af5d52a6679f50e98ccb301c) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - `ParserSchema.toParser`, `toPrinter` and `fromSchema` throw a `ParserSchema.ParserSchemaError` (with the `path` and AST `node` that could not be derived) instead of a `TypeError` when a schema has a part with no derivation and no annotation. The new `ParserSchema.toParserResult` and `ParserSchema.fromSchemaResult` return it in a `Result`, for schemas that come from elsewhere. Code that caught a `TypeError` should catch `ParserSchemaError` instead; the messages are unchanged.
+
+- [#199](https://github.com/thomasfosterau/effect-parse/pull/199) [`8153fc1`](https://github.com/thomasfosterau/effect-parse/commit/8153fc1ece1fa7fd47fbc0cb8cc7eb68a4b72144) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - `ParseError`, `ParserStream.BufferLimitError` and `ParserStream.ReadError` are now `Schema.TaggedError`s instead of `Data.TaggedError`s, so they can be encoded with `Schema.encodeSync(ParseError.ParseError)` and decoded on the other side of a worker or RPC boundary. The encoded `ParseError` carries its `position` and rendered `message`, and its `cause` as a `Schema.Defect`; the input is never encoded.
+  
+  Migration:
+  
+  - `error.input` is now `Input | undefined`: it is `undefined` on an error that was decoded. Errors from the runners always have it.
+  - `new ParseError(...)` no longer takes the `input` and `encoding`; build errors with `ParseError.fromFailure`, as the runners do.
+  - `cause` is an optional key: an error without a user cause has no `cause` property, rather than `cause: undefined`.
+  - `ParseError.LineColumn` is now also a schema; the `LineColumn` type is unchanged.
+  - Code that matched on `_tag`, used `Effect.catchTag`, `instanceof` or `ParseError.isParseError` keeps working unchanged.
+  
+  Consumers that should check their error handling: effect-xml, effect-rdf, effect-wikimedia, effect-ical and effect-document.
+
+### Patch Changes
+
+- [#204](https://github.com/thomasfosterau/effect-parse/pull/204) [`4a47c9d`](https://github.com/thomasfosterau/effect-parse/commit/4a47c9d48c0f37d71b0caed96b1a7bfe0a99792a) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Add `Parser.collectingTracer()`, a tracer that records a run's `Parser.trace` events and logs the indented trace through Effect's `Logger` (`Effect.logDebug`) afterwards, for programs that don't want `console.log` output from `Parser.consoleTracer`.
+
+- [#202](https://github.com/thomasfosterau/effect-parse/pull/202) [`3d50c0a`](https://github.com/thomasfosterau/effect-parse/commit/3d50c0aaa6b4c94359df506379850dace54bf654) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Effect modules are imported under the canonical namespace aliases internally; the emitted declarations change only in their import lines.
+
+- [#204](https://github.com/thomasfosterau/effect-parse/pull/204) [`93b195f`](https://github.com/thomasfosterau/effect-parse/commit/93b195f9d316dd209116b249f1a24572399bbee3) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Document what `Schema.toStandardSchemaV1`, `Schema.toJsonSchemaDocument` and `Arbitrary.schema` give for a `ParserSchema`.
+
+- [#201](https://github.com/thomasfosterau/effect-parse/pull/201) [`d834d54`](https://github.com/thomasfosterau/effect-parse/commit/d834d54ee83c76c28a0e589d1d113fad6fa66ce3) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Streaming parses resume scans where they ran out of input. `Token.takeWhile`, `takeTill`, `takeUntil` and `takeUntilAny`, their `Text` forms and `tillLineEnding` keep a checkpoint when a chunk ends inside them, in the interpreter and in the compiled builds, so a long value waiting for its delimiter is read once in all rather than once per chunk. `ParserStream.parseMany` now retries an unfinished value of bytes or array elements on every chunk, so a value of any size is emitted as soon as its last chunk arrives; string values over 64 KiB keep the back-off, since every retry copies the text.
+
+- [#195](https://github.com/thomasfosterau/effect-parse/pull/195) [`cb3a487`](https://github.com/thomasfosterau/effect-parse/commit/cb3a48770745c7a436b985dc7ce7a267ea895fd3) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Document that `Compiler.wasm` may run callbacks twice on input that succeeds, when the trace outgrows WebAssembly memory part-way through a scan and the JIT parses the input again.
+
 ## 0.6.2
 
 ### Patch Changes
