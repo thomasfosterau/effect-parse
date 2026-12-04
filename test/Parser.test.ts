@@ -1,7 +1,9 @@
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import * as Logger from "effect/Logger"
 import * as Option from "effect/Option"
+import * as References from "effect/References"
 import * as Result from "effect/Result"
 import { describe, expect, it, layer } from "@effect/vitest"
 import { Ascii, Compiler, Input, Parser, Token } from "../src/index.js"
@@ -706,6 +708,49 @@ describe("Parser", () => {
       Parser.parse(p, "b", { trace: (e) => events.push(`${e._tag}:${e.name}:${"result" in e ? e.result : ""}`) })
       expect(events).toEqual(["Enter:alt:", "Enter:a:", "Exit:a:Backtrack", "Enter:b:", "Exit:b:Ok", "Exit:alt:Ok"])
     })
+
+    it.effect("collectingTracer logs the trace through Logger after the run", () =>
+      Effect.gen(function* () {
+        const p = Parser.trace(Parser.alt(Parser.trace(a, "a"), Parser.trace(b, "b")), "alt")
+        const collector = Parser.collectingTracer()
+        Parser.parse(p, "b", { trace: collector.tracer })
+        expect(collector.events.map((e) => `${e._tag}:${e.name}`)).toEqual([
+          "Enter:alt",
+          "Enter:a",
+          "Exit:a",
+          "Enter:b",
+          "Exit:b",
+          "Exit:alt"
+        ])
+        const logged: Array<string> = []
+        const capture = Logger.make<unknown, void>(({ logLevel, message }) => {
+          logged.push(`${logLevel}: ${Array.isArray(message) ? message.join(" ") : String(message)}`)
+        })
+        yield* collector.log.pipe(
+          Effect.provide(Logger.layer([capture])),
+          Effect.provideService(References.MinimumLogLevel, "Debug")
+        )
+        expect(logged).toEqual([
+          'Debug: > alt @0 | "b"∅',
+          'Debug:   > a @0 | "b"∅',
+          "Debug:   < a | Backtrack",
+          'Debug:   > b @0 | "b"∅',
+          "Debug:   < b | +1",
+          "Debug: < alt | +1"
+        ])
+      })
+    )
+
+    it.effect("collectingTracer's log is filtered below the minimum log level", () =>
+      Effect.gen(function* () {
+        const collector = Parser.collectingTracer()
+        Parser.parse(Parser.trace(a, "a"), "a", { trace: collector.tracer })
+        const logged: Array<unknown> = []
+        yield* collector.log.pipe(Effect.provide(Logger.layer([Logger.make(({ message }) => logged.push(message))])))
+        expect(collector.events).toHaveLength(2)
+        expect(logged).toEqual([])
+      })
+    )
   })
 
   describe("recovery", () => {

@@ -1,7 +1,9 @@
 import * as Context from "effect/Context"
 import * as Schema from "effect/Schema"
 import * as Effect from "effect/Effect"
+import * as Logger from "effect/Logger"
 import * as Option from "effect/Option"
+import * as References from "effect/References"
 import * as Result from "effect/Result"
 import * as Stream from "effect/Stream"
 import { expect, it } from "@effect/vitest"
@@ -44,6 +46,21 @@ it.effect("guide examples behave as documented", () =>
       Result.succeed({ _tag: "Done", value: "x", offset: 5 })
     )
     expect(Parser.parsePeek(lexeme, "let x = 1", { offset: 0 })).toEqual(Result.succeed([" x = 1", "let"]))
+
+    const pair = Parser.separatedPair(
+      Parser.trace(Ascii.alpha1, "key"),
+      Token.literal("="),
+      Parser.trace(Ascii.digit1, "value")
+    )
+    const collector = Parser.collectingTracer()
+    Parser.parse(pair, "x=1", { trace: collector.tracer })
+    expect(collector.events.length).toBe(4)
+    const traceLines: Array<string> = []
+    yield* collector.log.pipe(
+      Effect.provide(Logger.layer([Logger.make(({ message }) => traceLines.push([message].flat().join(" ")))])),
+      Effect.provideService(References.MinimumLogLevel, "Debug")
+    )
+    expect(traceLines).toEqual(['> key @0 | "x=1"∅', "< key | +1", '> value @2 | "1"∅', "< value | +1"])
 
     class Radix extends Context.Service<Radix, number>()("Radix") {}
     const number = Parser.service(Radix).pipe(

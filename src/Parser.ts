@@ -3206,20 +3206,85 @@ const preview = (state: State<any>, offset: number): string => {
   return `[${offset}/${input.length}]`
 }
 
+/** One line of the indented trace, as {@link consoleTracer} writes it. */
+const formatTraceEvent = (event: TraceEvent): string => {
+  const indent = "  ".repeat(event.depth)
+  if (P.isTagged(event, "Enter"))
+    return `${indent}> ${event.name} @${event.offset} | ${preview(event.state, event.offset)}`
+  const consumed = event.endOffset - event.offset
+  return `${indent}< ${event.name} | ${event.result === "Ok" ? `+${consumed}` : event.result}`
+}
+
 /**
  * A tracer that writes an indented trace to `console.log`, similar to
- * winnow's `debug` feature.
+ * winnow's `debug` feature. To send the trace through Effect's `Logger`
+ * instead, use {@link collectingTracer}.
  *
  * @since 0.1.0
  * @category debugging
  */
 export const consoleTracer = (event: TraceEvent): void => {
-  const indent = "  ".repeat(event.depth)
-  if (P.isTagged(event, "Enter")) {
-    console.log(`${indent}> ${event.name} @${event.offset} | ${preview(event.state, event.offset)}`)
-  } else {
-    const consumed = event.endOffset - event.offset
-    console.log(`${indent}< ${event.name} | ${event.result === "Ok" ? `+${consumed}` : event.result}`)
+  console.log(formatTraceEvent(event))
+}
+
+/**
+ * A tracer that records events instead of writing them, returned by
+ * {@link collectingTracer}.
+ *
+ * @since 0.7.0
+ * @category debugging
+ */
+export interface CollectingTracer {
+  /** The tracer to pass as the `trace` option of a runner. */
+  readonly tracer: (event: TraceEvent) => void
+  /**
+   * The events reported so far, in order. An event's `state` is the live
+   * cursor, which has moved on since: read `offset` and `endOffset` instead.
+   */
+  readonly events: ReadonlyArray<TraceEvent>
+  /**
+   * Logs the trace recorded so far with `Effect.logDebug`, one entry per
+   * event, in the indented format of {@link consoleTracer}. Debug entries are
+   * dropped below the default minimum log level, so lower
+   * `References.MinimumLogLevel` to see them.
+   */
+  readonly log: Effect.Effect<void>
+}
+
+/**
+ * Makes a tracer that records the trace of a run, to log it through Effect's
+ * `Logger` afterwards: the tracer only records each event and its line of
+ * trace, with no I/O inside the parse, and `log` writes them with
+ * `Effect.logDebug`. Use a new one for each run.
+ *
+ * @example
+ * ```ts
+ * import { Effect, References } from "effect"
+ * import { Ascii, Parser } from "@thomasfosterau/effect-parse"
+ *
+ * const number = Parser.trace(Ascii.digit1, "number")
+ * const { tracer, log } = Parser.collectingTracer()
+ * Parser.parse(number, "42", { trace: tracer })
+ *
+ * // logs `> number @0 | "42"∅` then `< number | +2`
+ * Effect.runSync(log.pipe(Effect.provideService(References.MinimumLogLevel, "Debug")))
+ * ```
+ *
+ * @since 0.7.0
+ * @category debugging
+ */
+export const collectingTracer = (): CollectingTracer => {
+  const events: Array<TraceEvent> = []
+  const lines: Array<string> = []
+  return {
+    tracer: (event) => {
+      events.push(event)
+      lines.push(formatTraceEvent(event))
+    },
+    events,
+    log: Effect.suspend(() =>
+      Effect.forEach(lines.slice(), (line) => Effect.logDebug(line), { concurrency: 1, discard: true })
+    )
   }
 }
 

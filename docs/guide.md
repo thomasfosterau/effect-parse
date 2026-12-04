@@ -235,6 +235,31 @@ Parser.parse(Binary.beU32, new DataView(buffer, 4))
 
 Wider typed arrays are viewed in the platform's byte order, which is little endian on all common platforms. So a `Uint16Array` of UTF-16 code units can be parsed with `Text.utf16le`. `Input.fromSource` performs the same conversion.
 
+### Tracing
+
+`Parser.trace(p, name)` reports when `p` is entered and exited, with the offset and outcome, to the tracer given as a runner's `trace` option. `trace: true` writes an indented trace to `console.log`. To send it through Effect's `Logger` instead, record the run with `Parser.collectingTracer()` and log it afterwards; nothing is written while the parser runs:
+
+```ts
+import { Effect, References } from "effect"
+
+const pair = Parser.separatedPair(
+  Parser.trace(Ascii.alpha1, "key"),
+  Token.literal("="),
+  Parser.trace(Ascii.digit1, "value")
+)
+const { tracer, events, log } = Parser.collectingTracer()
+Parser.parse(pair, "x=1", { trace: tracer })
+events.length // 4: an Enter and an Exit for each traced parser
+
+yield * log.pipe(Effect.provideService(References.MinimumLogLevel, "Debug"))
+// > key @0 | "x=1"∅
+// < key | +1
+// > value @2 | "1"∅
+// < value | +1
+```
+
+`log` logs at the `Debug` level, which the default minimum level drops. A run with a tracer is interpreted, so a compiled parser reports its traced parts too.
+
 ## Compiled parsers
 
 Combinators are flexible but run as a tree of closures. The `Compiler` module turns a grammar into fused, specialized code, without changing how it is written or what it returns:
