@@ -1,6 +1,6 @@
 name: Release
 
-# Changesets, split so only publishing waits for approval: `select` picks the
+# Changesets, split so only publishing holds `id-token: write`: `select` picks the
 # mode, `version` opens the "chore: version packages" PR, `build` packs the
 # tarball with a read-only token, and `publish` (the only job in the protected
 # `release` environment with `id-token: write`) publishes that tarball to npm
