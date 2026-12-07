@@ -5,7 +5,7 @@ Read the [README](../README.md) first. Agents should also read [AGENTS.md](../AG
 ## Workflow
 
 - Branch off `trunk` and open a pull request into `trunk`; never commit to `trunk` directly. Open a draft PR as soon as you start, so others can see the work.
-- One PR per change, however large: don't split a change into a PR per slice. It is your job to get the PR green, reviewed and free of conflicts. Rebase onto `origin/trunk` rather than merging `trunk` in; PRs are squash-merged with a conventional prefix (`feat:`, `fix:`, `docs:`, `chore:`, `refactor:`).
+- It is your job to get the PR green, reviewed and free of conflicts. Rebase onto `origin/trunk` rather than merging `trunk` in; PRs are squash-merged with a conventional prefix (`feat:`, `fix:`, `docs:`, `chore:`, `refactor:`).
 - Found something out of scope? File an issue and carry on. Keep issue bodies evergreen: update the body with context, rationale and the proposed fix rather than appending comments.
 - Dependabot keeps dependencies current. Don't update them by hand unless your change needs a newer version or the update is one Dependabot can't make (below).
 
