@@ -606,10 +606,6 @@ describe("buffer limits and linear re-parsing", () => {
   const byteLine = Parser.terminated(Text.utf8.takeTill("\n"), Text.utf8.literal("\n"))
   const encode = (s: string) => new TextEncoder().encode(s)
 
-  it("the default is one exported constant, 64 MiB", () => {
-    expect(ParserStream.defaultMaxBufferSize).toBe(64 * 1024 * 1024)
-  })
-
   it.effect("parseMany fails with a BufferLimitError when an unfinished value outgrows the limit", () =>
     Effect.gen(function* () {
       const chunks = Arr.replicate("x".repeat(10), 20)

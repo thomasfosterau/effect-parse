@@ -470,6 +470,12 @@ export default defineConfig({
         command: "vp check && vp run check && vp run test:unit && vp run check:dist && pnpm audit --audit-level high",
         cache: false
       },
+      // The `latest` CI leg: only what runs on Node, so the Node-independent
+      // gates run once (create's docs/testing.md).
+      "ci:node": {
+        command: "vp run test:unit && vp run check:dist",
+        cache: false
+      },
       // The type gate: `src`, the tests, the examples, the benchmarks and this
       // config under the native, Effect-patched `tsc`. tsconfig.json resolves
       // the package name to `src/`, so it never needs a build first.
