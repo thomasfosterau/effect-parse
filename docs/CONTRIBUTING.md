@@ -21,7 +21,7 @@ Read the [README](../README.md) first. Agents should also read [AGENTS.md](../AG
 | `vp run build` / `vp run check:dist` | `vp pack` to `dist/`; the dist guard (exports, `/*#__PURE__*/`, compiler isolation) |
 | `vp run ci` | Everything CI runs, in order, stopping at the first failure |
 | `vp run test:coverage` | The suite under Istanbul with coverage floors; writes the map `fallow audit` reads |
-| `vp run check:devcontainer` | Builds the dev container and checks `vp` inside it (Docker); CI's `devcontainer` job |
+| `vp run check:devcontainer` | Builds the dev container and checks `vp` inside it (Docker); the Dev container workflow, which runs only when the container's inputs change |
 | `vp run bench*` | Benchmarks over `dist/` (`bench`, `bench:native`, `bench:stream`, `bench:downstream`, …); never in CI |
 
 [Fallow](https://docs.fallow.tools) finds dead code, duplication and complexity. The pre-commit hook runs `vp run fallow:audit` after `vp staged` (it runs `test:coverage` first, since the audit reads the coverage map) and fails on findings your change introduces; pre-existing ones are baselined in `fallow-baselines/`, which you re-save only to shrink. Treat its findings as advice, not dogma; CI doesn't run it.
@@ -56,6 +56,8 @@ Every version lives in the `pnpm-workspace.yaml` catalog; `package.json` uses `c
 - Never reference GitHub issues, PRs or CI runs in code or docs; stable links to external documentation are fine.
 
 ### Tests
+
+The shared [testing policy](https://github.com/thomasfosterau/create/blob/trunk/docs/testing.md) applies: lints and types first, then non-trivial unit tests, then integration tests.
 
 - Tests import from `@effect/vitest` (Vitest plus Effect's test API), never `vitest` or `vite-plus/test`; the ripgrep example, which has no Effect runtime, keeps `vite-plus/test`. A test that runs an Effect is an `it.effect` that yields it (`it.live` where it needs the real clock, `layer(...)` to provide services), never `Effect.runSync` / `runPromise` in a plain `it`. `test/<Module>.test.ts` covers a module; `test/*.types.ts` holds compile-time assertions.
 - Test logic, edge cases and regressions; don't test what the type system already enforces, or trivial code.
