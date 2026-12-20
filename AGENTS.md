@@ -9,7 +9,7 @@ Read [README.md](README.md) and [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) fir
 - Other libraries depend on the exported surface: change it only on purpose, with a changeset.
 - `docs/ARCHITECTURE.md` gives the broad view of the compilers, streaming and syntax trees, and each internal module's header comment the details; read both before changing one.
 - The full suite takes about 90 s; run single files while iterating.
-- Publish only through the Release workflow; there is no publish script. Release-path registry calls go through `vp pm` (`pack`, `publish`, `view`), never `npm` / `pnpm` directly.
+- **Publish only through the Release workflow** (read-only build/pack, isolated OIDC tarball publishing, then a separate tag job). Release-path registry calls go through `vp pm`, never `npm` / `pnpm` directly.
 
 ## Git hooks
 
