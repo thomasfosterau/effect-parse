@@ -81,7 +81,7 @@ const fixed = <A>(size: number, name: string, read: Read<A>): Parser.Parser<A, n
 const readU24 =
   (little: boolean): Read<number> =>
   (b, o) =>
-    little ? b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) : (b[o] << 16) | (b[o + 1] << 8) | b[o + 2]
+    little ? b[o]! | (b[o + 1]! << 8) | (b[o + 2]! << 16) : (b[o]! << 16) | (b[o + 1]! << 8) | b[o + 2]!
 
 const readI24 = (little: boolean): Read<number> => {
   const u = readU24(little)
@@ -106,7 +106,7 @@ const readI128 = (little: boolean): Read<bigint> => {
  * @since 0.1.0
  * @category integers
  */
-export const u8: Parser.Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(1, "u8", (b, o) => b[o])
+export const u8: Parser.Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(1, "u8", (b, o) => b[o]!)
 
 /**
  * A signed byte.
@@ -117,32 +117,32 @@ export const u8: Parser.Parser<number, never, never, Uint8Array> = /*#__PURE__*/
 export const i8: Parser.Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(
   1,
   "i8",
-  (b, o) => (b[o] << 24) >> 24
+  (b, o) => (b[o]! << 24) >> 24
 )
 
 /** @since 0.1.0 @category integers */
 export const beU16: Parser.Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(
   2,
   "beU16",
-  (b, o) => (b[o] << 8) | b[o + 1]
+  (b, o) => (b[o]! << 8) | b[o + 1]!
 )
 /** @since 0.1.0 @category integers */
 export const leU16: Parser.Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(
   2,
   "leU16",
-  (b, o) => b[o] | (b[o + 1] << 8)
+  (b, o) => b[o]! | (b[o + 1]! << 8)
 )
 /** @since 0.1.0 @category integers */
 export const beI16: Parser.Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(
   2,
   "beI16",
-  (b, o) => (((b[o] << 8) | b[o + 1]) << 16) >> 16
+  (b, o) => (((b[o]! << 8) | b[o + 1]!) << 16) >> 16
 )
 /** @since 0.1.0 @category integers */
 export const leI16: Parser.Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(
   2,
   "leI16",
-  (b, o) => ((b[o] | (b[o + 1] << 8)) << 16) >> 16
+  (b, o) => ((b[o]! | (b[o + 1]! << 8)) << 16) >> 16
 )
 /** @since 0.1.0 @category integers */
 export const beU24: Parser.Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(
@@ -172,25 +172,25 @@ export const leI24: Parser.Parser<number, never, never, Uint8Array> = /*#__PURE_
 export const beU32: Parser.Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(
   4,
   "beU32",
-  (b, o) => ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0
+  (b, o) => ((b[o]! << 24) | (b[o + 1]! << 16) | (b[o + 2]! << 8) | b[o + 3]!) >>> 0
 )
 /** @since 0.1.0 @category integers */
 export const leU32: Parser.Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(
   4,
   "leU32",
-  (b, o) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0
+  (b, o) => (b[o]! | (b[o + 1]! << 8) | (b[o + 2]! << 16) | (b[o + 3]! << 24)) >>> 0
 )
 /** @since 0.1.0 @category integers */
 export const beI32: Parser.Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(
   4,
   "beI32",
-  (b, o) => (b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]
+  (b, o) => (b[o]! << 24) | (b[o + 1]! << 16) | (b[o + 2]! << 8) | b[o + 3]!
 )
 /** @since 0.1.0 @category integers */
 export const leI32: Parser.Parser<number, never, never, Uint8Array> = /*#__PURE__*/ fixed(
   4,
   "leI32",
-  (b, o) => b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)
+  (b, o) => b[o]! | (b[o + 1]! << 8) | (b[o + 2]! << 16) | (b[o + 3]! << 24)
 )
 /** @since 0.1.0 @category integers */
 export const beU64: Parser.Parser<bigint, never, never, Uint8Array> = /*#__PURE__*/ fixed(

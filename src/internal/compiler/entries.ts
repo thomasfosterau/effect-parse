@@ -46,6 +46,6 @@ export const isDiagnostic = (
 export const buildsEntries = (p: ParserLike): boolean => {
   const node = nodeOf(p)
   if (isDiagnostic(node) || P.isTagged(node, "Mode")) return buildsEntries(node.self)
-  if (P.isTagged(node, "Seq")) return P.isNumber(node.output) && buildsEntries(node.parsers[node.output])
+  if (P.isTagged(node, "Seq")) return P.isNumber(node.output) && buildsEntries(node.parsers[node.output]!)
   return (P.isTagged(node, "Repeat") || P.isTagged(node, "Separated")) && pairOf(node.self) !== undefined
 }

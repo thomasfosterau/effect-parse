@@ -142,10 +142,10 @@ const required = (regex: Regex): ReadonlyArray<string> | undefined => {
 const requiredConcat = (subs: ReadonlyArray<Regex>): ReadonlyArray<string> | undefined => {
   let best: ReadonlyArray<string> | undefined
   for (let i = 0; i < subs.length; i++) {
-    best = better(best, required(subs[i]))
+    best = better(best, required(subs[i]!))
     let acc: ReadonlyArray<string> | undefined = [""]
     for (let j = i; j < subs.length && acc !== undefined; j++) {
-      const set = exact(subs[j])
+      const set = exact(subs[j]!)
       acc = set === undefined ? undefined : product(acc, set)
       if (acc !== undefined) best = better(best, acc)
     }

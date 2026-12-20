@@ -154,7 +154,7 @@ describe("Expression", () => {
     ]
     lazy.forEach((p, i) =>
       inputs.forEach((input) =>
-        expect(Parser.parse(p, input), `grammar ${i} on "${input}"`).toEqual(Parser.parse(eager[i], input))
+        expect(Parser.parse(p, input), `grammar ${i} on "${input}"`).toEqual(Parser.parse(eager[i]!, input))
       )
     )
   }, 60_000)

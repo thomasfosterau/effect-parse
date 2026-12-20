@@ -134,7 +134,7 @@ export const has = (set: Ranges, c: number): boolean => {
   let hi = set.length - 1
   while (lo <= hi) {
     const mid = (lo + hi) >> 1
-    const range = set[mid]
+    const range = set[mid]!
     if (c < range[0]) hi = mid - 1
     else if (c > range[1]) lo = mid + 1
     else return true

@@ -407,7 +407,7 @@ const utf8Encoder = /*#__PURE__*/ new TextEncoder()
 
 /** Appends `bytes` to `out`. */
 const append = (out: Array<number>, bytes: ArrayLike<number>): void => {
-  for (let i = 0; i < bytes.length; i++) out.push(bytes[i])
+  for (let i = 0; i < bytes.length; i++) out.push(bytes[i]!)
 }
 
 /** Appends a name: its length and its UTF-8 bytes. */

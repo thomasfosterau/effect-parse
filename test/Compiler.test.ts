@@ -277,7 +277,7 @@ describe("compiled examples", () => {
     Array.from({ length: 300 }).forEach((_, i) => {
       const bytes = base.slice()
       const at = Math.floor(random() * bytes.length)
-      bytes[at] = [0x80, 0xc0, 0xe0, 0xed, 0xf0, 0xf5, 0xff, 0x22, 0x5c][i % 9]
+      bytes[at] = [0x80, 0xc0, 0xe0, 0xed, 0xf0, 0xf5, 0xff, 0x22, 0x5c][i % 9]!
       same(p, bytes.subarray(0, i % 3 === 0 ? bytes.length : at + 1))
     })
     const latin = jsonGrammar(Text.latin1)
@@ -306,7 +306,7 @@ describe("compiled examples", () => {
       const bytes = base.slice()
       const at = Math.floor(random() * bytes.length)
       // Lone and misordered surrogates, and units that are not the JSON syntax
-      bytes[at] = [0xd8, 0xdb, 0xdc, 0xdf, 0x00, 0x22, 0x5c][i % 7]
+      bytes[at] = [0xd8, 0xdb, 0xdc, 0xdf, 0x00, 0x22, 0x5c][i % 7]!
       // Cutting after `at` leaves an odd length about half the time: a unit cut in two
       const input = bytes.subarray(0, i % 3 === 0 ? bytes.length : at + 1)
       parsers.forEach((p) => same(p, input))
@@ -882,7 +882,7 @@ describe("compiled combinators", () => {
               p,
               Uint8Array.from(
                 { length: Math.floor(random() * 6) },
-                () => [0x61, 0x30, 0xc3, 0xa9, 0xf0, 0x9f, 0x98, 0x80, 0xff, 0x00, 0x5c][Math.floor(random() * 11)]
+                () => [0x61, 0x30, 0xc3, 0xa9, 0xf0, 0x9f, 0x98, 0x80, 0xff, 0x00, 0x5c][Math.floor(random() * 11)]!
               )
             )
           })
@@ -911,7 +911,7 @@ describe("compiled combinators", () => {
         p,
         Uint8Array.from(
           { length: Math.floor(random() * 7) },
-          () => [1, 2, 0x30, 0x39, 0x41, 0x61, 0x62, 0xff][Math.floor(random() * 8)]
+          () => [1, 2, 0x30, 0x39, 0x41, 0x61, 0x62, 0xff][Math.floor(random() * 8)]!
         )
       )
     })
@@ -925,7 +925,7 @@ describe("compiled combinators", () => {
       [bytes("abcab")],
       [bytes("ba"), bytes("ccc"), bytes("a\xff")],
       // More literals than buckets, sharing them; one of one byte
-      Array.from({ length: 11 }, (_, i) => bytes(["ab", "bc", "ca", "abc", "cab"][i % 5] + "abc"[i % 3])).concat([
+      Array.from({ length: 11 }, (_, i) => bytes(["ab", "bc", "ca", "abc", "cab"][i % 5]! + "abc"[i % 3]!)).concat([
         bytes("\xff")
       ])
     ]
@@ -947,7 +947,7 @@ describe("compiled combinators", () => {
           p,
           Uint8Array.from(
             { length: Math.floor(random() * 90) },
-            () => [0x61, 0x62, 0x63, 0xff][Math.floor(random() * 4)]
+            () => [0x61, 0x62, 0x63, 0xff][Math.floor(random() * 4)]!
           )
         )
       })
@@ -1050,7 +1050,7 @@ describe("compiled combinators", () => {
           p,
           Uint8Array.from(
             { length: Math.floor(random() * 26) },
-            () => [0, 1, 2, 3, 0x7f, 0x80, 0xff][Math.floor(random() * 7)]
+            () => [0, 1, 2, 3, 0x7f, 0x80, 0xff][Math.floor(random() * 7)]!
           )
         )
       })
@@ -1537,7 +1537,7 @@ describe.each(backends)("Compiler.%s", (backend) => {
   it("compiles the parsers inside a combinator", () => {
     // The parsers inside are a `make` (which stays interpreted) and compiled tokens
     const opaque = Parser.make<string>((state) => {
-      if (state.pos < state.end && state.input[state.pos] === "x") return state.input[state.pos++]
+      if (state.pos < state.end && state.input[state.pos] === "x") return state.input[state.pos++]!
       return state.backtrack("Token", ["x"])
     }, "x")
     const p = twin(
@@ -1559,7 +1559,7 @@ describe.each(backends)("Compiler.%s", (backend) => {
     const built: Array<boolean> = []
     const guard = Parser.make<undefined>((state) => {
       const before = state.failureHead
-      const c = state.pos < state.end ? state.input[state.pos] : ""
+      const c = state.pos < state.end ? state.input[state.pos]! : ""
       const r = c >= "0" && c <= "9" ? undefined : state.backtrack("Token", ["a digit"])
       built.push(state.failureHead !== before)
       return r
@@ -1750,7 +1750,7 @@ describe("Parser.run", () => {
   ] as const)(
     "parsePartial agrees compiled on every prefix of JSON (%s)",
     (_, g, encode) => {
-      const docs = ['{"a": [1, -2.5e3, true, null, "x\\n\\u00e9😀\\"q"], "b": {}} ', jsonDocs[3], jsonDocs[7]]
+      const docs = ['{"a": [1, -2.5e3, true, null, "x\\n\\u00e9😀\\"q"], "b": {}} ', jsonDocs[3]!, jsonDocs[7]!]
       const p: Parser.Parser<unknown, never, never, any> = g
       backends.forEach((backend) => {
         const c = twin(p, backend)

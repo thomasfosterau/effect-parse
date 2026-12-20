@@ -225,7 +225,7 @@ describe("Syntax", () => {
       expect([error.start, error.end]).toEqual([4, 7])
       expect(tree.errors).toHaveLength(1)
       const fresh = Parser.parse(list, "[1,2;3]")
-      expect(Result.isFailure(fresh) && fresh.failure.message).toBe(tree.errors[0].message)
+      expect(Result.isFailure(fresh) && fresh.failure.message).toBe(tree.errors[0]!.message)
     })
 
     it("covers trailing input", () => {

@@ -114,7 +114,7 @@ describe("ParseError.message shows a window around the failure", () => {
     const line = `${"a".repeat(100)}!${"b".repeat(100)}`
     const lines = expectFailure(Parser.repeat(a), `first\n${line}\nlast`.replace("first\n", "")).message.split("\n")
     expect(lines[1]).toBe(`1 | …${"a".repeat(60)}!${"b".repeat(59)}…`)
-    expect(lines[2].indexOf("^")).toBe(lines[1].indexOf("!"))
+    expect(lines[2]!.indexOf("^")).toBe(lines[1]!.indexOf("!"))
     const second = expectFailure(Parser.seq(Token.literal("x\n"), Parser.repeat(a)), `x\n${line}\nlast`)
     expect(second.message.split("\n").slice(0, 3)).toEqual([
       "Parse error at line 2, column 101:",
@@ -137,7 +137,7 @@ describe("ParseError.message shows a window around the failure", () => {
     const line = `😀${"a".repeat(59)}é!${"b".repeat(58)}😀😀`
     const lines = expectFailure(Parser.repeat(Token.oneOf("aé😀")), line).message.split("\n")
     expect(lines[1]).toBe(`1 | …${"a".repeat(59)}é!${"b".repeat(58)}😀…`)
-    expect(encodeURIComponent(lines[1])).toContain("%F0%9F%98%80")
+    expect(encodeURIComponent(lines[1]!)).toContain("%F0%9F%98%80")
     const whole = `😀${"a".repeat(58)}é!${"b".repeat(58)}😀`
     expect(expectFailure(Parser.repeat(Token.oneOf("aé😀")), whole).message.split("\n")[1]).toBe(`1 | ${whole}`)
   })

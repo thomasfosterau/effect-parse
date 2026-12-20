@@ -55,10 +55,10 @@ export const nextStop = (site: StopCache, s: State<string>, p: number): number =
   }
   let best = s.end
   for (let i = 0; i < site.chars.length; i++) {
-    const from = memo[2 * i]
-    let at = memo[2 * i + 1]
+    const from = memo[2 * i] ?? -1
+    let at = memo[2 * i + 1] ?? -1
     if (from < 0 || p < from || (at >= 0 && at < p)) {
-      at = s.input.indexOf(site.chars[i], p)
+      at = s.input.indexOf(site.chars[i]!, p)
       memo[2 * i] = p
       memo[2 * i + 1] = at
     }

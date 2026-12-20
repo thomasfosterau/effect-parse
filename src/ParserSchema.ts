@@ -536,7 +536,7 @@ const lookup = (ast: SchemaAST.AST, key: string): unknown => {
   const checks = ast.checks
   if (checks !== undefined) {
     for (let i = checks.length - 1; i >= 0; i--) {
-      const value = checks[i].annotations?.[key]
+      const value = checks[i]!.annotations?.[key]
       if (value !== undefined) return value
     }
   }
@@ -553,8 +553,8 @@ const grammarOf = (ast: SchemaAST.AST): Settings => {
 const isAnnotated = (ast: SchemaAST.AST): boolean => lookup(ast, annotationKey) !== undefined
 
 const withStop = <T>(ctx: Context<T>, text: string | undefined): Context<T> => {
-  if (text === undefined || text === "" || ctx.stop.includes(text[0])) return ctx
-  return { ...ctx, stop: Arr.sort([...ctx.stop.split(""), text[0]], Order.String).join("") }
+  if (text === undefined || text === "" || ctx.stop.includes(text[0]!)) return ctx
+  return { ...ctx, stop: Arr.sort([...ctx.stop.split(""), text[0]!], Order.String).join("") }
 }
 
 const at = <T>(ctx: Context<T>, key: PropertyKey): Context<T> => ({
@@ -607,7 +607,7 @@ const encodedContext = <T>(grammar: Settings, ctx: Context<T>): Context<T> => ({
  * which is what the encoded side is parsed into and printed from.
  */
 const linkTarget = (ast: SchemaAST.AST, links: SchemaAST.Encoding): SchemaAST.AST => {
-  const last = links[links.length - 1]
+  const last = Arr.lastNonEmpty(links)
   let target = SchemaAST.toType(ast)
   for (const link of links) {
     const source = link === last ? SchemaAST.toType(last.to) : link.to
@@ -766,7 +766,7 @@ const decoded = (
   grammar: Settings,
   ctx: Context<AnyParser>
 ): AnyParser => {
-  const from = derive(links[links.length - 1].to, encodedContext(grammar, ctx))
+  const from = derive(Arr.lastNonEmpty(links).to, encodedContext(grammar, ctx))
   return Parser.tryMap(from, decoder(Schema.make<Schema.Codec<unknown>>(linkTarget(ast, links))))
 }
 
@@ -873,7 +873,7 @@ const sequence = (
     let parser: Values
     if (i === n) parser = tail(needSeparator)
     else {
-      const item = items[i]
+      const item = items[i]!
       const head = needSeparator && separator !== undefined ? Parser.preceded(separator, item.parser) : item.parser
       const present = Parser.map(Parser.seq(head, from(i + 1, true)), ([value, out]) => {
         out[i] = value
@@ -894,7 +894,7 @@ const sequenceOf = (ast: SchemaAST.Arrays, grammar: Settings, ctx: Context<AnyPa
   const head = restOf(ast, ctx, "parser")
   const contexts = elementContexts(ast, head, grammar, ctx)
   const items = ast.elements.map((element, i) => ({
-    parser: derive(element, contexts[i]),
+    parser: derive(element, contexts[i]!),
     optional: SchemaAST.isOptional(element)
   }))
   const rest = head === undefined ? undefined : derive(head, at(itemContext(grammar, ctx), items.length))
@@ -906,7 +906,7 @@ const positional = (ast: SchemaAST.Objects, grammar: Settings, ctx: Context<AnyP
   const fields = ast.propertySignatures
   const contexts = fieldContexts(ast, grammar, ctx)
   const items = fields.map((field, i) => ({
-    parser: derive(field.type, contexts[i]),
+    parser: derive(field.type, contexts[i]!),
     optional: SchemaAST.isOptional(field.type)
   }))
   return Parser.map(sequence(items, undefined, separatorOf(grammar, ctx)), (out) =>
@@ -940,7 +940,7 @@ const keyed = (ast: SchemaAST.Objects, grammar: Settings, ctx: Context<AnyParser
   )
   return Parser.flatMap(
     Parser.tryMap(entries, (es: ReadonlyArray<Entry>) => assemble(ast, es)),
-    ([value, absent]) => (absent === undefined ? Parser.succeed(value) : missing[absent])
+    ([value, absent]) => (absent === undefined ? Parser.succeed(value) : missing[absent]!)
   )
 }
 
@@ -1025,7 +1025,7 @@ const unprintable =
 
 /** Encodes a transformation's value and prints its encoded side. */
 const encoded = (ast: SchemaAST.AST, links: SchemaAST.Encoding, grammar: Settings, ctx: Context<Printer>): Printer => {
-  const to = printerOf(links[links.length - 1].to, encodedContext(grammar, ctx))
+  const to = printerOf(Arr.lastNonEmpty(links).to, encodedContext(grammar, ctx))
   const encode = Schema.encodeUnknownResult(Schema.make<Schema.Codec<unknown, unknown>>(linkTarget(ast, links)))
   return (value, out) => {
     const result = encode(value)
@@ -1090,7 +1090,7 @@ const writeAll = (
 ): SchemaIssue.Issue | undefined => {
   for (let i = 0; i < writes.length; i++) {
     if (i > 0) out.push(separator)
-    const issue = writes[i](out)
+    const issue = writes[i]!(out)
     if (issue !== undefined) return issue
   }
   return undefined
@@ -1099,7 +1099,7 @@ const writeAll = (
 const arraysPrinter = (ast: SchemaAST.Arrays, grammar: Settings, ctx: Context<Printer>): Printer => {
   const head = restOf(ast, ctx, "printer")
   const contexts = elementContexts(ast, head, grammar, ctx)
-  const elements = ast.elements.map((element, i) => printerOf(element, contexts[i]))
+  const elements = ast.elements.map((element, i) => printerOf(element, contexts[i]!))
   const rest = head === undefined ? nothing : printerOf(head, at(itemContext(grammar, ctx), elements.length))
   const separator = grammar.separator ?? ""
   return (value: ReadonlyArray<unknown>, out) =>
@@ -1114,7 +1114,7 @@ const positionalPrinter = (ast: SchemaAST.Objects, grammar: Settings, ctx: Conte
   const contexts = fieldContexts(ast, grammar, ctx)
   const fields = ast.propertySignatures.map((field, i) => ({
     name: propertyName(field.name),
-    print: printerOf(field.type, contexts[i])
+    print: printerOf(field.type, contexts[i]!)
   }))
   const separator = grammar.separator ?? ""
   return (value: R.ReadonlyRecord<string | symbol, unknown>, out) =>

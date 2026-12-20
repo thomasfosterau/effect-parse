@@ -205,7 +205,7 @@ const time = (tool: Tool, args: ReadonlyArray<string>): Timing => {
 
 const median = (xs: ReadonlyArray<number>): number => {
   const s = Arr.sort(xs, Order.Number)
-  return s[Math.floor(s.length / 2)]
+  return s[Math.floor(s.length / 2)]!
 }
 
 interface Row {

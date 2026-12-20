@@ -165,7 +165,7 @@ export const make = <A, E, R, I extends Input, const Ops extends ReadonlyArray<O
   // Builds the step from the operand's and the operators' steps, in that
   // order: their own steps when interpreted, compiled ones when compiled
   const build = (steps: ReadonlyArray<Step>) => {
-    const operand = steps[0]
+    const operand = steps[0]!
     const prefixSteps = steps.slice(1, 1 + prefixes.length)
     const postfixSteps = steps.slice(1 + prefixes.length, 1 + prefixes.length + postfixes.length)
     const infixSteps = steps.slice(1 + prefixes.length + postfixes.length)
@@ -180,7 +180,7 @@ export const make = <A, E, R, I extends Input, const Ops extends ReadonlyArray<O
     const tryOps = (state: State<any>, ops: ReadonlyArray<Step>, mustConsume: boolean): number => {
       const start = state.pos
       for (let i = 0; i < ops.length; i++) {
-        const out = ops[i](state)
+        const out = ops[i]!(state)
         if (out !== Fail) {
           // A prefix or postfix operator matching nothing would apply forever
           if (mustConsume && state.pos === start) {
@@ -203,7 +203,7 @@ export const make = <A, E, R, I extends Input, const Ops extends ReadonlyArray<O
       const p = tryOps(state, prefixSteps, true)
       if (p === -2) return Fail
       if (p >= 0) {
-        const op = prefixes[p]
+        const op = prefixes[p]!
         const opOut = matched
         const operandValue = expr(state, op.precedence * 2)
         if (operandValue === Fail) return Fail
@@ -233,7 +233,7 @@ export const make = <A, E, R, I extends Input, const Ops extends ReadonlyArray<O
         const q = tryOps(state, postfixSteps, true)
         if (q === -2) return Fail
         if (q >= 0) {
-          const op = postfixes[q]
+          const op = postfixes[q]!
           if (op.precedence * 2 < minPower) {
             state.rewind(start)
             break
@@ -248,7 +248,7 @@ export const make = <A, E, R, I extends Input, const Ops extends ReadonlyArray<O
           failures.hint(state)
           break
         }
-        const op = infixes[i]
+        const op = infixes[i]!
         const leftPower = op.precedence * 2
         if (leftPower < minPower) {
           state.rewind(start)

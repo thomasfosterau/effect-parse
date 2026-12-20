@@ -269,7 +269,7 @@ describe("Text over bytes", () => {
       asciiCompatible: false,
       decode: (b, i, end) => {
         if (i + 3 >= end) return -2
-        const cp = (b[i] | (b[i + 1] << 8) | (b[i + 2] << 16) | (b[i + 3] << 24)) >>> 0
+        const cp = (b[i]! | (b[i + 1]! << 8) | (b[i + 2]! << 16) | (b[i + 3]! << 24)) >>> 0
         return cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff) ? -1 : cp
       },
       width: () => 4,

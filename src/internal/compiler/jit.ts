@@ -81,7 +81,7 @@ const runtime = {
     // SAFETY: input kind 0 is a string input
     if (s.inputKind === 0) while (i < end && (input as string).charCodeAt(i) < fast) i++
     // SAFETY: `Text` parsers are compiled natively, and so call this, on string (0) and byte (1) inputs only
-    else while (i < end && (input as Uint8Array)[i] < fast) i++
+    else while (i < end && (input as Uint8Array)[i]! < fast) i++
     if (i < end && validate(enc, s, i, end) < 0) {
       s.mode = "Backtrack"
       return Fail
@@ -223,7 +223,7 @@ class Emitter {
   readonly constants: Array<unknown> = []
   private readonly constantIndex = new Map<unknown, number>()
   readonly functions: Array<string> = []
-  private readonly rules = [new Map<ParserLike, string>(), new Map<ParserLike, string>()]
+  private readonly rules: readonly [Map<ParserLike, string>, Map<ParserLike, string>] = [new Map(), new Map()]
   private readonly refs: WeakMap<ParserLike, number>
   /** How many parsers have been inlined (see `countInlined`). */
   private inlined = 0
@@ -633,16 +633,16 @@ class Emitter {
       case "Struct": {
         if (out === null) return node.parsers.map((q) => this.gen(q, false, null, fail, fn, d)).join("")
         const vars = node.parsers.map(() => this.v(fn))
-        const code = node.parsers.map((q, i) => this.gen(q, true, vars[i], fail, fn, d)).join("")
+        const code = node.parsers.map((q, i) => this.gen(q, true, vars[i]!, fail, fn, d)).join("")
         if (node.keys.includes("__proto__")) {
-          return code + `${out}={};` + node.keys.map((k, i) => `${out}[${JSON.stringify(k)}]=${vars[i]};`).join("")
+          return code + `${out}={};` + node.keys.map((k, i) => `${out}[${JSON.stringify(k)}]=${vars[i]!};`).join("")
         }
-        return code + `${out}={${node.keys.map((k, i) => `${JSON.stringify(k)}:${vars[i]}`).join(",")}};`
+        return code + `${out}={${node.keys.map((k, i) => `${JSON.stringify(k)}:${vars[i]!}`).join(",")}};`
       }
       case "SeqWith": {
         if (out === null) return node.parsers.map((q) => this.gen(q, false, null, fail, fn, d)).join("")
         const vars = node.parsers.map(() => this.v(fn))
-        const code = node.parsers.map((q, i) => this.gen(q, true, vars[i], fail, fn, d)).join("")
+        const code = node.parsers.map((q, i) => this.gen(q, true, vars[i]!, fail, fn, d)).join("")
         return code + `${out}=${this.const(node.f)}(${vars.join(",")});`
       }
       case "ZipWith": {
@@ -708,7 +708,7 @@ class Emitter {
     }
     const keep = (i: number) => output === "tuple" || output.includes(i)
     const vars = node.parsers.map((_, i) => (keep(i) ? this.v(fn) : null))
-    const code = node.parsers.map((q, i) => this.gen(q, keep(i), vars[i], fail, fn, d)).join("")
+    const code = node.parsers.map((q, i) => this.gen(q, keep(i), vars[i]!, fail, fn, d)).join("")
     return code + `${out}=[${vars.filter((v) => v !== null).join(",")}];`
   }
 
@@ -724,7 +724,7 @@ class Emitter {
   alt(node: NodeOf<"Alt">, used: boolean, out: string | null, fail: string, fn: Fn, d: number): string {
     const parsers = node.parsers
     if (Arr.isReadonlyArrayEmpty(parsers)) return `${BT}${fail}`
-    if (parsers.length === 1) return this.gen(parsers[0], used, out, fail, fn, d)
+    if (parsers.length === 1) return this.gen(parsers[0]!, used, out, fail, fn, d)
     const firsts = this.kind === 2 ? undefined : parsers.map((q) => this.closure.firsts.of(q))
     const prune = firsts !== undefined && planAlt(firsts) !== undefined
     const st = this.v(fn)
@@ -773,7 +773,7 @@ class Emitter {
     // The cases are known: number them, and run the chosen one inline
     const cases = new Map<ParserLike, number>()
     for (const key of Reflect.ownKeys(node.cases)) {
-      const q = node.cases[key]
+      const q = node.cases[key]!
       if (!cases.has(q)) cases.set(q, cases.size)
     }
     if (node.otherwise !== undefined && !cases.has(node.otherwise)) cases.set(node.otherwise, cases.size)
@@ -1316,7 +1316,7 @@ class Emitter {
     // doesn't occur isn't searched for again, to the end of the input, on every run.
     const search =
       stops.length === 1
-        ? `{p=I.indexOf(${JSON.stringify(String.fromCharCode(stops[0]))},p);if(p<0)p=E}`
+        ? `{p=I.indexOf(${JSON.stringify(String.fromCharCode(stops[0]!))},p);if(p<0)p=E}`
         : `p=R.nextStop(${this.const(new StopCache(stops.map((u) => String.fromCharCode(u))))},$S,p);`
     // A cached search costs more than a plain one, so it waits for a longer run
     const head = stops.length === 1 ? SearchHead : 2 * SearchHead

@@ -23,6 +23,7 @@
     "declaration": true,
     "declarationMap": true,
     "strict": true,
+    "noUncheckedIndexedAccess": true,
     // Optional members are spelled `?: T | undefined` because of this flag: a
     // consumer forwarding an optional of its own must still compile.
     "exactOptionalPropertyTypes": true,

@@ -1270,7 +1270,7 @@ const parseLong = (args: Args, arg: string, cursor: Cursor): void => {
 /** A cluster of short flags (`-inw`), the last of which may take a value (`-A3`, `-A 3`). */
 const parseShort = (args: Args, arg: string, cursor: Cursor): void => {
   for (let j = 1; j < arg.length; j++) {
-    const c = arg[j]
+    const c = arg[j]!
     const flag = byShort.get(c)
     if (flag === undefined) return usage(args, `unrecognized flag -${c}`)
     if (flag.value === undefined) {

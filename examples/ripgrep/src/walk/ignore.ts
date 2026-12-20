@@ -110,7 +110,7 @@ export const decide = (set: RuleSet, relative: string, isDir: boolean): Decision
   if (Arr.isReadonlyArrayEmpty(set.rules)) return undefined
   const bytes = encoder.encode(relative)
   for (let i = set.rules.length - 1; i >= 0; i--) {
-    const rule = set.rules[i]
+    const rule = set.rules[i]!
     if (rule.dirOnly && !isDir) continue
     if (rule.glob.matches(bytes)) return rule.whitelist ? "whitelist" : "ignore"
   }
