@@ -147,6 +147,15 @@ const decodeWith = <T extends Schema.Top>(
     )
   )
 
+/** The call signatures of {@link make}: with a decoded type given as {@link Options.type}, and without one. */
+interface Make {
+  <A, E, S extends Schema.Codec<A, any, any, any>>(
+    parser: Parser.Parser<A, E, never, string>,
+    options: Options<NoInfer<A>> & { readonly type: S }
+  ): Schema.decodeTo<Schema.toType<S>, Schema.String>
+  <A, E>(parser: Parser.Parser<A, E, never, string>, options?: Options<A>): ParserSchema<A>
+}
+
 /**
  * Creates a schema that decodes a string with `parser`, which must consume
  * the whole string.
@@ -158,13 +167,7 @@ const decodeWith = <T extends Schema.Top>(
  * @since 0.1.0
  * @category constructors
  */
-export const make: {
-  <A, E, S extends Schema.Codec<A, any, any, any>>(
-    parser: Parser.Parser<A, E, never, string>,
-    options: Options<NoInfer<A>> & { readonly type: S }
-  ): Schema.decodeTo<Schema.toType<S>, Schema.String>
-  <A, E>(parser: Parser.Parser<A, E, never, string>, options?: Options<A>): ParserSchema<A>
-} = (parser: Parser.Parser<any, any, never, string>, options?: Options<any>): any => {
+export const make: Make = (parser: Parser.Parser<any, any, never, string>, options?: Options<any>): any => {
   const encode = options?.encode
   const description = options?.description
   const type = options?.type
