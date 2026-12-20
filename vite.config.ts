@@ -106,6 +106,32 @@ export default defineConfig({
       "vitest/valid-expect": ["error", { maxArgs: 2 }]
     },
     overrides: [
+      {
+        files: ["scripts/verify-release-artifact.ts"],
+        rules: {
+          "effect/avoid-direct-json": "off",
+          "effect/avoid-native-fetch": "off",
+          "effect/avoid-native-object-helpers": "off",
+          "effect/avoid-node-imports": "off",
+          "effect/avoid-process-env": "off",
+          "effect/avoid-sync-fs": "off",
+          "effect/avoid-try-catch": "off",
+          "effect/avoid-untagged-errors": "off",
+          "effect/casting-awareness": "off",
+          "effect/imperative-loops": "off",
+          "effect/no-length-comparison": "off",
+          "effect/no-runtime-typeof": "off",
+          "effect/no-unsafe-dictionary-type": "off",
+          "effect/prefer-arr-match": "off",
+          "effect/prefer-effect-is": "off",
+          "effect/prefer-option-over-null": "off",
+          "effect/use-command-executor-service": "off",
+          "effect/use-console-service": "off",
+          "effect/use-filesystem-service": "off",
+          "effect/use-path-service": "off",
+          "typescript/no-unsafe-type-assertion": "off"
+        }
+      },
       // `unknown` is the honest type at the interpreter's erased boundary: a
       // step returns the value of whatever parser it runs, a node stores the
       // user callbacks of every parser kind, and the compilers walk nodes
@@ -521,11 +547,6 @@ export default defineConfig({
         command: "vp exec fallow --summary",
         cache: false
       },
-      // The release tarball, after the dist guard: `vp pm pack` (pnpm) rewrites
-      // `catalog:peers` to the published range, and has no `--ignore-scripts`
-      // flag, so lifecycle scripts are turned off through config. Run by the
-      // Release workflow's build job, which uploads `release-artifact/`; its
-      // publish job runs `vp pm publish` on that tarball.
       "release:pack": {
         command: "vp pm pack --pack-destination release-artifact -- --config.ignore-scripts=true",
         dependsOn: ["check:dist"],
@@ -538,6 +559,10 @@ export default defineConfig({
       release: {
         command: ["vp pm publish -r --access public --no-git-checks -- --ignore-scripts", "changeset git-tag"],
         dependsOn: ["check:dist"],
+        cache: false
+      },
+      "release:tag": {
+        command: "changeset git-tag",
         cache: false
       },
       // What `release` would publish, without publishing or tagging.
