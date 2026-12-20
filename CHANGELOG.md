@@ -1,5 +1,11 @@
 # @thomasfosterau/effect-parse
 
+## 0.8.1
+
+### Patch Changes
+
+- [#237](https://github.com/thomasfosterau/effect-parse/pull/237) [`7d1a3e1`](https://github.com/thomasfosterau/effect-parse/commit/7d1a3e10ee565b767e6df397d0a046c9905ed133) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Check indexed parser reads at runtime and make end-of-input handling explicit under `noUncheckedIndexedAccess`.
+
 ## 0.8.0
 
 ### Minor Changes
