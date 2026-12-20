@@ -523,8 +523,24 @@ Schema.toJsonSchemaDocument(Schema.toType(PointText)).schema
 ```
 
 - `Schema.toStandardSchemaV1` validates by parsing. A value that is not a string fails with `Expected string`, and a parse error is one issue at the root path whose message is the rendered `ParseError`.
-- `Schema.toJsonSchemaDocument` describes the encoded side, which is a plain `string`: JSON Schema can't express the grammar, so it has no `pattern`. Annotations on the `ParserSchema`, or a checked string piped into it, don't change that, so if a JSON Schema consumer needs the format, describe it there by hand. The decoded side, `Schema.toType(schema)`, is the source schema for `fromSchema` and exports as that; for `make` it is an opaque declaration, which exports as `{}`.
-- `Arbitrary.schema`, still unstable in Effect, generates decoded values from a `fromSchema` schema, which `Schema.encode` prints; a `make` schema has no arbitrary to derive, so it throws.
+- `Schema.toJsonSchemaDocument` describes the encoded side, which is a plain `string`: JSON Schema can't express the grammar, so it has no `pattern`. Annotations on the `ParserSchema`, or a checked string piped into it, don't change that, so if a JSON Schema consumer needs the format, describe it there by hand. The decoded side, `Schema.toType(schema)`, is the source schema for `fromSchema` and exports as that; for `make` it is the schema given as `type`, or an opaque declaration without one, which exports as `{}`.
+- `Arbitrary.schema`, still unstable in Effect, generates decoded values from a `fromSchema` schema, which `Schema.encode` prints; a `make` schema has no arbitrary to derive unless it is given a `type`, so it throws.
+
+`make` takes the decoded type as a schema with `type`, and its guard and checks then run on the type side, as they do for a `fromSchema` schema: `Schema.is` answers by them, the parser's output is validated against them on decode, and encoding validates the value against them before `encode` sees it.
+
+```ts
+const Typed = ParserSchema.make(
+  Parser.struct({ major: Ascii.decUint, minor: Parser.preceded(Token.literal("."), Ascii.decUint) }),
+  {
+    encode: ({ major, minor }) => `${major}.${minor}`,
+    type: Schema.Struct({ major: Schema.Int, minor: Schema.Int })
+  }
+)
+Schema.is(Typed)({ major: 1, minor: 2 }) // true
+Schema.is(Typed)(42) // false
+```
+
+Without `type` the decoded side is an unchecked declaration: `Schema.is` accepts every value, and encoding hands whatever it is given to `encode`.
 
 ## Unicode text and encodings
 

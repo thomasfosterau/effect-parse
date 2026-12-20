@@ -134,6 +134,16 @@ it.effect("guide examples behave as documented", () =>
     points.forEach((point) => expect(Schema.decodeSync(PointText)(Schema.encodeSync(PointText)(point))).toEqual(point))
     expect(() => Arbitrary.schema(Version)).toThrow("Unable to derive an arbitrary for an unsupported Declaration")
 
+    const Typed = ParserSchema.make(
+      Parser.struct({ major: Ascii.decUint, minor: Parser.preceded(Token.literal("."), Ascii.decUint) }),
+      {
+        encode: ({ major, minor }) => `${major}.${minor}`,
+        type: Schema.Struct({ major: Schema.Int, minor: Schema.Int })
+      }
+    )
+    expect(Schema.is(Typed)({ major: 1, minor: 2 })).toBe(true)
+    expect(Schema.is(Typed)(42)).toBe(false)
+
     class OutOfRange extends Schema.TaggedError<OutOfRange, { readonly brand: unique symbol }>()("OutOfRange", {
       value: Schema.Finite
     }) {}

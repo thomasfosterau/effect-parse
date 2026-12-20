@@ -263,6 +263,34 @@ describe("ParserSchema", () => {
     const Point = Schema.Struct({ at: Version })
     expect(Schema.decodeSync(Point)({ at: "0.1" })).toEqual({ at: { major: 0, minor: 1 } })
   })
+
+  it("validates the decoded type on the type side when one is given", () => {
+    const Typed = ParserSchema.make(
+      Parser.struct({
+        major: Ascii.decUint,
+        minor: Parser.preceded(Token.literal("."), Ascii.decUint)
+      }),
+      {
+        encode: ({ major, minor }) => `${major}.${minor}`,
+        type: Schema.Struct({ major: Schema.Int, minor: Schema.Int })
+      }
+    )
+    expect(Schema.decodeSync(Typed)("1.2")).toEqual({ major: 1, minor: 2 })
+    expect(Schema.encodeSync(Typed)({ major: 3, minor: 4 })).toBe("3.4")
+    const is = Schema.is(Typed)
+    expect(is({ major: 1, minor: 2 })).toBe(true)
+    expect(is({ major: 1.5, minor: 2 })).toBe(false)
+    expect(is(42)).toBe(false)
+    // Encoding validates against the type before the printer sees the value
+    expect(() => Schema.encodeUnknownSync(Typed)(42)).toThrow(/Expected object/)
+    expect(() => Schema.encodeUnknownSync(Typed)({ major: 1.5, minor: 2 })).toThrow(/integer/)
+  })
+
+  it("leaves the type side unchecked without a decoded type", () => {
+    // The documented opt-out: an opaque declaration accepts every value
+    expect(Schema.is(Version)(42)).toBe(true)
+    expect(Schema.is(Version)({ major: 1.5, minor: 2 })).toBe(true)
+  })
 })
 
 describe("Nom", () => {

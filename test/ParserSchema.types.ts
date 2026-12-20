@@ -46,3 +46,13 @@ export const printPoint: (value: {
 )
 // @ts-expect-error: a value of another type
 ParserSchema.toPrinter(Schema.Int)("1")
+
+// `make` with a decoded type: the type side is that schema, so decoding gives its type
+const typed = ParserSchema.make(Ascii.decUint, { type: Schema.Int })
+export const typedDecoded: number = Schema.decodeSync(typed)("7")
+// @ts-expect-error: the decoded type must be the parser's output type
+ParserSchema.make(Ascii.decUint, { type: Schema.String })
+// @ts-expect-error: the printer must take the parser's output type, as without a decoded type
+ParserSchema.make(Ascii.decUint, { type: Schema.Int, encode: (s: string) => s })
+// Without a decoded type the schema is a ParserSchema of the parser's output
+export const untyped: ParserSchema.ParserSchema<number> = ParserSchema.make(Ascii.decUint)
