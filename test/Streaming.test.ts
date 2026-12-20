@@ -11,7 +11,7 @@ import * as Formatter from "effect/Formatter"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
-import { assert, describe, expect, it } from "@effect/vitest"
+import { afterAll, assert, describe, expect, it } from "@effect/vitest"
 import * as Arithmetic from "../examples/arithmetic.js"
 import * as Http from "../examples/http.js"
 import * as Ini from "../examples/ini.js"
@@ -404,8 +404,19 @@ describe("streaming parses", () => {
     })
   })
 
-  it("checked many splits", () => {
-    expect(checked).toBeGreaterThan(15000)
+  // The total is asserted after every test in this block has run, so the
+  // check holds whatever order the tests run in. A thrown tagged error
+  // rather than an expect: expects belong to test blocks.
+  class SplitsCollapsed extends Schema.TaggedError<SplitsCollapsed, { readonly SplitsCollapsed: unique symbol }>()(
+    "SplitsCollapsed",
+    { checked: Schema.Number }
+  ) {
+    override get message(): string {
+      return `only ${this.checked} splits checked; the split-point coverage collapsed`
+    }
+  }
+  afterAll(() => {
+    if (checked <= 15000) throw new SplitsCollapsed({ checked })
   })
 })
 
@@ -537,11 +548,19 @@ describe("incremental parsing", () => {
       })
   )
 
-  // Live: the stream is fed while the parse runs, with a real pause between.
+  // Live: the stream is fed while the parse runs.
   it.live("parses chunks as they arrive", () =>
     Effect.gen(function* () {
       let parsed = 0
-      const element = Text.utf8.decUint.pipe(Parser.tap(() => parsed++))
+      let onSixth!: () => void
+      const sixth = new Promise<void>((resolve) => {
+        onSixth = resolve
+      })
+      const element = Text.utf8.decUint.pipe(
+        Parser.tap(() => {
+          if (++parsed === 6) onSixth()
+        })
+      )
       const list = Parser.separated(element, Text.utf8.literal(","))
       let controller!: ReadableStreamDefaultController<Uint8Array>
       const body = new ReadableStream<Uint8Array>({ start: (c) => void (controller = c) })
@@ -549,8 +568,9 @@ describe("incremental parsing", () => {
       const encode = (s: string) => new TextEncoder().encode(s)
       controller.enqueue(encode("1,2,3,"))
       controller.enqueue(encode("4,5,6,7"))
-      yield* Effect.sleep("10 millis")
-      // The elements received so far were parsed before the stream ended
+      // The elements received so far are parsed before the stream ends: wait
+      // for the sixth, whenever the parse fiber gets to it, not a fixed time
+      yield* Effect.tryPromise(() => sixth).pipe(Effect.timeout("5 seconds"))
       expect(parsed).toBeGreaterThanOrEqual(6)
       controller.enqueue(encode("8,9"))
       controller.close()
@@ -753,21 +773,31 @@ describe("buffer limits and linear re-parsing", () => {
   )
 
   it.effect.each([
-    ["string", (s: string): string | Uint8Array => s, line],
-    ["bytes", (s: string): string | Uint8Array => encode(s), byteLine]
-  ] as const)("a value that never completes is re-parsed in linear time (%s)", ([, make, p]) =>
+    ["string", (s: string): string | Uint8Array => s],
+    ["bytes", (s: string): string | Uint8Array => encode(s)]
+  ] as const)("a value that never completes is re-parsed in linear time (%s)", ([kind, make]) =>
     Effect.gen(function* () {
       // 2 MiB in 1 KiB chunks with no newline took 10 s: every chunk parsed the value again from its start
+      let scanned = 0
+      const scan = (c: string | number) => {
+        scanned++
+        return c !== "\n"
+      }
+      const counting =
+        kind === "string"
+          ? Parser.terminated(Token.takeWhile(scan), Token.literal("\n"))
+          : Parser.terminated(Text.utf8.takeWhile(scan), Text.utf8.literal("\n"))
       const chunk = make("x".repeat(1024))
       const chunks: Array<string | Uint8Array> = Arr.replicate(chunk, 2048)
       chunks.push(make("\n"))
-      const started = performance.now()
       // SAFETY: the chunks are all strings or all `Uint8Array`s, matching the parser given with them
       const out = yield* Stream.fromIterable(chunks).pipe(
-        ParserStream.parseMany(p as Parser.Parser<string, never, never, any>),
+        ParserStream.parseMany(counting as Parser.Parser<string, never, never, any>),
         Stream.runCollect
       )
-      expect(performance.now() - started).toBeLessThan(2000)
+      // Each token is scanned once, however many chunks it arrived in; a value
+      // re-parsed from its start on every chunk would scan them ~2048 times over
+      expect(scanned).toBeLessThan(2 * (2048 * 1024 + 1))
       expect(out).toHaveLength(1)
       expect(out[0]).toHaveLength(2048 * 1024)
     })

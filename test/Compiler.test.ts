@@ -2097,14 +2097,16 @@ describe("a bounded repetition checks progress", () => {
 
   it("a count from the input cannot ask for more elements than the input has tokens", () => {
     // Used to succeed with 16 777 215 elements from 3 bytes, and to throw a RangeError from 4
-    const started = performance.now()
-    const three = Parser.parse(Binary.lengthRepeat(Binary.beU24, Parser.succeed(0)), b(0xff, 0xff, 0xff))
-    const four = Parser.parse(Binary.lengthRepeat(Binary.beU32, Parser.succeed(0)), b(0xff, 0xff, 0xff, 0xff))
+    let elements = 0
+    const element = Parser.tap(Parser.succeed(0), () => elements++)
+    const three = Parser.parse(Binary.lengthRepeat(Binary.beU24, element), b(0xff, 0xff, 0xff))
+    const four = Parser.parse(Binary.lengthRepeat(Binary.beU32, element), b(0xff, 0xff, 0xff, 0xff))
     assert(Result.isFailure(three))
     assert(Result.isFailure(four))
     expect(three.failure.kind).toBe("Assert")
     expect(four.failure.kind).toBe("Assert")
-    expect(performance.now() - started).toBeLessThan(1000)
+    // One attempt at an element each, not 16 777 215: the count is never iterated out
+    expect(elements).toBe(2)
     backends.forEach((backend) => {
       const p = Compiler[backend](Binary.lengthRepeat(Binary.beU32, Parser.opt(Binary.u8)))
       const r = Parser.parse(p, b(0xff, 0xff, 0xff, 0xff, 1, 2, 3))
@@ -2284,10 +2286,9 @@ describe("generated code stays proportional to the grammar", () => {
   it.each(["jit", "wasm"] as const)("a parser used twice by one parent is generated once (%s)", (backend) => {
     const p = doubled(20)
     const compiled = Compiler[backend](p)
-    const started = performance.now()
-    // The first parse compiles: it took 22 s and 160 MB of source on the JIT, and ran wasm out of memory
+    // The first parse compiles: it took 22 s and 160 MB of source on the JIT, and ran wasm out of memory.
+    // The generated source staying small pins "generated once", without a clock
     expect(Result.isFailure(runners.parse(compiled, "b"))).toBe(true)
-    expect(performance.now() - started).toBeLessThan(2000)
     const built = defined(Registry.compiled(compiled, 0))
     expect(built.backend).toBe(backend)
     expect(defined(built.source).length).toBeLessThan(100_000)
@@ -2301,23 +2302,28 @@ describe("generated code stays proportional to the grammar", () => {
 
   it("gives up generating code for a grammar of a hundred thousand distinct parsers", () => {
     /** A tree of distinct parsers: nothing is shared, so nothing can be made a rule. */
+    let leaves = 0
     const tree = (levels: number): Parser.Parser.Any =>
-      levels === 0 ? Parser.map(Token.literal("a"), (x) => x) : Parser.seq(tree(levels - 1), tree(levels - 1))
+      levels === 0 ? Parser.tap(Token.literal("a"), () => leaves++) : Parser.seq(tree(levels - 1), tree(levels - 1))
     const p = tree(16)
     const input = "a".repeat(2 ** 16)
     const expected = runners.parse(p, input)
     expect(Result.isSuccess(expected)).toBe(true)
+    // Each leaf parses one character once: a re-parse shows up in this count, not on a clock
+    expect(leaves).toBe(input.length)
     ;(["jit", "wasm"] as const).forEach((backend) => {
       const compiled = Compiler[backend](p)
-      const started = performance.now()
+      leaves = 0
       expect(Result.isSuccess(runners.parse(compiled, input)), backend).toBe(true)
-      expect(performance.now() - started, backend).toBeLessThan(10_000)
+      expect(leaves, backend).toBe(input.length)
       const built = defined(Registry.compiled(compiled, 0))
       // The closure compiler takes over, and says why
       expect(built.backend, backend).toBe("closure")
       expect(String(built.jitError), backend).toContain("too large to generate code for")
     })
+    leaves = 0
     expect(Result.isSuccess(runners.parse(Compiler.closure(p), input))).toBe(true)
+    expect(leaves).toBe(input.length)
   })
 })
 
