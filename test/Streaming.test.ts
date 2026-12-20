@@ -405,9 +405,12 @@ describe("streaming parses", () => {
   })
 
   // The total is asserted after every test in this block has run, so the
-  // check holds whatever order the tests run in
+  // check holds whatever order the tests run in. A thrown error rather than
+  // an expect: expects belong to test blocks.
   afterAll(() => {
-    expect(checked).toBeGreaterThan(15000)
+    if (checked <= 15000) {
+      throw new Error(`only ${checked} splits checked; the split-point coverage collapsed`)
+    }
   })
 })
 
@@ -561,7 +564,10 @@ describe("incremental parsing", () => {
       controller.enqueue(encode("4,5,6,7"))
       // The elements received so far are parsed before the stream ends: wait
       // for the sixth, whenever the parse fiber gets to it, not a fixed time
-      yield* Effect.promise(() => sixth).pipe(Effect.timeout("5 seconds"))
+      yield* Effect.tryPromise({
+        try: () => sixth,
+        catch: (cause) => new Error(`waiting for the sixth parsed element failed: ${String(cause)}`)
+      }).pipe(Effect.timeout("5 seconds"))
       expect(parsed).toBeGreaterThanOrEqual(6)
       controller.enqueue(encode("8,9"))
       controller.close()
