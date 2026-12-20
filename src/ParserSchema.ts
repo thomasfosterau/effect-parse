@@ -15,7 +15,8 @@
  * by parsing, and `Schema.toJsonSchemaDocument` gives `{ type: "string" }`:
  * JSON Schema can't express the grammar. The decoded side of a
  * {@link fromSchema} schema is the source schema, with its JSON Schema and
- * arbitraries; that of a {@link make} schema is an opaque declaration.
+ * arbitraries; that of a {@link make} schema is the schema given as
+ * {@link Options.type}, or an unchecked declaration without one.
  *
  * @example
  * ```ts
@@ -27,7 +28,10 @@
  *     major: Ascii.decUint,
  *     minor: Parser.preceded(Token.literal("."), Ascii.decUint)
  *   }),
- *   { encode: ({ major, minor }) => `${major}.${minor}` }
+ *   {
+ *     encode: ({ major, minor }) => `${major}.${minor}`,
+ *     type: Schema.Struct({ major: Schema.Int, minor: Schema.Int })
+ *   }
  * )
  *
  * Schema.decodeUnknownSync(Version)("1.2") // { major: 1, minor: 2 }
@@ -91,6 +95,16 @@ export interface Options<A> {
   readonly encode?: (value: A) => string
   /** A description of the decoded type, used by schema tooling. */
   readonly description?: string
+  /**
+   * The decoded type as a schema. Its guard and checks then run on the type
+   * side, as they do for a {@link fromSchema} schema: `Schema.is` answers by
+   * them, the parser's output is validated against them on decode, and
+   * encoding validates the value against them before `encode` sees it.
+   * Without it the type side is unchecked — `Schema.is` accepts every value
+   * and encoding hands whatever it is given to `encode` — so give it
+   * whenever the decoded type can be written as a schema.
+   */
+  readonly type?: Schema.Codec<A, any, any, any>
 }
 
 /**
@@ -137,18 +151,30 @@ const decodeWith = <T extends Schema.Top>(
  * Creates a schema that decodes a string with `parser`, which must consume
  * the whole string.
  *
+ * The decoded side is the schema given as {@link Options.type}, or an
+ * unchecked declaration without one: `Schema.is` then accepts every value
+ * and encoding hands whatever it is given to `encode`.
+ *
  * @since 0.1.0
  * @category constructors
  */
-export const make = <A, E>(parser: Parser.Parser<A, E, never, string>, options?: Options<A>): ParserSchema<A> =>
-  decodeWith(
-    Schema.declare<A>(
-      (_u): _u is A => true,
-      options?.description !== undefined ? { description: options.description } : undefined
-    ),
-    parser,
-    options?.encode === undefined ? undefined : encodeWith(options.encode)
-  )
+export const make: {
+  <A, E, S extends Schema.Codec<A, any, any, any>>(
+    parser: Parser.Parser<A, E, never, string>,
+    options: Options<NoInfer<A>> & { readonly type: S }
+  ): Schema.decodeTo<Schema.toType<S>, Schema.String>
+  <A, E>(parser: Parser.Parser<A, E, never, string>, options?: Options<A>): ParserSchema<A>
+} = (parser: Parser.Parser<any, any, never, string>, options?: Options<any>): any => {
+  const encode = options?.encode
+  const description = options?.description
+  const type = options?.type
+  const declared =
+    type === undefined
+      ? Schema.declare((_u): _u is any => true, description === undefined ? undefined : { description })
+      : Schema.toType(type)
+  const target = type === undefined || description === undefined ? declared : declared.annotate({ description })
+  return decodeWith(target, parser, encode === undefined ? undefined : encodeWith(encode))
+}
 
 // -----------------------------------------------------------------------------
 // Deriving parsers and printers from schemas
