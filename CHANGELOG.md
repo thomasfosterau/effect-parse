@@ -1,5 +1,13 @@
 # @thomasfosterau/effect-parse
 
+## 0.8.0
+
+### Minor Changes
+
+- [#233](https://github.com/thomasfosterau/effect-parse/pull/233) [`99e17fc`](https://github.com/thomasfosterau/effect-parse/commit/99e17fc6b99d5b888384f3a0f02caf054f3f82fa) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Unify streaming chunk buffers and reject mixed input kinds with `ParserStream.ChunkKindError`. Validate `Bits.pattern` counts and ranges, reject fractional syntax edit offsets, and check `parseResponse` buffer limits when the runner is called.
+
+- [#235](https://github.com/thomasfosterau/effect-parse/pull/235) [`da62665`](https://github.com/thomasfosterau/effect-parse/commit/da6266515b2e778fa653c17e82324e1e18d355f0) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - `ParserSchema.make` accepts the decoded type as a schema with `Options.type`. Its guard and checks then run on the type side, as they do for `fromSchema`: `Schema.is` answers by them, the parser's output is validated against them on decode, and encoding validates the value against them before `encode` sees it. Without `type` the decoded side remains an unchecked declaration, now documented as such on `make` and `Options`.
+
 ## 0.7.0
 
 ### Minor Changes
