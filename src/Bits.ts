@@ -178,11 +178,18 @@ export const takeBig = (count: number): Parser<bigint, never, never, BitInput> =
  * Matches `count` bits equal to `pattern` (winnow's `pattern`, nom's bit
  * `tag`).
  *
+ * @throws `RangeError` when the parser is built, if `count` is not a
+ * non-negative integer no more than 53, or `pattern` is not a non-negative
+ * integer below `2 ** count`.
+ *
  * @since 0.1.0
  * @category parsers
  */
 export const pattern = (pattern: number, count: number): Parser<number, never, never, BitInput> => {
   checkCount(count)
+  if (count > 53) throw new RangeError("Bits.pattern: count must be at most 53 bits")
+  checkCount(pattern, "pattern")
+  if (pattern >= 2 ** count) throw new RangeError(`Bits.pattern: pattern must be below 2 ** ${count}`)
   const expected = [`bit pattern ${pattern.toString(2).padStart(count, "0")}`]
   return make((state: State<any>) => {
     const start = state.pos

@@ -213,7 +213,10 @@ describe("deeply nested input reports TooDeep instead of throwing", () => {
   }
   const deep = "{".repeat(100_000)
   const expectTooDeep = (
-    result: Result.Result<unknown, ParseError.ParseError<unknown> | ParserStream.BufferLimitError>
+    result: Result.Result<
+      unknown,
+      ParseError.ParseError<unknown> | ParserStream.BufferLimitError | ParserStream.ChunkKindError
+    >
   ) => {
     if (Result.isSuccess(result)) return assert.fail("expected failure")
     assert(P.isTagged(result.failure, "ParseError"))

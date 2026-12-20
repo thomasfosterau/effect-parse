@@ -56,7 +56,7 @@ import type { Input, Slice, Source } from "./Input.js"
 import { Fail, fromSource, State } from "./Input.js"
 import type { Encoding } from "./Encoding.js"
 import * as ParseError from "./ParseError.js"
-import { labelOf, nodeOf } from "./internal/node.js"
+import { checkCount, labelOf, nodeOf } from "./internal/node.js"
 import { Key } from "./internal/key.js"
 import * as Stack from "./internal/stack.js"
 import type { ErrorInfo, Green, Previous, Segment } from "./internal/syntax.js"
@@ -886,7 +886,9 @@ export const replace = <A, E>(
   text: string
 ): Tree<A, E, string> => {
   const input = tree.input
-  if (start < 0 || end < start || end > input.length) {
+  checkCount(start, "start")
+  checkCount(end, "end")
+  if (end < start || end > input.length) {
     throw new RangeError(`invalid range [${start}, ${end}) of an input of length ${input.length}`)
   }
   return reparse(tree, input.slice(0, start) + text + input.slice(end), {
@@ -930,7 +932,10 @@ const segmentsOf = (oldLength: number, newLength: number, edits: ReadonlyArray<E
   let segments: Array<Segment> = oldLength > 0 ? [{ newStart: 0, oldStart: 0, length: oldLength }] : []
   let length = oldLength
   for (const { newEnd, oldEnd, start } of edits) {
-    if (!(start >= 0 && oldEnd >= start && oldEnd <= length && newEnd >= start)) {
+    checkCount(start, "edit: start")
+    checkCount(oldEnd, "edit: oldEnd")
+    checkCount(newEnd, "edit: newEnd")
+    if (!(oldEnd >= start && oldEnd <= length && newEnd >= start)) {
       throw new RangeError(
         `invalid edit { start: ${start}, oldEnd: ${oldEnd}, newEnd: ${newEnd} } of an input of length ${length}`
       )

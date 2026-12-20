@@ -559,6 +559,39 @@ describe("incremental parsing", () => {
   )
 })
 
+describe("chunk input kinds", () => {
+  it.effect("parseMany and parseAll reject a chunk of a different kind", () =>
+    Effect.gen(function* () {
+      const parser = Token.restOf<Input.Input>()
+      const cases: ReadonlyArray<{
+        readonly chunks: ReadonlyArray<Input.Input>
+        readonly expected: "string" | "bytes" | "array"
+        readonly actual: "string" | "bytes" | "array"
+      }> = [
+        { chunks: ["a", new Uint8Array([98])], expected: "string", actual: "bytes" },
+        { chunks: [new Uint8Array([97]), []], expected: "bytes", actual: "array" },
+        { chunks: [[1], ""], expected: "array", actual: "string" }
+      ]
+      yield* Effect.forEach(
+        cases,
+        ({ chunks, expected, actual }) =>
+          Effect.gen(function* () {
+            const many = yield* Effect.flip(
+              Stream.fromIterable(chunks).pipe(ParserStream.parseMany(parser), Stream.runCollect)
+            )
+            assert(P.isTagged(many, "ChunkKindError"))
+            expect(many).toMatchObject({ expected, actual })
+
+            const all = yield* Effect.flip(Stream.fromIterable(chunks).pipe(ParserStream.parseAll(parser)))
+            assert(P.isTagged(all, "ChunkKindError"))
+            expect(all).toMatchObject({ expected, actual })
+          }),
+        { discard: true }
+      )
+    })
+  )
+})
+
 describe("parseReadable and parseResponse", () => {
   const json = jsonGrammar(Text.utf8)
   const doc = { a: [1, 2.5, "é😀"], b: { c: null, d: true } }
@@ -711,6 +744,7 @@ describe("buffer limits and linear re-parsing", () => {
       ;[0, -1, Number.NaN].forEach((maxBufferSize) => {
         expect(() => ParserStream.parseMany(Stream.make("a\n"), line, { maxBufferSize })).toThrow(RangeError)
         expect(() => ParserStream.parseAll(Stream.make("a\n"), line, { maxBufferSize })).toThrow(RangeError)
+        expect(() => ParserStream.parseResponse(new Response("a\n"), byteLine, { maxBufferSize })).toThrow(RangeError)
       })
       expect(
         yield* Stream.make("a\n").pipe(ParserStream.parseMany(line, { maxBufferSize: Infinity }), Stream.runCollect)
