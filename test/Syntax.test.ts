@@ -361,6 +361,20 @@ describe("Syntax", () => {
       expect(() => Syntax.replace(tree, 3, 1, "")).toThrow(RangeError)
     })
 
+    it("rejects fractional edit offsets", () => {
+      const tree = Syntax.parse(list, "[1,2]")
+      const edits = [
+        [{ start: 1.5, oldEnd: 2, newEnd: 2 }, "invalid edit: start"],
+        [{ start: 1, oldEnd: 1.5, newEnd: 2 }, "invalid edit: oldEnd"],
+        [{ start: 1, oldEnd: 1, newEnd: 1.5 }, "invalid edit: newEnd"]
+      ] as const
+      edits.forEach(([edit, message]) => {
+        expect(() => Syntax.reparse(tree, "[1,2]", edit)).toThrow(message)
+      })
+      expect(() => Syntax.replace(tree, 1.5, 2, "x")).toThrow("invalid start")
+      expect(() => Syntax.replace(tree, 1, 2.5, "x")).toThrow("invalid end")
+    })
+
     it("re-parses ERROR nodes and the errors they hold", () => {
       const tree = Syntax.parse(Json.json, "[1, tru, 3]")
       const fixed = Syntax.replace(tree, 7, 7, "e")

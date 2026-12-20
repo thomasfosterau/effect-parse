@@ -66,6 +66,29 @@ export type Chunkable = string | Uint8Array | ReadonlyArray<unknown>
 export const defaultMaxBufferSize: number = 64 * 1024 * 1024
 
 /**
+ * A stream changed input kind between chunks. Every chunk in one run must be
+ * all strings, all bytes or all arrays.
+ *
+ * @since 0.8.0
+ * @category errors
+ */
+export class ChunkKindError
+  extends /*#__PURE__*/ Schema.TaggedError<ChunkKindError, { readonly ChunkKindError: unique symbol }>()(
+    "ChunkKindError",
+    {
+      /** The input kind established by the first chunk. */
+      expected: /*#__PURE__*/ Schema.Literals(["string", "bytes", "array"]),
+      /** The input kind of the rejected chunk. */
+      actual: /*#__PURE__*/ Schema.Literals(["string", "bytes", "array"])
+    }
+  )
+{
+  override get message(): string {
+    return `expected ${this.expected} chunks, but received ${this.actual} chunks`
+  }
+}
+
+/**
  * A stream runner would have buffered more than its `maxBufferSize`: `size`
  * tokens against a limit of `limit`. It is a different failure from a
  * `ParseError`: the input is too large, not malformed (an HTTP server
@@ -181,19 +204,21 @@ const limitIn = <R>(option: number | undefined, context: Context.Context<R>): nu
  */
 const BackoffThreshold = 64 * 1024
 
+type ChunkKind = 0 | 1 | 2
+
+const kindOf = (chunk: Chunkable): ChunkKind => (P.isString(chunk) ? 0 : chunk instanceof Uint8Array ? 1 : 2)
+
+const kindName = (kind: ChunkKind): "string" | "bytes" | "array" =>
+  kind === 0 ? "string" : kind === 1 ? "bytes" : "array"
+
 /**
- * The input `parseMany` has not consumed yet: what is left of the chunks
- * after the values parsed from them, which is one unfinished value.
- *
- * Appending is amortized constant time per token: text is concatenated (a
- * rope until it is parsed), bytes go into a buffer that doubles, and
+ * The chunks held by a stream runner. Appending is amortized constant time
+ * per token: text is concatenated, bytes go into a buffer that doubles, and
  * elements are pushed. Bytes that a parse has seen are never overwritten,
- * since the values parsed from them may be views of the buffer
- * (`Token.take` returns a `subarray`): the buffer is only ever appended to
- * past its end, or replaced by a larger one.
+ * since values parsed from them may be views of the buffer.
  */
-class Pending<I extends Chunkable> {
-  private kind: 0 | 1 | 2 | undefined
+class ChunkBuffer<I extends Chunkable> {
+  private current: ChunkKind | undefined
   private text = ""
   private bytes: Uint8Array = new Uint8Array(0)
   /** Where the unconsumed bytes start and end in `bytes`, and how far `bytes` may be written. */
@@ -201,29 +226,31 @@ class Pending<I extends Chunkable> {
   private end = 0
   private capacity = 0
   private items: Array<unknown> = []
-  /** The unconsumed size at the last attempt that ran out of input, or 0 when none is outstanding. */
-  private attempted = 0
+
+  get kind(): ChunkKind | undefined {
+    return this.current
+  }
 
   /** The number of unconsumed tokens. */
   get size(): number {
-    return this.kind === 1 ? this.end - this.start : this.kind === 2 ? this.items.length : this.text.length
+    return this.current === 1 ? this.end - this.start : this.current === 2 ? this.items.length : this.text.length
   }
 
   get isEmpty(): boolean {
-    return this.kind === undefined
+    return this.current === undefined
   }
 
-  append(chunk: I): void {
-    if (P.isString(chunk)) {
-      this.kind ??= 0
-      this.text += chunk
-    } else if (chunk instanceof Uint8Array) {
-      this.kind ??= 1
-      this.appendBytes(chunk)
-    } else {
-      this.kind ??= 2
-      for (let i = 0; i < chunk.length; i++) this.items.push(chunk[i])
+  append(chunk: I): ChunkKindError | undefined {
+    const kind = kindOf(chunk)
+    const current = this.current
+    if (current !== undefined && current !== kind) {
+      return new ChunkKindError({ expected: kindName(current), actual: kindName(kind) })
     }
+    this.current = kind
+    if (P.isString(chunk)) this.text += chunk
+    else if (chunk instanceof Uint8Array) this.appendBytes(chunk)
+    else for (let i = 0; i < chunk.length; i++) this.items.push(chunk[i])
+    return undefined
   }
 
   private appendBytes(chunk: Uint8Array): void {
@@ -252,31 +279,37 @@ class Pending<I extends Chunkable> {
 
   /** The unconsumed input. */
   input(): I {
-    if (this.kind === 1) {
-      // SAFETY: `kind` 1 is set by the first chunk being a `Uint8Array`, so `I` is `Uint8Array`
+    if (this.current === 1) {
+      // SAFETY: `current` 1 is set only by `Uint8Array` chunks
       return this.bytes.subarray(this.start, this.end) as I
     }
-    if (this.kind === 2) {
+    if (this.current === 2) {
       const items: Chunkable = this.items
-      // SAFETY: `kind` 2 is set by the first chunk being an array, so `I` is an array of the items' type
+      // SAFETY: `current` 2 is set only by array chunks
       return items as I
     }
-    // SAFETY: `kind` 0 is set by the first chunk being a string, so `I` is `string`
+    // SAFETY: `current` 0 is set only by string chunks; no chunk has the empty string as a placeholder
     return this.text as I
   }
 
   /** Drops the first `count` tokens, which values were parsed from. */
   consume(count: number): void {
     if (count === 0) return
-    if (this.kind === 1) this.start += count
+    if (this.current === 1) this.start += count
     // A new array: the one parsed is the `input` of the state that read it
-    else if (this.kind === 2) this.items = this.items.slice(count)
+    else if (this.current === 2) this.items = this.items.slice(count)
     else this.text = this.text.slice(count)
   }
+}
+
+class Pending<I extends Chunkable> {
+  readonly buffer = new ChunkBuffer<I>()
+  /** The unconsumed size at the last attempt that ran out of input, or 0 when none is outstanding. */
+  private attempted = 0
 
   /** Records whether the attempt just made left an unfinished value. */
   attemptedWith(unfinished: boolean): void {
-    this.attempted = unfinished ? this.size : 0
+    this.attempted = unfinished ? this.buffer.size : 0
   }
 
   /**
@@ -291,7 +324,7 @@ class Pending<I extends Chunkable> {
    */
   due(): boolean {
     const attempted = this.attempted
-    return this.kind !== 0 || attempted <= BackoffThreshold || this.size - attempted >= attempted >>> 3
+    return this.buffer.kind !== 0 || attempted <= BackoffThreshold || this.buffer.size - attempted >= attempted >>> 3
   }
 }
 
@@ -363,19 +396,19 @@ export const parseMany: {
     options?: ParseManyOptions<I>
   ): <E0, R0>(
     self: Stream.Stream<Source<I>, E0, R0>
-  ) => Stream.Stream<A, E0 | ParseError.ParseError<E> | BufferLimitError, R0 | R>
+  ) => Stream.Stream<A, E0 | ParseError.ParseError<E> | BufferLimitError | ChunkKindError, R0 | R>
   <I extends Chunkable, E0, R0, A, E, R>(
     self: Stream.Stream<Source<NoInfer<I>>, E0, R0>,
     parser: Parser<A, E, R, I>,
     options?: ParseManyOptions<I>
-  ): Stream.Stream<A, E0 | ParseError.ParseError<E> | BufferLimitError, R0 | R>
+  ): Stream.Stream<A, E0 | ParseError.ParseError<E> | BufferLimitError | ChunkKindError, R0 | R>
 } = /*#__PURE__*/ dual(
   (args) => Stream.isStream(args[0]),
   <I extends Chunkable, E0, R0, A, E, R>(
     self: Stream.Stream<Source<I>, E0, R0>,
     parser: Parser<A, E, R, I>,
     options?: ParseManyOptions<I>
-  ): Stream.Stream<A, E0 | ParseError.ParseError<E> | BufferLimitError, R0 | R> => {
+  ): Stream.Stream<A, E0 | ParseError.ParseError<E> | BufferLimitError | ChunkKindError, R0 | R> => {
     const option = optionLimit(options)
     return Stream.unwrap(
       Effect.map(Effect.context<never>(), (services) => {
@@ -384,15 +417,15 @@ export const parseMany: {
         const pending = new Pending<I>()
         // The checkpoints of the unfinished value, keyed by offsets into the unconsumed input
         const checkpoints = new Resume.Checkpoints()
-        if (options?.empty !== undefined) pending.append(fromSource<I>(options.empty))
+        if (options?.empty !== undefined) pending.buffer.append(fromSource<I>(options.empty))
 
         const drain = (
           context: any,
           partial: boolean
-        ): Effect.Effect<Array<A>, ParseError.ParseError<E> | BufferLimitError> => {
+        ): Effect.Effect<Array<A>, ParseError.ParseError<E> | BufferLimitError | ChunkKindError> => {
           const out: Array<A> = []
-          if (pending.isEmpty) return Effect.succeed(out)
-          const input = pending.input()
+          if (pending.buffer.isEmpty) return Effect.succeed(out)
+          const input = pending.buffer.input()
           // One state for the whole buffer, reset before each value
           const state = new State(input)
           let offset = 0
@@ -413,7 +446,7 @@ export const parseMany: {
           }
           // Consuming input moves the offsets the checkpoints are keyed by
           if (offset > 0) checkpoints.clear()
-          pending.consume(offset)
+          pending.buffer.consume(offset)
           pending.attemptedWith(offset < input.length)
           // Only what no value consumed counts: an unfinished value larger than the limit
           const size = input.length - offset
@@ -422,11 +455,14 @@ export const parseMany: {
 
         const feed = (source: Source<I>) =>
           Effect.flatMap(Effect.context<R>(), (context) =>
-            Effect.suspend((): Effect.Effect<Array<A>, ParseError.ParseError<E> | BufferLimitError> => {
-              pending.append(fromSource<I>(source))
-              // Over the limit, parse whatever the back-off says, so that complete values are not counted
-              return pending.due() || pending.size > limit ? drain(context, true) : Effect.succeed([])
-            })
+            Effect.suspend(
+              (): Effect.Effect<Array<A>, ParseError.ParseError<E> | BufferLimitError | ChunkKindError> => {
+                const error = pending.buffer.append(fromSource<I>(source))
+                if (error !== undefined) return Effect.fail(error)
+                // Over the limit, parse whatever the back-off says, so that complete values are not counted
+                return pending.due() || pending.buffer.size > limit ? drain(context, true) : Effect.succeed([])
+              }
+            )
           )
 
         const finish = Effect.flatMap(Effect.context<R>(), (context) => Effect.suspend(() => drain(context, false)))
@@ -449,11 +485,7 @@ export const parseMany: {
  * starting over.
  */
 class Incremental<A, E, I extends Chunkable> {
-  private kind: 0 | 1 | 2 | undefined
-  private text = ""
-  private bytes = new Uint8Array(0)
-  private items: Array<unknown> = []
-  private length = 0
+  readonly buffer = new ChunkBuffer<I>()
   private readonly resume = new Resume.Checkpoints()
   /** The input length at the last attempt, and where that attempt ran out of input. */
   private attempted = 0
@@ -467,70 +499,28 @@ class Incremental<A, E, I extends Chunkable> {
     private readonly context: Context.Context<never>,
     empty: I | undefined
   ) {
-    if (empty !== undefined) this.append(empty)
+    if (empty !== undefined) this.buffer.append(empty)
   }
 
-  private append(chunk: I): void {
-    if (P.isString(chunk)) {
-      this.kind ??= 0
-      this.text += chunk
-      this.length += chunk.length
-    } else if (chunk instanceof Uint8Array) {
-      this.kind ??= 1
-      const needed = this.length + chunk.length
-      if (needed > this.bytes.length) {
-        // Grow geometrically, so appending costs amortized constant time per byte
-        const grown = new Uint8Array(Math.max(needed, this.bytes.length * 2, 4096))
-        grown.set(this.bytes.subarray(0, this.length))
-        this.bytes = grown
-      }
-      this.bytes.set(chunk, this.length)
-      this.length = needed
-    } else {
-      this.kind ??= 2
-      for (let i = 0; i < chunk.length; i++) this.items.push(chunk[i])
-      this.length = this.items.length
-    }
-  }
-
-  private input(): I {
-    if (this.kind === 1) {
-      // SAFETY: `kind` 1 is set by the first chunk being a `Uint8Array`, so `I` is `Uint8Array`
-      return this.bytes.subarray(0, this.length) as I
-    }
-    if (this.kind === 2) {
-      // Items are only appended between attempts, after each state has read its `end`
-      const items: Chunkable = this.items
-      // SAFETY: `kind` 2 is set by the first chunk being an array, so `I` is an array of the items' type
-      return items as I
-    }
-    // SAFETY: `kind` 0 means the first chunk was a string, so `I` is `string`; while `kind` is unset (no
-    // chunk arrived) `I` is unknown and the empty string stands for the empty input
-    return this.text as I
-  }
-
-  /** The tokens held: the whole input so far. */
-  get size(): number {
-    return this.length
-  }
-
-  push(chunk: I): void {
-    if (isEmptyUnits(chunk)) return
-    this.append(chunk)
-    if (this.settled !== undefined) return
+  push(chunk: I): ChunkKindError | undefined {
+    const error = this.buffer.append(chunk)
+    if (error !== undefined) return error
+    if (isEmptyUnits(chunk)) return undefined
+    if (this.settled !== undefined) return undefined
     // The first attempt waits for a second chunk: an input that arrives in
     // one chunk (most small responses) is parsed once, by `finish`, instead
     // of once in partial mode and again in complete mode, since a repetition
     // that completes without resuming keeps no checkpoint
-    if (++this.pushed === 1) return
+    if (++this.pushed === 1) return undefined
     // An attempt re-reads what the last one could not finish, from `restart`;
     // waiting until at least half as much new input has arrived keeps the
     // total work linear in the input. Strings are also copied when they are
     // flattened, so they wait for a fraction of the whole input too.
-    const added = this.length - this.attempted
-    if (added < (this.attempted - this.restart) / 2) return
-    if (this.kind === 0 && added < this.attempted / 8) return
+    const added = this.buffer.size - this.attempted
+    if (added < (this.attempted - this.restart) / 2) return undefined
+    if (this.buffer.kind === 0 && added < this.attempted / 8) return undefined
     this.attempt()
+    return undefined
   }
 
   /**
@@ -543,10 +533,10 @@ class Incremental<A, E, I extends Chunkable> {
   }
 
   private attempt(): void {
-    const state = new State(this.input(), { partial: true, context: this.context })
+    const state = new State(this.buffer.input(), { partial: true, context: this.context })
     state.resume = this.resume
     const a = this.step(state)
-    this.attempted = this.length
+    this.attempted = this.buffer.size
     if (a !== Fail) {
       this.settled = { value: a, pos: state.pos }
     } else if (state.mode === "Incomplete") {
@@ -559,11 +549,11 @@ class Incremental<A, E, I extends Chunkable> {
   finish(): Effect.Effect<A, ParseError.ParseError<E>> {
     const settled = this.settled
     if (settled !== undefined && settled !== "failed") {
-      if (settled.pos === this.length) return Effect.succeed(settled.value)
+      if (settled.pos === this.buffer.size) return Effect.succeed(settled.value)
     } else if (settled === undefined) {
       // The last attempt, in complete mode, resumes from the checkpoints too;
       // with no attempt before it, it is an ordinary parse
-      const state = new State(this.input(), { context: this.context })
+      const state = new State(this.buffer.input(), { context: this.context })
       const resumable = this.attempted > 0
       if (resumable) state.resume = this.resume
       const a = this.step(state, resumable)
@@ -571,7 +561,7 @@ class Incremental<A, E, I extends Chunkable> {
     }
     // The error comes from an ordinary parse of the whole input, so it is the
     // same as if the input had been parsed in one go
-    const all = this.input()
+    const all = this.buffer.input()
     const state = new State(all, { context: this.context })
     const a = Stack.run(this.parser.step, state)
     if (a !== Fail && state.pos === state.end) return Effect.succeed(a)
@@ -614,19 +604,19 @@ export const parseAll: {
     options?: ParseManyOptions<I>
   ): <E0, R0>(
     self: Stream.Stream<Source<I>, E0, R0>
-  ) => Effect.Effect<A, E0 | ParseError.ParseError<E> | BufferLimitError, R0 | R>
+  ) => Effect.Effect<A, E0 | ParseError.ParseError<E> | BufferLimitError | ChunkKindError, R0 | R>
   <I extends Chunkable, E0, R0, A, E, R>(
     self: Stream.Stream<Source<NoInfer<I>>, E0, R0>,
     parser: Parser<A, E, R, I>,
     options?: ParseManyOptions<I>
-  ): Effect.Effect<A, E0 | ParseError.ParseError<E> | BufferLimitError, R0 | R>
+  ): Effect.Effect<A, E0 | ParseError.ParseError<E> | BufferLimitError | ChunkKindError, R0 | R>
 } = /*#__PURE__*/ dual(
   (args) => Stream.isStream(args[0]),
   <I extends Chunkable, E0, R0, A, E, R>(
     self: Stream.Stream<Source<I>, E0, R0>,
     parser: Parser<A, E, R, I>,
     options?: ParseManyOptions<I>
-  ): Effect.Effect<A, E0 | ParseError.ParseError<E> | BufferLimitError, R0 | R> => {
+  ): Effect.Effect<A, E0 | ParseError.ParseError<E> | BufferLimitError | ChunkKindError, R0 | R> => {
     const option = optionLimit(options)
     return Effect.flatMap(Effect.context<R>(), (context) =>
       Effect.suspend(() => {
@@ -635,18 +625,18 @@ export const parseAll: {
         const incremental = new Incremental(parser, context, empty)
         return Effect.flatMap(
           Stream.runForEach(self, (source) =>
-            Effect.suspend(() => {
+            Effect.suspend((): Effect.Effect<void, BufferLimitError | ChunkKindError> => {
               const chunk = fromSource<I>(source)
               // Checked before the chunk is copied in: the whole input is held, so all of it counts
-              const size = incremental.size + chunk.length
+              const size = incremental.buffer.size + chunk.length
               if (size > limit) return Effect.fail(new BufferLimitError({ limit, size }))
-              incremental.push(chunk)
-              return Effect.void
+              const error = incremental.push(chunk)
+              return error === undefined ? Effect.void : Effect.fail(error)
             })
           ),
           () =>
             Effect.suspend(() => {
-              const size = incremental.size
+              const size = incremental.buffer.size
               return Effect.andThen(Effect.annotateCurrentSpan({ maxBufferSize: limit, size }), incremental.finish())
             })
         )
@@ -699,19 +689,21 @@ export const parseReadable: {
   <A, E, R>(
     parser: Parser<A, E, R, Uint8Array>,
     options?: BufferOptions
-  ): (self: ReadableStream<BinaryInput>) => Effect.Effect<A, ParseError.ParseError<E> | ReadError | BufferLimitError, R>
+  ): (
+    self: ReadableStream<BinaryInput>
+  ) => Effect.Effect<A, ParseError.ParseError<E> | ReadError | BufferLimitError | ChunkKindError, R>
   <A, E, R>(
     self: ReadableStream<BinaryInput>,
     parser: Parser<A, E, R, Uint8Array>,
     options?: BufferOptions
-  ): Effect.Effect<A, ParseError.ParseError<E> | ReadError | BufferLimitError, R>
+  ): Effect.Effect<A, ParseError.ParseError<E> | ReadError | BufferLimitError | ChunkKindError, R>
 } = /*#__PURE__*/ dual(
   isDataFirst,
   <A, E, R>(
     self: ReadableStream<BinaryInput>,
     parser: Parser<A, E, R, Uint8Array>,
     options?: BufferOptions
-  ): Effect.Effect<A, ParseError.ParseError<E> | ReadError | BufferLimitError, R> =>
+  ): Effect.Effect<A, ParseError.ParseError<E> | ReadError | BufferLimitError | ChunkKindError, R> =>
     parseAll(
       Stream.fromReadableStream({ evaluate: () => self, onError: (cause) => new ReadError({ cause }) }),
       parser,
@@ -763,25 +755,27 @@ export const parseResponse: {
   <A, E, R>(
     parser: Parser<A, E, R, Uint8Array>,
     options?: BufferOptions
-  ): (self: Response) => Effect.Effect<A, ParseError.ParseError<E> | ReadError | BufferLimitError, R>
+  ): (self: Response) => Effect.Effect<A, ParseError.ParseError<E> | ReadError | BufferLimitError | ChunkKindError, R>
   <A, E, R>(
     self: Response,
     parser: Parser<A, E, R, Uint8Array>,
     options?: BufferOptions
-  ): Effect.Effect<A, ParseError.ParseError<E> | ReadError | BufferLimitError, R>
+  ): Effect.Effect<A, ParseError.ParseError<E> | ReadError | BufferLimitError | ChunkKindError, R>
 } = /*#__PURE__*/ dual(
   isDataFirst,
   <A, E, R>(
     self: Response,
     parser: Parser<A, E, R, Uint8Array>,
     options?: BufferOptions
-  ): Effect.Effect<A, ParseError.ParseError<E> | ReadError | BufferLimitError, R> =>
-    Effect.flatMap(Effect.context<never>(), (services) => {
-      const limit = limitIn(optionLimit(options), services)
+  ): Effect.Effect<A, ParseError.ParseError<E> | ReadError | BufferLimitError | ChunkKindError, R> => {
+    const option = optionLimit(options)
+    return Effect.flatMap(Effect.context<never>(), (services) => {
+      const limit = limitIn(option, services)
       const size = declaredLength(self)
       if (size !== undefined && size > limit) return Effect.fail(new BufferLimitError({ limit, size }))
       return parseReadable(self.body ?? new ReadableStream<Uint8Array>({ start: (c) => c.close() }), parser, {
         maxBufferSize: limit
       })
     }).pipe(Effect.withSpan("ParserStream.parseResponse", { attributes: { status: self.status } }))
+  }
 )

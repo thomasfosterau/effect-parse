@@ -194,6 +194,16 @@ describe("Bits", () => {
     expect(err.expected).toEqual(["bit pattern 101"])
   })
 
+  it("pattern validates its count and range", () => {
+    expect(() => Bits.pattern(0, 54)).toThrow("Bits.pattern: count must be at most 53 bits")
+    ;[-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 53].forEach((pattern) => {
+      expect(() => Bits.pattern(pattern, 53)).toThrow("invalid pattern")
+    })
+    expect(() => Bits.pattern(8, 3)).toThrow("Bits.pattern: pattern must be below 2 ** 3")
+    expect(() => Bits.pattern(1, 0)).toThrow("Bits.pattern: pattern must be below 2 ** 0")
+    expectSuccess(Bits.bits(Bits.pattern(2 ** 53 - 1, 53)), b(0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xf8), 2 ** 53 - 1)
+  })
+
   it("alternatives backtrack at bit granularity", () => {
     const p = Bits.bits(
       Parser.seq(Bits.take(1), Parser.alt(Bits.pattern(0b11, 2), Bits.pattern(0b10, 2)), Bits.take(5))
