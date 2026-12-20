@@ -65,6 +65,18 @@ jobs:
           key: vp-task-v2-${{ runner.os }}-node-${{ matrix.node }}-${{ github.sha }}
           restore-keys: |
             vp-task-v2-${{ runner.os }}-node-${{ matrix.node }}-
+      - name: Install ripgrep 14.1.0
+        run: |
+          curl -fsSL --output /tmp/ripgrep.tar.gz https://github.com/BurntSushi/ripgrep/releases/download/14.1.0/ripgrep-14.1.0-x86_64-unknown-linux-musl.tar.gz
+          echo "f84757b07f425fe5cf11d87df6644691c644a5cd2348a2c670894272999d3ba7  /tmp/ripgrep.tar.gz" | sha256sum --check
+          tar -xzf /tmp/ripgrep.tar.gz -C /tmp
+          export PATH="/tmp/ripgrep-14.1.0-x86_64-unknown-linux-musl:$PATH"
+          echo "/tmp/ripgrep-14.1.0-x86_64-unknown-linux-musl" >> "$GITHUB_PATH"
+          rg --version | grep -q '^ripgrep 14\.1\.'
+      - name: Build dist for the parallel-search tests
+        run: |
+          vp run build
+          test -f dist/index.js
       - name: CI
         # Format, lint and type checks don't depend on Node: the latest leg runs only ci:node.
         run: vp run ${{ matrix.node == 'lts' && 'ci' || 'ci:node' }}

@@ -11,6 +11,7 @@
 import { Buffer } from "node:buffer"
 import { Compiler, Input, Parser, Token } from "@thomasfosterau/effect-parse"
 
+import { byteAt, numberAt } from "../../../../src/internal/array.ts"
 /**
  * A multi-literal search over one haystack at a time.
  *
@@ -44,12 +45,12 @@ export class LiteralFinder {
     this.use(haystack)
     let best = Infinity
     for (let i = 0; i < this.literals.length; i++) {
-      if (!(this.from[i] <= pos && pos <= this.next[i])) {
+      if (!(numberAt(this.from, i) <= pos && pos <= numberAt(this.next, i))) {
         const at = this.search(i, pos)
         this.next[i] = at < 0 ? Infinity : at
         this.from[i] = pos
       }
-      if (this.next[i] < best) best = this.next[i]
+      if (numberAt(this.next, i) < best) best = numberAt(this.next, i)
     }
     return best === Infinity ? -1 : best
   }
@@ -62,7 +63,7 @@ export class LiteralFinder {
     // A one-byte needle as a number: Buffer#indexOf's memchr path.
     if (a < 0) return lit.length === 1 ? view.indexOf(lit[0] ?? 0, pos) : view.indexOf(lit, pos)
     const n = lit.length
-    const byte = lit[a]
+    const byte = byteAt(lit, a)
     for (let c = view.indexOf(byte, pos + a); c >= 0; c = view.indexOf(byte, c + 1)) {
       const start = c - a
       if (start + n > view.length) return -1
@@ -139,7 +140,7 @@ class SequenceFinder {
   }
 
   private at(haystack: Uint8Array, start: number): boolean {
-    for (let i = 0; i < this.tables.length; i++) if (this.tables[i]?.[haystack[start + i]] !== 1) return false
+    for (let i = 0; i < this.tables.length; i++) if (this.tables[i]?.[byteAt(haystack, start + i)] !== 1) return false
     return true
   }
 }

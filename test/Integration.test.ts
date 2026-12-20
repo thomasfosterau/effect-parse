@@ -13,6 +13,7 @@ import { eagerExpression } from "./eager.js"
 import { allStrings } from "./generators.js"
 import { expectFailure, expectSuccess, peek } from "./utils.js"
 
+import { at as arrayAt } from "../src/internal/array.js"
 describe("Expression", () => {
   const ws = <A, E>(p: Parser.Parser<A, E>) => Parser.delimited(Ascii.space0, p, Ascii.space0)
   const op = (s: string) => ws(Token.literal(s))
@@ -154,7 +155,7 @@ describe("Expression", () => {
     ]
     lazy.forEach((p, i) =>
       inputs.forEach((input) =>
-        expect(Parser.parse(p, input), `grammar ${i} on "${input}"`).toEqual(Parser.parse(eager[i], input))
+        expect(Parser.parse(p, input), `grammar ${i} on "${input}"`).toEqual(Parser.parse(arrayAt(eager, i), input))
       )
     )
   }, 60_000)

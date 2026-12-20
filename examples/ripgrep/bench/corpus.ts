@@ -9,6 +9,7 @@
 import * as Fs from "node:fs"
 import * as Path from "node:path"
 
+import { at as arrayAt } from "../../../src/internal/array.ts"
 /** A small, seeded PRNG (mulberry32), so every run builds the same corpus. */
 const random = (seed: number) => {
   let a = seed >>> 0
@@ -120,7 +121,9 @@ export const write = (root: string, options: CorpusOptions): string => {
   const rand = random(options.seed)
   const pick = () => {
     const r = rand()
-    return r < 0.1 ? identifiers[Math.floor(rand() * identifiers.length)] : words[Math.floor(rand() * words.length)]
+    return r < 0.1
+      ? arrayAt(identifiers, Math.floor(rand() * identifiers.length))
+      : arrayAt(words, Math.floor(rand() * words.length))
   }
   const num = () => Math.floor(rand() * 1000)
   const file = (relative: string, content: string | Uint8Array) => {
@@ -129,8 +132,8 @@ export const write = (root: string, options: CorpusOptions): string => {
     Fs.writeFileSync(p, content)
   }
   for (let i = 0; i < options.files; i++) {
-    const [ext, line] = languages[i % languages.length]
-    const dir = ["src", "src/lib", "docs", "tests", "vendor/pkg", "build"][i % 6]
+    const [ext, line] = arrayAt(languages, i % languages.length)
+    const dir = arrayAt(["src", "src/lib", "docs", "tests", "vendor/pkg", "build"], i % 6)
     const lines: Array<string> = []
     for (let j = 0; j < options.lines; j++) {
       const r = rand()

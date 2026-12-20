@@ -11,6 +11,7 @@ import { eagerPermutation } from "./eager.js"
 import { allStrings } from "./generators.js"
 import { expectFailure, expectSuccess, peek } from "./utils.js"
 
+import { at as arrayAt } from "../src/internal/array.js"
 const a = Token.literal("a")
 const b = Token.literal("b")
 const ab = Token.literal("ab")
@@ -327,7 +328,7 @@ describe("Parser", () => {
           const start = state.pos
           const attempt = (i: number, failure: Input.Failure | undefined): A | Input.Fail => {
             if (i === ps.length) return state.failWith("Backtrack", failure ?? state.failure)
-            const r = ps[i].step(state)
+            const r = arrayAt(ps, i).step(state)
             if (r !== Input.Fail) {
               if (failure !== undefined && failure.offset === state.pos) state.setHint(failure.offset, failure.expected)
               return r
@@ -353,7 +354,7 @@ describe("Parser", () => {
         ]
         return leaves.flatMap((x, i) =>
           leaves.map((y, j) => {
-            const z = leaves[(i + j + 1) % leaves.length]
+            const z = arrayAt(leaves, (i + j + 1) % leaves.length)
             return Parser.seq(
               // A swallowed failure further in than the reported one, reported instead of it
               Parser.opt(Parser.seq(Token.literal("x"), alt(x, alt(y, c), z))),
@@ -373,7 +374,7 @@ describe("Parser", () => {
       const inputs = ["", ...one, ...two, ...extend(two)]
       lazy.forEach((p, i) =>
         inputs.forEach((input) =>
-          expect(Parser.parse(p, input), `grammar ${i} on "${input}"`).toEqual(Parser.parse(eager[i], input))
+          expect(Parser.parse(p, input), `grammar ${i} on "${input}"`).toEqual(Parser.parse(arrayAt(eager, i), input))
         )
       )
       // Well under a second on an idle machine; vitest's 5 s default is too tight under load
@@ -438,7 +439,7 @@ describe("Parser", () => {
       const grammar = (permutation: Permutation) =>
         leaves.flatMap((x, i) =>
           leaves.map((y, j) => {
-            const z = leaves[(i + j + 1) % leaves.length]
+            const z = arrayAt(leaves, (i + j + 1) % leaves.length)
             return Parser.seq(
               // A swallowed failure further in than the reported one, reported instead of it
               Parser.opt(Parser.seq(Token.literal("x"), permutation(x, y))),
@@ -452,7 +453,7 @@ describe("Parser", () => {
       const inputs = allStrings(["a", "b", "c", "x"], 4)
       lazy.forEach((p, i) =>
         inputs.forEach((input) =>
-          expect(Parser.parse(p, input), `grammar ${i} on "${input}"`).toEqual(Parser.parse(eager[i], input))
+          expect(Parser.parse(p, input), `grammar ${i} on "${input}"`).toEqual(Parser.parse(arrayAt(eager, i), input))
         )
       )
     }, 60_000)
@@ -557,6 +558,13 @@ describe("Parser", () => {
         Parser.separatedFoldr1(num, minus, (l, _, r) => l - r),
         "9",
         9
+      )
+      const undefinedValue = Token.literal("a").pipe(Parser.map(() => undefined))
+      const undefinedSeparator = Token.literal(",").pipe(Parser.map(() => undefined))
+      expectSuccess(
+        Parser.separatedFoldr1(undefinedValue, undefinedSeparator, () => undefined),
+        "a,a",
+        undefined
       )
     })
   })

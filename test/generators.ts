@@ -3,6 +3,7 @@ import * as Formatter from "effect/Formatter"
 import * as Match from "effect/Match"
 import * as Schema from "effect/Schema"
 
+import { at as arrayAt } from "../src/internal/array.js"
 /** A deterministic PRNG (mulberry32). */
 export const rng = (seed: number) => () => {
   seed = (seed + 0x6d2b79f5) | 0
@@ -29,7 +30,12 @@ export const mutations = (doc: string, alphabet: string, count: number, seed: nu
   const random = rng(seed)
   const chars = Array.from(alphabet)
   return Array.from({ length: count }, (_, i) =>
-    edit(doc, editOps[i % 4], Math.floor(random() * (doc.length + 1)), chars[Math.floor(random() * chars.length)])
+    edit(
+      doc,
+      arrayAt(editOps, i % 4),
+      Math.floor(random() * (doc.length + 1)),
+      arrayAt(chars, Math.floor(random() * chars.length))
+    )
   )
 }
 
@@ -48,7 +54,7 @@ type Edits = typeof Edits.Type
 /** Applies generated edits in turn, with characters from `alphabet`. */
 const applyEdits = (doc: string, edits: Edits, alphabet: string): string => {
   const chars = Array.from(alphabet)
-  return edits.reduce((s, e) => edit(s, e.op, e.at % (s.length + 1), chars[e.char % chars.length]), doc)
+  return edits.reduce((s, e) => edit(s, e.op, e.at % (s.length + 1), arrayAt(chars, e.char % chars.length)), doc)
 }
 
 /** A generated JSON document: a JSON value written with or without indentation, then edited. */
@@ -89,7 +95,7 @@ export const randomJson = (random: () => number, depth = 0): string => {
       () => Formatter.formatJson(["abc", "é", "😀 x", '"q"', "\\", "\n\t", "\u0001", ""][Math.floor(random() * 8)]),
       () => '"\\u00e9\\ud83d\\ude00\\/\\b"'
     ]
-    return atoms[Math.floor(random() * atoms.length)]()
+    return arrayAt(atoms, Math.floor(random() * atoms.length))()
   }
   const n = Math.floor(random() * 4)
   if (pick < 0.75) {

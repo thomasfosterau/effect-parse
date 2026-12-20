@@ -26,6 +26,7 @@ import type { Finder } from "./finder.ts"
 import { LiteralFinder, literalFinder, sequenceFinder } from "./finder.ts"
 import * as Prefilter from "./prefilter.ts"
 
+import { at as arrayAt, byteAt, numberAt } from "../../../../src/internal/array.ts"
 type Bytes = Uint8Array
 /** A matcher node with its continuation: succeeds (with nothing) when the rest of the pattern matches. */
 type Step = Parser.Parser<void, never, never, Bytes>
@@ -120,11 +121,11 @@ const leadMask = [0x7f, 0x1f, 0x0f, 0x07]
 
 /** The code point starting at `i`, or -1 for the end of input or invalid UTF-8. */
 const decodeAt = (b: Bytes, i: number): number => {
-  const need = i < b.length ? continuationCount(b[i]) : -1
+  const need = i < b.length ? continuationCount(byteAt(b, i)) : -1
   if (need < 0 || i + need >= b.length) return -1
-  let c = b[i] & (leadMask[need] ?? 0)
+  let c = byteAt(b, i) & (leadMask[need] ?? 0)
   for (let k = 1; k <= need; k++) {
-    const y = b[i + k]
+    const y = byteAt(b, i + k)
     if ((y & 0xc0) !== 0x80) return -1
     c = (c << 6) | (y & 0x3f)
   }
@@ -135,7 +136,7 @@ const decodeAt = (b: Bytes, i: number): number => {
 const decodeBefore = (b: Bytes, i: number): number => {
   if (i <= 0) return -1
   let start = i - 1
-  while (start > 0 && i - start < 4 && (b[start] & 0xc0) === 0x80) start--
+  while (start > 0 && i - start < 4 && (byteAt(b, start) & 0xc0) === 0x80) start--
   const c = decodeAt(b, start)
   if (c < 0) return -1
   const width = c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4
@@ -194,7 +195,7 @@ const lookTest = (look: Look, lineTerminator: number): ((b: Bytes, i: number) =>
 /** The start of the code point before `i` (all bytes before `i` matched as valid UTF-8). */
 const previousBoundary = (b: Bytes, i: number): number => {
   let j = i - 1
-  while (j > 0 && (b[j] & 0xc0) === 0x80) j--
+  while (j > 0 && (byteAt(b, j) & 0xc0) === 0x80) j--
   return j
 }
 
@@ -225,7 +226,7 @@ const utf8Width = (c: number): number => (c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x1
 /** The end of the character at `pos` if the class holds it, or -1. */
 const stepClass = (t: ClassTest, b: Bytes, pos: number): number => {
   if (pos >= b.length) return -1
-  const x = b[pos]
+  const x = byteAt(b, pos)
   if (x < 0x80) return t.ascii[x] === 1 ? pos + 1 : -1
   if (t.asciiOnly) return -1
   const c = decodeAt(b, pos)
@@ -262,7 +263,7 @@ const takeClass = (t: ClassTest, b: Bytes, start: number, max: number): readonly
   let p = start
   let n = 0
   while (n < max && p < length) {
-    const x = b[p]
+    const x = byteAt(b, p)
     if (x < 0x80) {
       if (ascii[x] === 0) break
       p++
@@ -355,14 +356,14 @@ type Follow = Uint8Array | undefined
 
 /** Whether the rest of the pattern can start at `p`. */
 const follows = (follow: Follow, b: Bytes, p: number): boolean =>
-  follow === undefined || (p < b.length && follow[b[p]] === 1)
+  follow === undefined || (p < b.length && follow[byteAt(b, p)] === 1)
 
 /** The follow set before `regex`, given the follow set after it. */
 const followBefore = (regex: Regex, after: Follow): Follow => {
   const { nullable, table } = Prefilter.firstBytes(regex)
   if (!nullable) return table
   if (after === undefined) return undefined
-  for (let i = 0; i < 256; i++) table[i] |= after[i]
+  for (let i = 0; i < 256; i++) table[i] = byteAt(table, i) | byteAt(after, i)
   return table
 }
 
@@ -383,7 +384,7 @@ const assertion = (test: (b: Bytes, i: number) => boolean, k: Step): Step =>
 
 const setSlot = (ctx: Context, slot: number, k: Step): Step =>
   Parser.combinator([k], ([kStep]) => (state) => {
-    const old = ctx.slots[slot]
+    const old = numberAt(ctx.slots, slot)
     ctx.slots[slot] = state.pos
     const r = kStep(state)
     if (r === Input.Fail) ctx.slots[slot] = old
@@ -417,7 +418,7 @@ const loop = (ctx: Context, sub: Regex, greedy: boolean, k: Step): Step => {
   ctx.frames.push(frame)
   const iterate: Step = Parser.combinator([again], ([coreStep]) => (state) => {
     const top = frame.length - 1
-    const began = frame[top]
+    const began = numberAt(frame, top)
     if (state.pos === began) return reject(state)
     frame[top] = state.pos
     const r = coreStep(state)
@@ -472,8 +473,8 @@ const compileNode = (ctx: Context, regex: Regex, k: Step, follow: Follow): Step 
       let next = k
       let after = follow
       for (let i = regex.subs.length - 1; i >= 0; i--) {
-        next = compileNode(ctx, regex.subs[i], next, after)
-        after = followBefore(regex.subs[i], after)
+        next = compileNode(ctx, arrayAt(regex.subs, i), next, after)
+        after = followBefore(arrayAt(regex.subs, i), after)
       }
       return next
     }
@@ -500,18 +501,18 @@ const nextStart = (input: Bytes, s: number, from: number, to: number, table: Uin
   if (s > to) return -1
   if (table === undefined) {
     let p = s
-    if (p > from) while (p < input.length && (input[p] & 0xc0) === 0x80) p++
+    if (p > from) while (p < input.length && (byteAt(input, p) & 0xc0) === 0x80) p++
     return p > to ? -1 : p
   }
   let p = s
-  while (p < to && table[input[p]] === 0) p++
-  return p < input.length && table[input[p]] === 1 ? p : -1
+  while (p < to && table[byteAt(input, p)] === 0) p++
+  return p < input.length && table[byteAt(input, p)] === 1 ? p : -1
 }
 
 /** Past a failed start `s`, the last position of the run of the leading class (see {@link leadingRun}). */
 const skipRun = (skip: Uint8Array | undefined, input: Bytes, s: number, to: number): number => {
   let p = s
-  if (skip !== undefined) while (p + 1 < to && skip[input[p + 1]] === 1) p++
+  if (skip !== undefined) while (p + 1 < to && skip[byteAt(input, p + 1)] === 1) p++
   return p
 }
 

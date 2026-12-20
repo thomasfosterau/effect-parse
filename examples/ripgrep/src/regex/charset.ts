@@ -14,6 +14,7 @@ import * as Arr from "effect/Array"
 import * as Order from "effect/Order"
 import * as Tables from "./unicodeTables.ts"
 
+import { at as arrayAt } from "../../../../src/internal/array.ts"
 /**
  * Inclusive `[from, to]` code point ranges, sorted and disjoint.
  *
@@ -134,7 +135,7 @@ export const has = (set: Ranges, c: number): boolean => {
   let hi = set.length - 1
   while (lo <= hi) {
     const mid = (lo + hi) >> 1
-    const range = set[mid]
+    const range = arrayAt(set, mid)
     if (c < range[0]) hi = mid - 1
     else if (c > range[1]) lo = mid + 1
     else return true

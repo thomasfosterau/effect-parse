@@ -22,6 +22,7 @@ import type { Checkpoints } from "./internal/resume.js"
 import type { Builder as SyntaxBuilder } from "./internal/syntax.js"
 import type { AsciiRun } from "./internal/text.js"
 
+import { at as arrayAt } from "./internal/array.js"
 /**
  * The kinds of input a parser can consume.
  *
@@ -698,7 +699,7 @@ let mergeSlot = 0
 export const mergeExpected = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): ReadonlyArray<string> => {
   if (Arr.isReadonlyArrayEmpty(a)) return b
   if (Arr.isReadonlyArrayEmpty(b)) return a
-  for (let i = 0; i < 12; i += 3) if (merges[i] === a && merges[i + 1] === b) return merges[i + 2]
+  for (let i = 0; i < 12; i += 3) if (merges[i] === a && merges[i + 1] === b) return arrayAt(merges, i + 2)
   const out = a.slice()
   for (const e of b) {
     if (!out.includes(e)) out.push(e)

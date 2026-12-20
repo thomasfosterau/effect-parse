@@ -30,6 +30,7 @@ import { FirstSets, planAlt } from "./first.js"
 import { nextStop, SearchHead, StopCache, stopChars } from "./search.js"
 import { acceptTable, kindOfEncoding, TableSize, textSet, tokenSet } from "./sets.js"
 
+import { at as arrayAt, outOfBounds, recordAt } from "../array.js"
 export type Step = (state: State<any>) => any
 
 /** A parser that the compiler left to its interpreted step. */
@@ -428,9 +429,9 @@ class Compiler {
         return (s) => {
           const out: Record<string, unknown> = {}
           for (let i = 0; i < n; i++) {
-            const a = steps[i](s)
+            const a = (steps[i] ?? outOfBounds(i))(s)
             if (a === Fail) return Fail
-            out[keys[i]] = a
+            out[keys[i] ?? outOfBounds(i)] = a
           }
           return out
         }
@@ -488,20 +489,27 @@ class Compiler {
   seqWith(steps: ReadonlyArray<Step>, f: NodeOf<"SeqWith">["f"]): Step {
     const n = steps.length
     if (n === 0) return () => f()
-    const [c1, c2, c3] = steps
-    if (n === 1)
+    if (n === 1) {
+      const c1 = steps[0] ?? outOfBounds(0)
       return (s) => {
         const a = c1(s)
         return a === Fail ? Fail : f(a)
       }
-    if (n === 2)
+    }
+    if (n === 2) {
+      const c1 = steps[0] ?? outOfBounds(0)
+      const c2 = steps[1] ?? outOfBounds(1)
       return (s) => {
         const a = c1(s)
         if (a === Fail) return Fail
         const b = c2(s)
         return b === Fail ? Fail : f(a, b)
       }
-    if (n === 3)
+    }
+    if (n === 3) {
+      const c1 = steps[0] ?? outOfBounds(0)
+      const c2 = steps[1] ?? outOfBounds(1)
+      const c3 = steps[2] ?? outOfBounds(2)
       return (s) => {
         const a = c1(s)
         if (a === Fail) return Fail
@@ -510,10 +518,11 @@ class Compiler {
         const c = c3(s)
         return c === Fail ? Fail : f(a, b, c)
       }
+    }
     return (s) => {
       const values = new Array(n)
       for (let i = 0; i < n; i++) {
-        const a = steps[i](s)
+        const a = (steps[i] ?? outOfBounds(i))(s)
         if (a === Fail) return Fail
         values[i] = a
       }
@@ -525,14 +534,14 @@ class Compiler {
   chain(steps: ReadonlyArray<Step>): Step {
     const n = steps.length
     if (n === 0) return () => undefined
-    if (n === 1) return steps[0]
+    if (n === 1) return steps[0] ?? outOfBounds(0)
     if (n === 2) {
-      const a = steps[0]
-      const b = steps[1]
+      const a = steps[0] ?? outOfBounds(0)
+      const b = steps[1] ?? outOfBounds(1)
       return (s) => (a(s) === Fail ? Fail : b(s))
     }
     return (s) => {
-      for (let i = 0; i < n; i++) if (steps[i](s) === Fail) return Fail
+      for (let i = 0; i < n; i++) if ((steps[i] ?? outOfBounds(i))(s) === Fail) return Fail
       return undefined
     }
   }
@@ -547,8 +556,8 @@ class Compiler {
     if (output === "tuple") return tupleStep(steps)
     if (P.isNumber(output)) {
       if (n === 2) {
-        const a = steps[0]
-        const b = steps[1]
+        const a = steps[0] ?? outOfBounds(0)
+        const b = steps[1] ?? outOfBounds(1)
         return output === 0
           ? (s) => {
               const x = a(s)
@@ -560,7 +569,7 @@ class Compiler {
       return (s) => {
         let out: unknown
         for (let i = 0; i < n; i++) {
-          const a = steps[i](s)
+          const a = (steps[i] ?? outOfBounds(i))(s)
           if (a === Fail) return Fail
           if (i === output) out = a
         }
@@ -572,7 +581,7 @@ class Compiler {
       let x: unknown
       let y: unknown
       for (let i = 0; i < n; i++) {
-        const a = steps[i](s)
+        const a = (steps[i] ?? outOfBounds(i))(s)
         if (a === Fail) return Fail
         if (i === i0) x = a
         else if (i === i1) y = a
@@ -585,7 +594,7 @@ class Compiler {
   private unitReader(): (s: State<any>) => number {
     return this.kind === 0
       ? (s: State<string>) => (s.pos < s.end ? s.input.charCodeAt(s.pos) : -1)
-      : (s: State<Uint8Array>) => (s.pos < s.end ? s.input[s.pos] : -1)
+      : (s: State<Uint8Array>) => (s.pos < s.end ? (s.input[s.pos] ?? outOfBounds(s.pos)) : -1)
   }
 
   alt(node: NodeOf<"Alt">, used: boolean): Step {
@@ -597,13 +606,13 @@ class Compiler {
         return Fail
       }
     }
-    if (n === 1) return steps[0]
+    if (n === 1) return steps[0] ?? outOfBounds(0)
     const plan: AltPlan | undefined = this.kind === 2 ? undefined : planAlt(node.parsers.map((q) => this.firsts.of(q)))
     if (plan === undefined) {
       return (s) => {
         const start = s.pos
         for (let i = 0; i < n; i++) {
-          const a = steps[i](s)
+          const a = (steps[i] ?? outOfBounds(i))(s)
           if (a !== Fail) return a
           if (s.mode !== BT) return Fail
           s.pos = start
@@ -612,17 +621,18 @@ class Compiler {
         return Fail
       }
     }
-    const lists = plan.lists.map((l) => l.map((i) => steps[i]))
+    const lists = plan.lists.map((l) => l.map((i) => steps[i] ?? outOfBounds(i)))
     const { byUnit, end, high } = plan
     const unit = this.unitReader()
     const resumable = this.resumable
     return (s) => {
       // Near the end of a partial input, branches may be incomplete rather than fail
       const u = resumable && s.partial && s.pos + Margin > s.end ? -2 : unit(s)
-      const candidates = u === -2 ? steps : lists[u < 0 ? end : u < TableSize ? byUnit[u] : high]
+      const candidates =
+        u === -2 ? steps : arrayAt(lists, u < 0 ? end : u < TableSize ? (byUnit[u] ?? outOfBounds(u)) : high)
       const start = s.pos
       for (let i = 0; i < candidates.length; i++) {
-        const a = candidates[i](s)
+        const a = (candidates[i] ?? outOfBounds(i))(s)
         if (a !== Fail) return a
         if (s.mode !== BT) return Fail
         s.pos = start
@@ -638,7 +648,7 @@ class Compiler {
     const compiled = new Map<ParserLike, Step>()
     if (node.cases !== undefined) {
       for (const key of Reflect.ownKeys(node.cases)) {
-        const q = node.cases[key]
+        const q = recordAt(node.cases, key)
         if (!compiled.has(q)) compiled.set(q, this.compile(q, used))
       }
     }
@@ -688,7 +698,7 @@ class Compiler {
         return Fail
       }
       if (u >= size) return general(s)
-      const q = table[u]
+      const q = arrayAt(table, u)
       if (q === null) {
         s.mode = BT
         return Fail
@@ -780,7 +790,7 @@ class Compiler {
       return (s) => {
         let out: unknown
         for (let j = 0; j < steps.length; j++) {
-          const a = steps[j](s)
+          const a = (steps[j] ?? outOfBounds(j))(s)
           if (a === Fail) return Fail
           if (j === i) out = a
         }
@@ -810,7 +820,7 @@ class Compiler {
       let key: unknown
       let value: unknown
       for (let j = 0; j < parts.length; j++) {
-        const a = parts[j](s)
+        const a = (parts[j] ?? outOfBounds(j))(s)
         if (a === Fail) return false
         if (j === ki) key = a
         else if (j === vi) value = a
@@ -836,7 +846,7 @@ class Compiler {
           let value: unknown
           let ok = true
           for (let j = 0; j < parts.length; j++) {
-            const a = parts[j](s)
+            const a = (parts[j] ?? outOfBounds(j))(s)
             if (a === Fail) {
               ok = false
               break
@@ -1110,7 +1120,7 @@ class Compiler {
           return (s: State<Uint8Array>) => {
             const pos = s.pos
             if (pos >= s.end) return fail(s)
-            const b = s.input[pos]
+            const b = s.input[pos] ?? outOfBounds(pos)
             if (accept[b] === 0) return fail(s)
             s.pos = pos + 1
             return b
@@ -1226,8 +1236,8 @@ class Compiler {
       if (s.end - pos < len) return fail(s)
       const input: Uint8Array = s.input
       for (let i = 0; i < len; i++) {
-        const b = input[pos + i]
-        if ((caseless ? lowerAscii(b) : b) !== expect[i]) return fail(s)
+        const b = input[pos + i] ?? outOfBounds(pos + i)
+        if ((caseless ? lowerAscii(b) : b) !== (expect[i] ?? outOfBounds(i))) return fail(s)
       }
       s.pos = pos + len
       return sameKind ? lit : input.subarray(pos, pos + len)
@@ -1246,7 +1256,7 @@ class Compiler {
         const start = s.pos
         const limit = max === Infinity ? s.end : Math.min(s.end, start + max)
         let i = start
-        while (i < limit && accept[bytes[i]] === 1) i++
+        while (i < limit && accept[bytes[i] ?? outOfBounds(i)] === 1) i++
         if (i - start < min) return failAt(s, i)
         s.pos = i
         return used ? bytes.subarray(start, i) : undefined
@@ -1708,7 +1718,7 @@ const takeWhileBytes = (loop: TextLoop, enc: Encoding<Uint8Array>): Step => {
     let i = start
     let count = 0
     while (count < max && i < end) {
-      const c = input[i]
+      const c = input[i] ?? outOfBounds(i)
       // A byte below `fast` is below `small` too, as `small` is `fast` or the table size
       if (c < small) {
         if (accept[c] === 0) break
@@ -1739,7 +1749,8 @@ const takeWhileUtf16 = (loop: TextLoop, lo: 0 | 1, enc: Encoding<Uint8Array>): S
     let count = 0
     while (count < max && i < end) {
       // A unit cut off by `end` reads as 0xFFFF, so `decode` reports it
-      const c = i + 1 < end ? input[i + lo] | (input[i + hi] << 8) : 0xffff
+      const c =
+        i + 1 < end ? (input[i + lo] ?? outOfBounds(i + lo)) | ((input[i + hi] ?? outOfBounds(i + hi)) << 8) : 0xffff
       if (c < fast ? (c < small ? accept[c] === 0 : test(c) === negate) : false) break
       if (c < fast) i += 2
       else {
@@ -1774,8 +1785,10 @@ const unitReader = (kind: 0 | 1 | 2, enc: Encoding<any>): UnitReader => {
       fast: 0xd800,
       unitAt:
         enc === utf16le
-          ? (input: Uint8Array, i, end) => (i + 1 < end ? input[i] | (input[i + 1] << 8) : 0xffff)
-          : (input: Uint8Array, i, end) => (i + 1 < end ? (input[i] << 8) | input[i + 1] : 0xffff)
+          ? (input: Uint8Array, i, end) =>
+              i + 1 < end ? (input[i] ?? outOfBounds(i)) | ((input[i + 1] ?? outOfBounds(i + 1)) << 8) : 0xffff
+          : (input: Uint8Array, i, end) =>
+              i + 1 < end ? ((input[i] ?? outOfBounds(i)) << 8) | (input[i + 1] ?? outOfBounds(i + 1)) : 0xffff
     }
   }
   // `end` is declared though unused: calls with more arguments than
@@ -1783,7 +1796,10 @@ const unitReader = (kind: 0 | 1 | 2, enc: Encoding<any>): UnitReader => {
   return {
     width: 1,
     fast: fastLimit(enc),
-    unitAt: kind === 0 ? (input: string, i, _end) => input.charCodeAt(i) : (input: Uint8Array, i, _end) => input[i]
+    unitAt:
+      kind === 0
+        ? (input: string, i, _end) => input.charCodeAt(i)
+        : (input: Uint8Array, i, _end) => input[i] ?? outOfBounds(i)
   }
 }
 
@@ -1826,9 +1842,9 @@ const stringLiteral = (str: string, value: unknown): Step => {
  */
 const stopTakeTill = (stops: ReadonlyArray<number>, min: number, used: boolean): Step => {
   const head = stops.length === 1 ? SearchHead : 2 * SearchHead
-  const c0 = stops[0]
-  const c1 = stops.length > 1 ? stops[1] : -1
-  const c2 = stops.length > 2 ? stops[2] : -1
+  const c0 = stops[0] ?? outOfBounds(0)
+  const c1 = stops.length > 1 ? (stops[1] ?? outOfBounds(1)) : -1
+  const c2 = stops.length > 2 ? (stops[2] ?? outOfBounds(2)) : -1
   const one = String.fromCharCode(c0)
   const site = new StopCache(stops.map((u) => String.fromCharCode(u)))
   return (s: State<string>) => {

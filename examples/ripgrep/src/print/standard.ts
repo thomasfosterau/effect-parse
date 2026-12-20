@@ -14,6 +14,7 @@ import type { FileEnd, FileInfo, FilePrinter, Printer, Template, Totals } from "
 import * as Printers from "./printer.ts"
 import * as Arr from "effect/Array"
 
+import { byteAt } from "../../../../src/internal/array.ts"
 /**
  * The standard printer's settings.
  *
@@ -185,7 +186,7 @@ export const standardPrinter = (o: StandardOptions, out: Output): Printer => {
     const body = (buffer: Uint8Array, start: number, end: number): readonly [number, number] => {
       const bodyEnd = end > start && buffer[end - 1] === o.lineTerminator ? end - 1 : end
       let bodyStart = start
-      while (o.trim && bodyStart < bodyEnd && isSpace(buffer[bodyStart])) bodyStart++
+      while (o.trim && bodyStart < bodyEnd && isSpace(byteAt(buffer, bodyStart))) bodyStart++
       return [bodyStart, bodyEnd]
     }
 
@@ -205,7 +206,7 @@ export const standardPrinter = (o: StandardOptions, out: Output): Printer => {
       let cut = start
       for (let chars = 0; cut < end && chars < maxColumns; chars++) {
         cut++
-        while (cut < end && (buffer[cut] & 0xc0) === 0x80) cut++
+        while (cut < end && (byteAt(buffer, cut) & 0xc0) === 0x80) cut++
       }
       content(buffer, start, cut, matches)
       out.text(" [... omitted end of long line]")

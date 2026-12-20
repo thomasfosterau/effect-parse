@@ -1,5 +1,6 @@
 import * as Str from "effect/String"
 
+import { at as arrayAt } from "../../../../src/internal/array.ts"
 /**
  * ripgrep's command line: every flag of ripgrep 14.1, with its short form,
  * negation (`--no-…`) and aliases, parsed into {@link Args}.
@@ -1270,7 +1271,7 @@ const parseLong = (args: Args, arg: string, cursor: Cursor): void => {
 /** A cluster of short flags (`-inw`), the last of which may take a value (`-A3`, `-A 3`). */
 const parseShort = (args: Args, arg: string, cursor: Cursor): void => {
   for (let j = 1; j < arg.length; j++) {
-    const c = arg[j]
+    const c = arrayAt(arg, j)
     const flag = byShort.get(c)
     if (flag === undefined) return usage(args, `unrecognized flag -${c}`)
     if (flag.value === undefined) {

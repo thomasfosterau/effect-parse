@@ -25,6 +25,7 @@ import * as Registry from "../src/internal/compiler/registry.js"
 import { JsonDocument, jsonText, mutations, randomJson, rng } from "./generators.js"
 import { runOfAs } from "./utils.js"
 
+import { at as arrayAt } from "../src/internal/array.js"
 const errorFields = (e: any) => ({
   offset: e.offset,
   kind: e.kind,
@@ -56,7 +57,10 @@ const split = <I extends string | Uint8Array>(input: I, random: () => number, ma
 const splitAt = (input: string, sizes: ReadonlyArray<number>, i = 0, k = 0): Array<string> =>
   i >= input.length
     ? []
-    : [input.slice(i, i + sizes[k % sizes.length]), ...splitAt(input, sizes, i + sizes[k % sizes.length], k + 1)]
+    : [
+        input.slice(i, i + arrayAt(sizes, k % sizes.length)),
+        ...splitAt(input, sizes, i + arrayAt(sizes, k % sizes.length), k + 1)
+      ]
 
 const streamed = (
   p: Parser.Parser<any, any, never, any>,
@@ -173,7 +177,7 @@ describe("streaming parses", () => {
     const base = Encoding.utf8.encode('["aé😀", {"k": "v\\n"}, 12, [true]]')
     const inputs = Array.from({ length: 100 }, (_, i) => {
       const bytes = base.slice()
-      bytes[Math.floor(random() * bytes.length)] = [0x80, 0xc3, 0xf0, 0xff, 0x22, 0x5c][i % 6]
+      bytes[Math.floor(random() * bytes.length)] = arrayAt([0x80, 0xc3, 0xf0, 0xff, 0x22, 0x5c], i % 6)
       return bytes
     })
     return sameAll(jsonGrammar(Text.utf8), inputs)

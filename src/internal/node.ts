@@ -13,6 +13,7 @@ import type { Encoding } from "../Encoding.js"
 import type { ErrMode, Input, State } from "../Input.js"
 import type { Key } from "./key.js"
 
+import { recordAt } from "./array.js"
 /** The parts of a parser the compiler needs. */
 export interface ParserLike {
   readonly step: (state: State<any>) => unknown
@@ -337,7 +338,7 @@ export const children = (node: Node): ReadonlyArray<P> => {
     case "Dispatch": {
       const out: Array<P> = [node.selector]
       if (node.cases !== undefined) {
-        for (const key of Reflect.ownKeys(node.cases)) out.push(node.cases[key])
+        for (const key of Reflect.ownKeys(node.cases)) out.push(recordAt(node.cases, key))
       }
       if (node.otherwise !== undefined) out.push(node.otherwise)
       return out

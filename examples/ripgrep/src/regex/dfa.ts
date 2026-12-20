@@ -19,6 +19,7 @@ import * as Order from "effect/Order"
 import type { Regex } from "./ast.ts"
 import type { Ranges } from "./charset.ts"
 
+import { byteAt, numberAt } from "../../../../src/internal/array.ts"
 /** NFA states: byte ranges, splits, assertions and the match. */
 type NState =
   | { readonly _tag: "Range"; readonly lo: number; readonly hi: number; next: number }
@@ -500,7 +501,7 @@ export class LineDfa {
 
   /** The batch's first hit at or after `from`, if it has one. */
   private nextHit(from: number): number | undefined {
-    while (this.hitNext < this.hitCount && this.hits[this.hitNext] < from) this.hitNext++
+    while (this.hitNext < this.hitCount && numberAt(this.hits, this.hitNext) < from) this.hitNext++
     return this.hitNext < this.hitCount ? this.hits[this.hitNext] : undefined
   }
 
@@ -647,22 +648,22 @@ export class LineDfa {
     const pos = this.lanePos
     const state = this.laneState
     const source = this.laneSource
-    const o0 = pos[source[0]]
-    const o1 = pos[source[1]]
-    const o2 = pos[source[2]]
-    const o3 = pos[source[3]]
-    const o4 = pos[source[4]]
-    const o5 = pos[source[5]]
-    const o6 = pos[source[6]]
-    const o7 = pos[source[7]]
-    let a0 = state[source[0]]
-    let a1 = state[source[1]]
-    let a2 = state[source[2]]
-    let a3 = state[source[3]]
-    let a4 = state[source[4]]
-    let a5 = state[source[5]]
-    let a6 = state[source[6]]
-    let a7 = state[source[7]]
+    const o0 = numberAt(pos, numberAt(source, 0))
+    const o1 = numberAt(pos, numberAt(source, 1))
+    const o2 = numberAt(pos, numberAt(source, 2))
+    const o3 = numberAt(pos, numberAt(source, 3))
+    const o4 = numberAt(pos, numberAt(source, 4))
+    const o5 = numberAt(pos, numberAt(source, 5))
+    const o6 = numberAt(pos, numberAt(source, 6))
+    const o7 = numberAt(pos, numberAt(source, 7))
+    let a0 = numberAt(state, numberAt(source, 0))
+    let a1 = numberAt(state, numberAt(source, 1))
+    let a2 = numberAt(state, numberAt(source, 2))
+    let a3 = numberAt(state, numberAt(source, 3))
+    let a4 = numberAt(state, numberAt(source, 4))
+    let a5 = numberAt(state, numberAt(source, 5))
+    let a6 = numberAt(state, numberAt(source, 6))
+    let a7 = numberAt(state, numberAt(source, 7))
     let n0 = 0
     let n1 = 0
     let n2 = 0
@@ -673,14 +674,14 @@ export class LineDfa {
     let n7 = 0
     let k = 0
     for (; k < bound; k++) {
-      n0 = table[a0 + classes[input[o0 + k]]]
-      n1 = table[a1 + classes[input[o1 + k]]]
-      n2 = table[a2 + classes[input[o2 + k]]]
-      n3 = table[a3 + classes[input[o3 + k]]]
-      n4 = table[a4 + classes[input[o4 + k]]]
-      n5 = table[a5 + classes[input[o5 + k]]]
-      n6 = table[a6 + classes[input[o6 + k]]]
-      n7 = table[a7 + classes[input[o7 + k]]]
+      n0 = numberAt(table, a0 + byteAt(classes, byteAt(input, o0 + k)))
+      n1 = numberAt(table, a1 + byteAt(classes, byteAt(input, o1 + k)))
+      n2 = numberAt(table, a2 + byteAt(classes, byteAt(input, o2 + k)))
+      n3 = numberAt(table, a3 + byteAt(classes, byteAt(input, o3 + k)))
+      n4 = numberAt(table, a4 + byteAt(classes, byteAt(input, o4 + k)))
+      n5 = numberAt(table, a5 + byteAt(classes, byteAt(input, o5 + k)))
+      n6 = numberAt(table, a6 + byteAt(classes, byteAt(input, o6 + k)))
+      n7 = numberAt(table, a7 + byteAt(classes, byteAt(input, o7 + k)))
       if (((n0 | n1 | n2 | n3 | n4 | n5 | n6 | n7) & ~INDEX) !== 0) break
       a0 = n0
       a1 = n1
@@ -723,11 +724,19 @@ export class LineDfa {
     const states = this.laneScratch
     for (let lane = 0; lane < LANES; lane++) {
       if (this.laneSource[lane] !== lane) continue
-      const at = pos[lane] + k
+      const at = numberAt(pos, lane) + k
       const next =
         k === bound
-          ? states[lane]
-          : this.advance(input, lane, at, this.laneEnd[lane], states[lane], this.valueScratch[lane], line)
+          ? numberAt(states, lane)
+          : this.advance(
+              input,
+              lane,
+              at,
+              numberAt(this.laneEnd, lane),
+              numberAt(states, lane),
+              numberAt(this.valueScratch, lane),
+              line
+            )
       if (next === EXHAUSTED) return false
       state[lane] = next
       pos[lane] = k === bound ? at : this.pos
@@ -753,7 +762,7 @@ export class LineDfa {
       if (state[lane] === DONE) this.steal(input, lane, line)
       if (state[lane] === DONE) continue
       if (live < 0) live = lane
-      bound = Math.min(bound, ends[lane] - pos[lane])
+      bound = Math.min(bound, numberAt(ends, lane) - numberAt(pos, lane))
     }
     if (live < 0) return 0
     for (let lane = 0; lane < LANES; lane++) this.laneSource[lane] = state[lane] === DONE ? live : lane
@@ -764,10 +773,10 @@ export class LineDfa {
   private retire(input: Uint8Array): void {
     const state = this.laneState
     for (let lane = 0; lane < LANES; lane++) {
-      const a = state[lane]
-      if (a === DONE || this.lanePos[lane] < this.laneEnd[lane]) continue
-      if (this.laneEnd[lane] === input.length && this.matchingAtEnd[a / this.width] === true) {
-        this.rangeHits[this.laneRange[lane]]?.push(input.length)
+      const a = numberAt(state, lane)
+      if (a === DONE || numberAt(this.lanePos, lane) < numberAt(this.laneEnd, lane)) continue
+      if (numberAt(this.laneEnd, lane) === input.length && this.matchingAtEnd[a / this.width] === true) {
+        this.rangeHits[numberAt(this.laneRange, lane)]?.push(input.length)
       }
       state[lane] = DONE
     }
@@ -840,8 +849,8 @@ export class LineDfa {
     let table = this.table
     let at = start * this.width
     for (let i = lineEnd - 1; i >= lineStart; i--) {
-      const b = input[i]
-      let next = table[at + classes[b]]
+      const b = byteAt(input, i)
+      let next = numberAt(table, at + byteAt(classes, b))
       if (next < 0) {
         next = this.transition(at, b)
         if (next < 0) return false
@@ -860,8 +869,8 @@ export class LineDfa {
     let table = this.table
     let at = row
     for (let i = from; i <= last; i++) {
-      const b = input[i]
-      let next = table[at + classes[b]]
+      const b = byteAt(input, i)
+      let next = numberAt(table, at + byteAt(classes, b))
       if (next < 0) {
         next = this.transition(at, b)
         if (next < 0) return -2

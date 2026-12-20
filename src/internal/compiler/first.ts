@@ -24,6 +24,7 @@ import { fastLimit, isEmptyUnits } from "../text.js"
 import type { CharSet } from "./sets.js"
 import { kindOfEncoding, reachesAbove, TableSize, textSet, tokenSet } from "./sets.js"
 
+import { at as arrayAt, byteAt, numberAt } from "../array.js"
 export const Strict = 0
 const Optional = 1
 const Unknown = 2
@@ -44,7 +45,7 @@ const anyUnit: First = { mode: Strict, units: all, high: true }
 
 const union = (a: First, b: First, mode: 0 | 1 | 2): First => {
   const units = new Uint8Array(TableSize)
-  for (let i = 0; i < TableSize; i++) units[i] = a.units[i] | b.units[i]
+  for (let i = 0; i < TableSize; i++) units[i] = byteAt(a.units, i) | byteAt(b.units, i)
   return { mode, units, high: a.high || b.high }
 }
 
@@ -115,14 +116,14 @@ export class FirstSets {
           // SAFETY: a `Literal` with an encoding is a `Text` literal, which records the string it encodes
           const encoded = node.encoding.encode(lit as string)
           if (isEmptyUnits(encoded)) return emptyOptional
-          return ofUnits([P.isString(encoded) ? encoded.charCodeAt(0) : encoded[0]])
+          return ofUnits([P.isString(encoded) ? encoded.charCodeAt(0) : numberAt(encoded, 0)])
         }
         if (isEmptyUnits(lit)) return emptyOptional
         let first: number
         if (P.isString(lit)) {
-          first = kind === 0 ? lit.charCodeAt(0) : new TextEncoder().encode(lit)[0]
+          first = kind === 0 ? lit.charCodeAt(0) : byteAt(new TextEncoder().encode(lit), 0)
         } else if (lit instanceof Uint8Array && kind === 1) {
-          first = lit[0]
+          first = byteAt(lit, 0)
         } else {
           return unknown
         }
@@ -251,7 +252,7 @@ export const planAlt = (firsts: ReadonlyArray<First>): AltPlan | undefined => {
   const index = new Map<string, number>()
   const listOf = (keep: (f: First) => boolean): number => {
     const list: Array<number> = []
-    for (let i = 0; i < n; i++) if (keep(firsts[i])) list.push(i)
+    for (let i = 0; i < n; i++) if (keep(arrayAt(firsts, i))) list.push(i)
     const key = list.join(",")
     let k = index.get(key)
     if (k === undefined) {
@@ -265,7 +266,7 @@ export const planAlt = (firsts: ReadonlyArray<First>): AltPlan | undefined => {
   for (let u = 0; u < TableSize; u++) byUnit[u] = listOf((f) => f.mode !== Strict || f.units[u] === 1)
   const high = listOf((f) => f.mode !== Strict || f.high)
   const end = listOf((f) => f.mode !== Strict)
-  if (lists.length === 1 && lists[0].length === n) return undefined
+  if (lists.length === 1 && arrayAt(lists, 0).length === n) return undefined
   if (lists.length > 255) return undefined
   return { byUnit, high, end, lists }
 }

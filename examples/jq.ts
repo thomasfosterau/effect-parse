@@ -29,6 +29,7 @@ import { Compiler, Expression, Parser, Text } from "@thomasfosterau/effect-parse
 import { jsonGrammar } from "./json-fast.ts"
 import type { Json } from "./json.ts"
 
+import { at as arrayAt, recordAt } from "../src/internal/array.ts"
 // -----------------------------------------------------------------------------
 // Syntax tree
 // -----------------------------------------------------------------------------
@@ -333,7 +334,7 @@ const typeOf = (v: Json): string =>
             : "object"
 
 const typeRank: Record<string, number> = { null: 0, boolean: 1, number: 3, string: 4, array: 5, object: 6 }
-const rank = (v: Json) => (v === false ? 1 : v === true ? 2 : typeRank[typeOf(v)])
+const rank = (v: Json) => (v === false ? 1 : v === true ? 2 : recordAt(typeRank, typeOf(v)))
 
 const isArray = (v: Json): v is ReadonlyArray<Json> => Array.isArray(v)
 const isObject = (v: Json): v is { readonly [key: string]: Json } =>
@@ -344,7 +345,7 @@ const compareScalars = (a: number | string, b: number | string): -1 | 0 | 1 => (
 const compareArrays = (a: ReadonlyArray<Json>, b: ReadonlyArray<Json>): -1 | 0 | 1 => {
   const n = Math.min(a.length, b.length)
   for (let i = 0; i < n; i++) {
-    const c = compare(a[i], b[i])
+    const c = compare(arrayAt(a, i), arrayAt(b, i))
     if (c !== 0) return c
   }
   return compareScalars(a.length, b.length)
@@ -355,7 +356,7 @@ const compareObjects = (a: { readonly [key: string]: Json }, b: { readonly [key:
   const c = compareArrays(ka, Arr.sort(Object.keys(b), Order.String))
   if (c !== 0) return c
   for (const k of ka) {
-    const d = compare(a[k], b[k])
+    const d = compare(recordAt(a, k), recordAt(b, k))
     if (d !== 0) return d
   }
   return 0
@@ -400,7 +401,7 @@ const deepMerge = (a: { readonly [key: string]: Json }, b: { readonly [key: stri
   const out: Record<string, Json> = { ...a }
   for (const k of Object.keys(b)) {
     const x = out[k]
-    const y = b[k]
+    const y = recordAt(b, k)
     out[k] = x !== undefined && isObject(x) && isObject(y) ? deepMerge(x, y) : y
   }
   return out
@@ -465,7 +466,7 @@ const indexArray = (target: ReadonlyArray<Json>, key: number): Json => {
 
 const index = (target: Json, key: Json): Json => {
   if (target === null) return null
-  if (typeof key === "string" && isObject(target)) return Object.hasOwn(target, key) ? target[key] : null
+  if (typeof key === "string" && isObject(target)) return Object.hasOwn(target, key) ? recordAt(target, key) : null
   if (typeof key === "number" && isArray(target)) return indexArray(target, key)
   return fail(`Cannot index ${typeOf(target)} with ${typeof key === "string" ? `"${key}"` : typeOf(key)}`)
 }
@@ -485,9 +486,9 @@ const slice = (target: Json, from: Json, to: Json): Json => {
 
 const iterate = (v: Json, emit: (output: Json) => void) => {
   if (isArray(v)) {
-    for (let i = 0; i < v.length; i++) emit(v[i])
+    for (let i = 0; i < v.length; i++) emit(arrayAt(v, i))
   } else if (isObject(v)) {
-    for (const k in v) emit(v[k])
+    for (const k in v) emit(recordAt(v, k))
   } else {
     fail(`Cannot iterate over ${describe(v)}`)
   }
@@ -496,7 +497,7 @@ const iterate = (v: Json, emit: (output: Json) => void) => {
 const recurse = (v: Json, emit: (output: Json) => void) => {
   emit(v)
   if (isArray(v)) for (const x of v) recurse(x, emit)
-  else if (isObject(v)) for (const k in v) recurse(v[k], emit)
+  else if (isObject(v)) for (const k in v) recurse(recordAt(v, k), emit)
 }
 
 const length = (v: Json): Json => {
@@ -527,7 +528,7 @@ const add = (v: Json): Json => {
 
 const toEntries = (v: Json): Json => {
   if (!isObject(v)) return fail(`${describe(v)} has no keys`)
-  return Object.keys(v).map((key) => ({ key, value: v[key] }))
+  return Object.keys(v).map((key) => ({ key, value: recordAt(v, key) }))
 }
 
 /** An entry's key, under any of the names `from_entries` accepts, as a string. */
@@ -626,7 +627,7 @@ const simple: Record<string, (v: Json) => Json> = {
   add,
   type: typeOf,
   sort: (v) => sortBy(v, (x) => x),
-  unique: (v) => sortBy(v, (x) => x).filter((x, i, a) => i === 0 || compare(a[i - 1], x) !== 0),
+  unique: (v) => sortBy(v, (x) => x).filter((x, i, a) => i === 0 || compare(arrayAt(a, i - 1), x) !== 0),
   reverse,
   min: arrayOf((a) => sortBy(a, (x) => x)[0] ?? null, "has no minimum"),
   max: arrayOf((a) => sortBy(a, (x) => x).at(-1) ?? null, "has no maximum"),
@@ -667,10 +668,14 @@ const typeFilters: Record<string, (v: Json) => boolean> = {
   values: (v) => v !== null
 }
 
+const missingArgument = (): never => {
+  throw new RangeError("Missing builtin argument")
+}
+
 /** Calls `emit` with `fn(x)` for each output `x` of the argument. */
 const unary =
   (fn: (input: Json, x: Json) => Json) =>
-  ([arg]: ReadonlyArray<Fn>): Fn =>
+  ([arg = missingArgument()]: ReadonlyArray<Fn>): Fn =>
   (input, emit) =>
     arg(input, (x) => emit(fn(input, x)))
 
@@ -692,39 +697,39 @@ const mapAll = (f: Fn, input: Json): Array<Json> => {
 }
 
 const mapValues =
-  ([f]: ReadonlyArray<Fn>): Fn =>
+  ([f = missingArgument()]: ReadonlyArray<Fn>): Fn =>
   (input, emit) => {
     const first = (x: Json) => collect(f, x).slice(0, 1)
     if (isArray(input)) return emit(input.flatMap(first))
     if (!isObject(input)) return fail(`Cannot iterate over ${describe(input)}`)
     const out: Record<string, Json> = {}
-    for (const k in input) for (const y of first(input[k])) out[k] = y
+    for (const k in input) for (const y of first(recordAt(input, k))) out[k] = y
     emit(out)
   }
 
 const groupBy =
-  ([f]: ReadonlyArray<Fn>): Fn =>
+  ([f = missingArgument()]: ReadonlyArray<Fn>): Fn =>
   (input, emit) => {
     const groups: Array<Array<Json>> = []
     const sorted = sortKeyed(input, keyFn(f))
     sorted.forEach((e, i) => {
-      if (i > 0 && compare(sorted[i - 1].key, e.key) === 0) groups[groups.length - 1].push(e.x)
+      if (i > 0 && compare(arrayAt(sorted, i - 1).key, e.key) === 0) arrayAt(groups, groups.length - 1).push(e.x)
       else groups.push([e.x])
     })
     emit(groups)
   }
 
 const uniqueBy =
-  ([f]: ReadonlyArray<Fn>): Fn =>
+  ([f = missingArgument()]: ReadonlyArray<Fn>): Fn =>
   (input, emit) => {
     const sorted = sortKeyed(input, keyFn(f))
-    emit(sorted.filter((e, i) => i === 0 || compare(sorted[i - 1].key, e.key) !== 0).map((e) => e.x))
+    emit(sorted.filter((e, i) => i === 0 || compare(arrayAt(sorted, i - 1).key, e.key) !== 0).map((e) => e.x))
   }
 
 /** `any(f)` and `all(f)`: whether `f` is truthy for some or every element. */
 const quantifier =
   (every: boolean) =>
-  ([f]: ReadonlyArray<Fn>): Fn =>
+  ([f = missingArgument()]: ReadonlyArray<Fn>): Fn =>
   (input, emit) => {
     let result = every
     iterate(input, (x) =>
@@ -759,14 +764,14 @@ const builtins: Record<string, (args: ReadonlyArray<Fn>) => Fn> = {
     throw new JqError(input)
   },
   "error/1":
-    ([f]) =>
+    ([f = missingArgument()]) =>
     (input) =>
       f(input, (x) => {
         throw new JqError(x)
       }),
   "recurse/0": () => recurse,
   "recurse/1":
-    ([f]) =>
+    ([f = missingArgument()]) =>
     (input, emit) => {
       const go = (v: Json) => {
         emit(v)
@@ -775,18 +780,18 @@ const builtins: Record<string, (args: ReadonlyArray<Fn>) => Fn> = {
       go(input)
     },
   "select/1":
-    ([f]) =>
+    ([f = missingArgument()]) =>
     (input, emit) =>
       f(input, (x) => {
         if (truthy(x)) emit(input)
       }),
   "map/1":
-    ([f]) =>
+    ([f = missingArgument()]) =>
     (input, emit) =>
       emit(mapAll(f, input)),
   "map_values/1": mapValues,
   "with_entries/1":
-    ([f]) =>
+    ([f = missingArgument()]) =>
     (input, emit) =>
       emit(fromEntries(mapAll(f, toEntries(input)))),
   "has/1": unary((input, k) => {
@@ -795,42 +800,42 @@ const builtins: Record<string, (args: ReadonlyArray<Fn>) => Fn> = {
     return fail(`Cannot check whether ${typeOf(input)} has a ${typeOf(k)} key`)
   }),
   "sort_by/1":
-    ([f]) =>
+    ([f = missingArgument()]) =>
     (input, emit) =>
       emit(sortBy(input, keyFn(f))),
   "group_by/1": groupBy,
   "unique_by/1": uniqueBy,
   "min_by/1":
-    ([f]) =>
+    ([f = missingArgument()]) =>
     (input, emit) =>
       emit(sortBy(input, keyFn(f))[0] ?? null),
   "max_by/1":
-    ([f]) =>
+    ([f = missingArgument()]) =>
     (input, emit) =>
       emit(sortBy(input, keyFn(f)).at(-1) ?? null),
   "any/1": quantifier(false),
   "all/1": quantifier(true),
   "first/1":
-    ([f]) =>
+    ([f = missingArgument()]) =>
     (input, emit) =>
       collect(f, input).slice(0, 1).forEach(emit),
   "last/1":
-    ([f]) =>
+    ([f = missingArgument()]) =>
     (input, emit) =>
       collect(f, input).slice(-1).forEach(emit),
   "limit/2":
-    ([f, g]) =>
+    ([f = missingArgument(), g = missingArgument()]) =>
     (input, emit) =>
       f(input, (n) => {
         if (typeof n !== "number") return fail("Invalid limit: must be a number")
         collect(g, input).slice(0, Math.max(0, n)).forEach(emit)
       }),
   "range/1":
-    ([f]) =>
+    ([f = missingArgument()]) =>
     (input, emit) =>
       f(input, (n) => range(0, n, emit)),
   "range/2":
-    ([f, g]) =>
+    ([f = missingArgument(), g = missingArgument()]) =>
     (input, emit) =>
       f(input, (from) => g(input, (to) => range(from, to, emit))),
   "flatten/1": unary((input, d) =>
@@ -908,7 +913,7 @@ const object =
   (input, emit) => {
     const go = (i: number, acc: Record<string, Json>) => {
       if (i === entries.length) return emit({ ...acc })
-      const [key, value] = entries[i]
+      const [key, value] = arrayAt(entries, i)
       key(input, (k) => {
         if (typeof k !== "string") return fail(`Object keys must be strings`)
         value(input, (v) => {

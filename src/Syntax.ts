@@ -64,6 +64,7 @@ import { absolute, errorKind, SyntaxBuilder } from "./internal/syntax.js"
 import type { Parser } from "./Parser.js"
 import { described, isParser } from "./Parser.js"
 
+import { at as arrayAt, numberAt } from "./internal/array.js"
 // -----------------------------------------------------------------------------
 // Grammar annotations
 // -----------------------------------------------------------------------------
@@ -291,7 +292,8 @@ export class Tree<out A, out E = never, I extends Input = string> {
       const visit = (green: Green, start: number) => {
         if (!green.hasError) return
         if (green.error !== undefined) out.push(this.toError(green.error, start))
-        for (let i = 0; i < green.children.length; i++) visit(green.children[i], start + green.offsets[i])
+        for (let i = 0; i < green.children.length; i++)
+          visit(arrayAt(green.children, i), start + numberAt(green.offsets, i))
       }
       visit(this.green, 0)
       this.errorList = out
@@ -333,10 +335,10 @@ export class Tree<out A, out E = never, I extends Input = string> {
     let hi = lines.length - 1
     while (lo < hi) {
       const mid = (lo + hi + 1) >> 1
-      if (lines[mid] <= at) lo = mid
+      if (numberAt(lines, mid) <= at) lo = mid
       else hi = mid - 1
     }
-    const lineStart = lines[lo]
+    const lineStart = numberAt(lines, lo)
     return { line: lo + 1, column: ParseError.lineColumn(input.slice(lineStart, at), at - lineStart).column }
   }
 
@@ -494,7 +496,7 @@ export class SyntaxNode<I extends Input = string> {
   /** The first child with the given field name. */
   childByField(name: string): Option.Option<SyntaxNode<I>> {
     const i = this.green.fields?.indexOf(name) ?? -1
-    return i < 0 ? Option.none() : Option.some(this.children[i])
+    return i < 0 ? Option.none() : Option.some(arrayAt(this.children, i))
   }
 
   /** The children with the given field name. */
@@ -527,14 +529,15 @@ export class SyntaxNode<I extends Input = string> {
   /** The next named sibling. */
   get nextNamedSibling(): Option.Option<SyntaxNode<I>> {
     const siblings = this.parentNode?.children ?? []
-    for (let i = this.index + 1; i < siblings.length; i++) if (siblings[i].named) return Option.some(siblings[i])
+    for (let i = this.index + 1; i < siblings.length; i++)
+      if (arrayAt(siblings, i).named) return Option.some(arrayAt(siblings, i))
     return Option.none()
   }
 
   /** The previous named sibling. */
   get previousNamedSibling(): Option.Option<SyntaxNode<I>> {
     const siblings = this.parentNode?.children ?? []
-    for (let i = this.index - 1; i >= 0; i--) if (siblings[i].named) return Option.some(siblings[i])
+    for (let i = this.index - 1; i >= 0; i--) if (arrayAt(siblings, i).named) return Option.some(arrayAt(siblings, i))
     return Option.none()
   }
 
@@ -551,7 +554,7 @@ export class SyntaxNode<I extends Input = string> {
     let found = -1
     while (lo <= hi) {
       const mid = (lo + hi) >> 1
-      if (offsets[mid] <= rel) {
+      if (numberAt(offsets, mid) <= rel) {
         found = mid
         lo = mid + 1
       } else {
@@ -559,8 +562,8 @@ export class SyntaxNode<I extends Input = string> {
       }
     }
     // Skip back over empty `ERROR` nodes at `offset`
-    while (found >= 0 && green.children[found].width === 0 && offsets[found] === rel) found--
-    return found >= 0 && rel < offsets[found] + green.children[found].width ? found : -1
+    while (found >= 0 && arrayAt(green.children, found).width === 0 && numberAt(offsets, found) === rel) found--
+    return found >= 0 && rel < numberAt(offsets, found) + arrayAt(green.children, found).width ? found : -1
   }
 
   /** The child containing the input unit at `offset`. */
@@ -626,10 +629,10 @@ export class SyntaxNode<I extends Input = string> {
         if (Str.isNonEmpty(out)) out += " "
         if (field !== undefined) out += `${field}: `
         out += `(${green.kind}`
-        for (let i = 0; i < green.children.length; i++) visit(green.children[i], green.fields?.[i])
+        for (let i = 0; i < green.children.length; i++) visit(arrayAt(green.children, i), green.fields?.[i])
         out += ")"
       } else {
-        for (let i = 0; i < green.children.length; i++) visit(green.children[i], green.fields?.[i])
+        for (let i = 0; i < green.children.length; i++) visit(arrayAt(green.children, i), green.fields?.[i])
       }
     }
     visit(this.green, this.fieldName)
@@ -642,7 +645,7 @@ export class SyntaxNode<I extends Input = string> {
 
   private makeChild(i: number): SyntaxNode<I> {
     const green = this.green
-    return new SyntaxNode(this.tree, green.children[i], this.start + green.offsets[i], this, i)
+    return new SyntaxNode(this.tree, arrayAt(green.children, i), this.start + numberAt(green.offsets, i), this, i)
   }
 }
 
@@ -652,7 +655,7 @@ const descendantOf = <I extends Input>(root: SyntaxNode<I>, start: number, end: 
   while (true) {
     const i = node.childIndexAt(start)
     if (i < 0) return node
-    const child = node.children[i]
+    const child = arrayAt(node.children, i)
     if (end > child.end) return node
     node = child
   }

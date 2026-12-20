@@ -1,3 +1,4 @@
+import { numberAt } from "../array.js"
 /**
  * A small WebAssembly assembler for the WASM compiler: function bodies with
  * structured labels, and the binary module around them. It writes only the
@@ -407,7 +408,7 @@ const utf8Encoder = /*#__PURE__*/ new TextEncoder()
 
 /** Appends `bytes` to `out`. */
 const append = (out: Array<number>, bytes: ArrayLike<number>): void => {
-  for (let i = 0; i < bytes.length; i++) out.push(bytes[i])
+  for (let i = 0; i < bytes.length; i++) out.push(numberAt(bytes, i))
 }
 
 /** Appends a name: its length and its UTF-8 bytes. */
