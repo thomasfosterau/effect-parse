@@ -32,6 +32,7 @@
 import * as P from "effect/Predicate"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
+import * as Arr from "effect/Array"
 import * as Eq from "effect/Equal"
 import { dual } from "effect/Function"
 import { NodeInspectSymbol } from "effect/Inspectable"
@@ -56,6 +57,7 @@ import { tupleStep } from "./internal/tuple.js"
 import type { Node } from "./internal/node.js"
 import { bounds, Defer as DeferSymbol, describedNode, labelOf, NodeId } from "./internal/node.js"
 
+import { at as arrayAt, recordAt } from "./internal/array.js"
 // -----------------------------------------------------------------------------
 // Models
 // -----------------------------------------------------------------------------
@@ -1850,7 +1852,7 @@ export const seqWith = <const Ps extends ReadonlyArray<Parser.Any>, B>(
     (state: State<any>) => {
       const values = new Array<unknown>(n)
       for (let i = 0; i < n; i++) {
-        const a = steps[i]!(state)
+        const a = arrayAt(steps, i)(state)
         if (a === Fail) return Fail
         values[i] = a
       }
@@ -1879,22 +1881,22 @@ export const struct = <const Fields extends Readonly<Record<string, Parser.Any>>
 > => {
   type Out = Simplify<{ -readonly [K in keyof Fields]: Parser.Success<Fields[K]> }>
   const keys = R.keys(fields)
-  const steps = keys.map((k) => fields[k]!.step)
+  const steps = keys.map((k) => recordAt(fields, k).step)
   const n = keys.length
   return described(
     (state: State<any>) => {
       const out: Record<string, Parser.Success<Fields[keyof Fields]>> = {}
       for (let i = 0; i < n; i++) {
-        const a = steps[i]!(state)
+        const a = arrayAt(steps, i)(state)
         if (a === Fail) return Fail
-        out[keys[i]!] = a
+        out[arrayAt(keys, i)] = a
       }
       // SAFETY: the loop has set every own key of `fields`, each to the
       // output of that key's parser, `Parser.Success<Fields[K]>`
       return out as Out
     },
     "struct",
-    { _tag: "Struct", keys, parsers: keys.map((k) => fields[k]!) }
+    { _tag: "Struct", keys, parsers: keys.map((k) => recordAt(fields, k)) }
   )
 }
 
@@ -2263,7 +2265,7 @@ export const alt = <const Ps extends ReadonlyArray<Parser.Any>>(
   const steps = parsers.map((p) => p.step)
   const n = steps.length
   if (n === 0) return reject
-  if (n === 1) return parsers[0]!
+  if (n === 1) return arrayAt(parsers, 0)
   return described(
     (state: State<any>) => {
       const start = state.pos
@@ -2277,7 +2279,7 @@ export const alt = <const Ps extends ReadonlyArray<Parser.Any>>(
       let tie1: Failure | undefined
       let tie2: Failure | undefined
       for (let i = 0; i < n; i++) {
-        const a = steps[i]!(state)
+        const a = arrayAt(steps, i)(state)
         if (a !== Fail) {
           if (failure !== undefined && failure.offset === state.pos) {
             let expected = failure.expected
@@ -2444,7 +2446,7 @@ export const permutation = <const Ps extends ReadonlyArray<Parser.Any>>(
         for (let i = 0; i < n; i++) {
           if (done[i]) continue
           const start = state.pos
-          const a = steps[i]!(state)
+          const a = arrayAt(steps, i)(state)
           if (a !== Fail) {
             out[i] = a
             done[i] = true
@@ -2903,7 +2905,7 @@ export const separatedFoldr1 = <A, E, R, I extends Input, S, E2, R2, I2 extends 
     (state) => {
       const first = step(state)
       if (first === Fail) return Fail
-      const values: Array<A> = [first]
+      const values: NonEmpty<A> = [first]
       const seps: Array<S> = []
       while (true) {
         const start = state.pos
@@ -2923,9 +2925,9 @@ export const separatedFoldr1 = <A, E, R, I extends Input, S, E2, R2, I2 extends 
         seps.push(s)
         values.push(a)
       }
-      let acc: A = values[values.length - 1]!
+      let acc: A = Arr.lastNonEmpty(values)
       for (let i = seps.length - 1; i >= 0; i--) {
-        acc = op(values[i]!, seps[i]!, acc)
+        acc = op(Arr.getUnsafe(values, i), Arr.getUnsafe(seps, i), acc)
       }
       return acc
     },

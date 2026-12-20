@@ -9,6 +9,7 @@ import { Compiler, Encoding, Parser, ParserStream, Text, Token } from "../src/in
 import { jsonGrammar } from "../examples/json-text.js"
 import { expectFailure, expectSuccess, peek } from "./utils.js"
 
+import { at as arrayAt } from "../src/internal/array.js"
 const encoders = {
   string: (s: string) => s,
   utf8: (s: string) => new TextEncoder().encode(s),
@@ -269,7 +270,8 @@ describe("Text over bytes", () => {
       asciiCompatible: false,
       decode: (b, i, end) => {
         if (i + 3 >= end) return -2
-        const cp = (b[i]! | (b[i + 1]! << 8) | (b[i + 2]! << 16) | (b[i + 3]! << 24)) >>> 0
+        const cp =
+          (arrayAt(b, i) | (arrayAt(b, i + 1) << 8) | (arrayAt(b, i + 2) << 16) | (arrayAt(b, i + 3) << 24)) >>> 0
         return cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff) ? -1 : cp
       },
       width: () => 4,

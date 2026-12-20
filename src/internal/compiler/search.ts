@@ -8,6 +8,7 @@ import * as Arr from "effect/Array"
 import type { State } from "../../Input.js"
 import type { CharSet } from "./sets.js"
 
+import { at as arrayAt } from "../array.js"
 /**
  * How many units a compiled `takeTill` tests one at a time before it
  * searches with `indexOf` (twice as many for several stop characters, whose
@@ -58,7 +59,7 @@ export const nextStop = (site: StopCache, s: State<string>, p: number): number =
     const from = memo[2 * i] ?? -1
     let at = memo[2 * i + 1] ?? -1
     if (from < 0 || p < from || (at >= 0 && at < p)) {
-      at = s.input.indexOf(site.chars[i]!, p)
+      at = s.input.indexOf(arrayAt(site.chars, i), p)
       memo[2 * i] = p
       memo[2 * i + 1] = at
     }

@@ -9,6 +9,7 @@
  */
 import { Ascii, Parser, Token } from "@thomasfosterau/effect-parse"
 
+import { at as arrayAt } from "../src/internal/array.ts"
 const inline = Parser.gen(function* () {
   yield* Token.literal("(")
   const x = yield* Ascii.decInt
@@ -60,9 +61,9 @@ for (let round = 0; round < 15; round++) {
   cases.forEach(([, p, input], i) => {
     const t = performance.now()
     for (let j = 0; j < n; j++) Parser.parse(p, input)
-    best[i] = Math.min(best[i]!, performance.now() - t)
+    best[i] = Math.min(arrayAt(best, i), performance.now() - t)
   })
 }
 cases.forEach(([name], i) =>
-  console.log(`${name.padEnd(18)} ${((best[i]! * 1e6) / n).toFixed(0).padStart(6)} ns/parse`)
+  console.log(`${name.padEnd(18)} ${((arrayAt(best, i) * 1e6) / n).toFixed(0).padStart(6)} ns/parse`)
 )

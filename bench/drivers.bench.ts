@@ -14,11 +14,12 @@ import * as Result from "effect/Result"
 import * as Stream from "effect/Stream"
 import { Ascii, Compiler, Input, Parser, ParserStream, Token } from "@thomasfosterau/effect-parse"
 
+import { at as arrayAt, recordAt } from "../src/internal/array.ts"
 /** Runs every case once, in order, keeping each one's best time. */
 const round = (cases: Record<string, () => void>, names: ReadonlyArray<string>, best: Map<string, number>) => {
   for (const n of names) {
     const start = performance.now()
-    cases[n]!()
+    recordAt(cases, n)()
     best.set(n, Math.min(best.get(n) ?? Infinity, performance.now() - start))
   }
 }
@@ -28,9 +29,9 @@ const report = (title: string, cases: Record<string, () => void>, rounds = 30): 
   const orders = [names, [...names].reverse()]
   Array.from({ length: 5 }, () => round(cases, names, new Map()))
   const best = new Map<string, number>()
-  Array.from({ length: rounds }, (_, r) => round(cases, orders[r % 2]!, best))
+  Array.from({ length: rounds }, (_, r) => round(cases, arrayAt(orders, r % 2), best))
   console.log(title)
-  const base = best.get(names[0]!) ?? 1
+  const base = best.get(arrayAt(names, 0)) ?? 1
   best.forEach((t, n) => console.log(`  ${n.padEnd(40)} ${t.toFixed(2).padStart(8)} ms  ${(base / t).toFixed(1)}x`))
 }
 
@@ -181,7 +182,7 @@ interface Tok {
   readonly kind: string
 }
 const tokens: ReadonlyArray<Tok> = Array.from({ length: 200_000 }, (_, i) => ({
-  kind: ["name", "=", "number", ";"][i % 4]!
+  kind: arrayAt(["name", "=", "number", ";"], i % 4)
 }))
 
 /** A token of a kind, written as a hand-made step. */

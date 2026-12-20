@@ -24,6 +24,7 @@ import * as Order from "effect/Order"
 import * as Corpus from "./corpus.ts"
 import * as Differential from "./differential.ts"
 
+import { at as arrayAt } from "../../../src/internal/array.ts"
 interface Case {
   readonly name: string
   /** Arguments for ripgrep and erg (the search path is appended). */
@@ -205,7 +206,7 @@ const time = (tool: Tool, args: ReadonlyArray<string>): Timing => {
 
 const median = (xs: ReadonlyArray<number>): number => {
   const s = Arr.sort(xs, Order.Number)
-  return s[Math.floor(s.length / 2)]!
+  return arrayAt(s, Math.floor(s.length / 2))
 }
 
 interface Row {

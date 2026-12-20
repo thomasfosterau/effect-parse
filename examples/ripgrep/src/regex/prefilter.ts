@@ -18,6 +18,7 @@ import * as Str from "effect/String"
 import type { Regex } from "./ast.ts"
 import type { Ranges } from "./charset.ts"
 
+import { at as arrayAt } from "../../../../src/internal/array.ts"
 const encoder = new TextEncoder()
 
 /** The most strings a literal set may hold: each costs a pass of `indexOf` over the input. */
@@ -142,10 +143,10 @@ const required = (regex: Regex): ReadonlyArray<string> | undefined => {
 const requiredConcat = (subs: ReadonlyArray<Regex>): ReadonlyArray<string> | undefined => {
   let best: ReadonlyArray<string> | undefined
   for (let i = 0; i < subs.length; i++) {
-    best = better(best, required(subs[i]!))
+    best = better(best, required(arrayAt(subs, i)))
     let acc: ReadonlyArray<string> | undefined = [""]
     for (let j = i; j < subs.length && acc !== undefined; j++) {
-      const set = exact(subs[j]!)
+      const set = exact(arrayAt(subs, j))
       acc = set === undefined ? undefined : product(acc, set)
       if (acc !== undefined) best = better(best, acc)
     }

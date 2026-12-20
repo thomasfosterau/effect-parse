@@ -8,6 +8,7 @@
 import type { Ranges } from "./charset.ts"
 import * as Arr from "effect/Array"
 
+import { at as arrayAt } from "../../../../src/internal/array.ts"
 /**
  * A zero-width assertion.
  *
@@ -77,7 +78,7 @@ export const concat = (subs: ReadonlyArray<Regex>): Regex => {
     }
   }
   if (Arr.isReadonlyArrayEmpty(out)) return empty
-  return out.length === 1 ? out[0]! : { _tag: "Concat", subs: out }
+  return out.length === 1 ? arrayAt(out, 0) : { _tag: "Concat", subs: out }
 }
 
 /**
@@ -86,7 +87,7 @@ export const concat = (subs: ReadonlyArray<Regex>): Regex => {
  * @since 0.0.0
  */
 export const alternate = (subs: ReadonlyArray<Regex>): Regex =>
-  subs.length === 1 ? subs[0]! : { _tag: "Alternate", subs }
+  subs.length === 1 ? arrayAt(subs, 0) : { _tag: "Alternate", subs }
 
 /**
  * The fewest bytes a match of the regex can consume (0 for one that can

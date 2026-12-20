@@ -3,6 +3,7 @@ import * as Result from "effect/Result"
 import type { Input, State } from "../Input.js"
 import { charOf, firstCodePoint } from "./text.js"
 
+import { at as arrayAt, byteAt } from "./array.js"
 /** A compiled token set. */
 export interface Matcher {
   /** Tests a code point (string input) or a byte (Uint8Array input). */
@@ -77,9 +78,9 @@ const compileCode = (u: unknown): ((code: number) => boolean) => {
   }
   if (Array.isArray(u)) {
     const tests = u.map(compileCode)
-    if (tests.length === 1) return tests[0]!
+    if (tests.length === 1) return arrayAt(tests, 0)
     return (x) => {
-      for (let i = 0; i < tests.length; i++) if (tests[i]!(x)) return true
+      for (let i = 0; i < tests.length; i++) if (arrayAt(tests, i)(x)) return true
       return false
     }
   }
@@ -167,7 +168,7 @@ const compileCodeSafe = (set: unknown, kind: "string" | "code"): ((code: number)
     // Predicates nested in arrays also take strings
     const tests = set.map((s) => compile(s, kind).code)
     return (x) => {
-      for (let i = 0; i < tests.length; i++) if (tests[i]!(x)) return true
+      for (let i = 0; i < tests.length; i++) if (arrayAt(tests, i)(x)) return true
       return false
     }
   }
@@ -275,7 +276,7 @@ export const nextIf = (state: State<Input>, m: AnyMatcher, negate: boolean): unk
     }
     case 1: {
       // SAFETY: `inputKind` 1 is set only for a `Uint8Array` input
-      const b = (state.input as Uint8Array)[pos]!
+      const b = byteAt(state.input as Uint8Array, pos)
       if (m.forCode.code(b) === negate) return NoMatch
       state.pos = pos + 1
       return b
@@ -354,7 +355,7 @@ export const scan = (state: State<Input>, m: AnyMatcher, negate: boolean, max: n
       const test = m.forCode.code
       while (count < max) {
         if (i >= end) return scannedAt(i, count, true)
-        if (test(bytes[i]!) === negate) break
+        if (test(byteAt(bytes, i)) === negate) break
         i++
         count++
       }
@@ -471,7 +472,7 @@ export const indexOf = (state: State<Input>, needle: Input, from: number): numbe
       // SAFETY: the callers' types give the needle the input's kind (`Text` encodes it for byte input)
       const n = needle as Uint8Array
       if (n.byteLength === 0) return from
-      const first = n[0]!
+      const first = byteAt(n, 0)
       let i = hay.indexOf(first, from)
       while (i !== -1 && i <= last) {
         let j = 1
@@ -533,8 +534,8 @@ const match = (state: State<Input>, lit: Input, caseless: boolean): number => {
       // SAFETY: the callers' types give the literal the input's kind (`Token.literal` and `Text` encode string literals for byte input)
       const l = lit as Uint8Array
       for (let i = 0; i < n; i++) {
-        const x = b[pos + i]!
-        const y = l[i]!
+        const x = byteAt(b, pos + i)
+        const y = byteAt(l, i)
         if (caseless ? lowerAscii(x) !== lowerAscii(y) : x !== y) return -1
       }
       return n === len ? len : -2

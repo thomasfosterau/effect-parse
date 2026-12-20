@@ -18,6 +18,7 @@ import { jsonGrammar as fastJsonGrammar } from "../examples/json-fast.ts"
 import { jsonGrammar } from "../examples/json-text.ts"
 import { records } from "./shared.ts"
 
+import { at as arrayAt } from "../src/internal/array.ts"
 /** A deterministic PRNG (mulberry32), so every run parses the same documents. */
 const rng = (seed: number) => () => {
   seed = (seed + 0x6d2b79f5) | 0
@@ -102,8 +103,8 @@ const casesFor = (doc: Doc): Array<Case> => {
   const texts = [text, JSON.parse(JSON.stringify(text))]
   const byteses = [bytes, bytes.slice()]
   let turn = 0
-  const nextText = (): string => texts[turn++ & 1]!
-  const nextBytes = (): Uint8Array => byteses[turn++ & 1]!
+  const nextText = (): string => arrayAt(texts, turn++ & 1)
+  const nextBytes = (): Uint8Array => arrayAt(byteses, turn++ & 1)
   const compiledCases = (["jit", "wasm"] as const).flatMap((backend) => {
     const g = byBackend[backend]
     return [
@@ -138,15 +139,15 @@ for (const doc of docs) {
   const best = cases.map(() => Infinity)
   for (let round = 0; round < 30; round++) {
     cases.forEach((c, i) => {
-      best[i] = Math.min(best[i]!, time(doc, c.run))
+      best[i] = Math.min(arrayAt(best, i), time(doc, c.run))
     })
   }
   const mb = new TextEncoder().encode(doc.text).length / 1e6
   console.log(`${doc.name} (${mb >= 0.01 ? `${mb.toFixed(2)} MB` : `${(mb * 1000).toFixed(1)} KB`})`)
   cases.forEach((c, i) => {
-    const ms = best[i]!
+    const ms = arrayAt(best, i)
     // Compare each parser with the native parse of the same input kind
-    const native = best[c.name.includes("bytes") ? 1 : 0]!
+    const native = arrayAt(best, c.name.includes("bytes") ? 1 : 0)
     const ratio = i < 2 ? "" : `  ${(ms / native).toFixed(1)}x native`
     const timing = ms < 0.1 ? `${(ms * 1000).toFixed(1).padStart(7)} µs` : `${ms.toFixed(2).padStart(7)} ms`
     console.log(`  ${c.name.padEnd(39)} ${timing}  ${(mb / (ms / 1000)).toFixed(0).padStart(5)} MB/s${ratio}`)

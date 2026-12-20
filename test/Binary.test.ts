@@ -6,6 +6,7 @@ import * as Stream from "effect/Stream"
 import { Binary, Bits, Parser, ParserStream, Token } from "../src/index.js"
 import { expectFailure, expectSuccess, peek } from "./utils.js"
 
+import { at as arrayAt } from "../src/internal/array.js"
 const b = (...xs: Array<number>) => new Uint8Array(xs)
 
 describe("Binary", () => {
@@ -94,7 +95,7 @@ describe("Binary", () => {
     cases.forEach(([p, size, read], i) => {
       Array.from({ length: 200 }).forEach((_, k) => {
         const bytes = Uint8Array.from({ length: size }, (_, j) =>
-          k < 25 ? edges[(k + j * 3) % 5]! : (k * 131 + j * 71 + i * 17) & 255
+          k < 25 ? arrayAt(edges, (k + j * 3) % 5) : (k * 131 + j * 71 + i * 17) & 255
         )
         expectSuccess(p, bytes, read(new DataView(bytes.buffer)))
       })
@@ -112,7 +113,11 @@ describe("Binary", () => {
       const expected = Array.from(
         { length: 16 },
         (_, i) =>
-          ((bytes[4 * i]! << 24) | (bytes[4 * i + 1]! << 16) | (bytes[4 * i + 2]! << 8) | bytes[4 * i + 3]!) >>> 0
+          ((arrayAt(bytes, 4 * i) << 24) |
+            (arrayAt(bytes, 4 * i + 1) << 16) |
+            (arrayAt(bytes, 4 * i + 2) << 8) |
+            arrayAt(bytes, 4 * i + 3)) >>>
+          0
       )
       const chunks = Array.from({ length: 13 }, (_, i) => bytes.subarray(i * 5, i * 5 + 5))
       const out = yield* Stream.fromIterable(chunks).pipe(ParserStream.parseAll(Parser.repeat(Binary.beU32)))
@@ -157,7 +162,7 @@ describe("Bits", () => {
     const bytes = Uint8Array.from({ length: 9 }, (_, i) => (i * 0x5b + 0x3c) & 255)
     // One bit at a time, most significant first
     const reference = (from: number, count: number) =>
-      Array.from({ length: count }, (_, i) => (bytes[(from + i) >>> 3]! >>> (7 - ((from + i) & 7))) & 1).reduce(
+      Array.from({ length: count }, (_, i) => (arrayAt(bytes, (from + i) >>> 3) >>> (7 - ((from + i) & 7))) & 1).reduce(
         (v, bit) => v * 2 + bit,
         0
       )

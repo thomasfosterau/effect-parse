@@ -59,6 +59,7 @@ import * as Parser from "./Parser.js"
 import * as Token from "./Token.js"
 import { describeLiteral } from "./internal/tokens.js"
 
+import { at as arrayAt } from "./internal/array.js"
 /**
  * The key of the annotation that says how a schema is written as text
  * ({@link Annotation}), namespaced to this package so it cannot collide with
@@ -536,7 +537,7 @@ const lookup = (ast: SchemaAST.AST, key: string): unknown => {
   const checks = ast.checks
   if (checks !== undefined) {
     for (let i = checks.length - 1; i >= 0; i--) {
-      const value = checks[i]!.annotations?.[key]
+      const value = arrayAt(checks, i).annotations?.[key]
       if (value !== undefined) return value
     }
   }
@@ -553,8 +554,8 @@ const grammarOf = (ast: SchemaAST.AST): Settings => {
 const isAnnotated = (ast: SchemaAST.AST): boolean => lookup(ast, annotationKey) !== undefined
 
 const withStop = <T>(ctx: Context<T>, text: string | undefined): Context<T> => {
-  if (text === undefined || text === "" || ctx.stop.includes(text[0]!)) return ctx
-  return { ...ctx, stop: Arr.sort([...ctx.stop.split(""), text[0]!], Order.String).join("") }
+  if (text === undefined || text === "" || ctx.stop.includes(arrayAt(text, 0))) return ctx
+  return { ...ctx, stop: Arr.sort([...ctx.stop.split(""), arrayAt(text, 0)], Order.String).join("") }
 }
 
 const at = <T>(ctx: Context<T>, key: PropertyKey): Context<T> => ({
@@ -873,7 +874,7 @@ const sequence = (
     let parser: Values
     if (i === n) parser = tail(needSeparator)
     else {
-      const item = items[i]!
+      const item = arrayAt(items, i)
       const head = needSeparator && separator !== undefined ? Parser.preceded(separator, item.parser) : item.parser
       const present = Parser.map(Parser.seq(head, from(i + 1, true)), ([value, out]) => {
         out[i] = value
@@ -894,7 +895,7 @@ const sequenceOf = (ast: SchemaAST.Arrays, grammar: Settings, ctx: Context<AnyPa
   const head = restOf(ast, ctx, "parser")
   const contexts = elementContexts(ast, head, grammar, ctx)
   const items = ast.elements.map((element, i) => ({
-    parser: derive(element, contexts[i]!),
+    parser: derive(element, arrayAt(contexts, i)),
     optional: SchemaAST.isOptional(element)
   }))
   const rest = head === undefined ? undefined : derive(head, at(itemContext(grammar, ctx), items.length))
@@ -906,7 +907,7 @@ const positional = (ast: SchemaAST.Objects, grammar: Settings, ctx: Context<AnyP
   const fields = ast.propertySignatures
   const contexts = fieldContexts(ast, grammar, ctx)
   const items = fields.map((field, i) => ({
-    parser: derive(field.type, contexts[i]!),
+    parser: derive(field.type, arrayAt(contexts, i)),
     optional: SchemaAST.isOptional(field.type)
   }))
   return Parser.map(sequence(items, undefined, separatorOf(grammar, ctx)), (out) =>
@@ -940,7 +941,7 @@ const keyed = (ast: SchemaAST.Objects, grammar: Settings, ctx: Context<AnyParser
   )
   return Parser.flatMap(
     Parser.tryMap(entries, (es: ReadonlyArray<Entry>) => assemble(ast, es)),
-    ([value, absent]) => (absent === undefined ? Parser.succeed(value) : missing[absent]!)
+    ([value, absent]) => (absent === undefined ? Parser.succeed(value) : arrayAt(missing, absent))
   )
 }
 
@@ -1090,7 +1091,7 @@ const writeAll = (
 ): SchemaIssue.Issue | undefined => {
   for (let i = 0; i < writes.length; i++) {
     if (i > 0) out.push(separator)
-    const issue = writes[i]!(out)
+    const issue = arrayAt(writes, i)(out)
     if (issue !== undefined) return issue
   }
   return undefined
@@ -1099,7 +1100,7 @@ const writeAll = (
 const arraysPrinter = (ast: SchemaAST.Arrays, grammar: Settings, ctx: Context<Printer>): Printer => {
   const head = restOf(ast, ctx, "printer")
   const contexts = elementContexts(ast, head, grammar, ctx)
-  const elements = ast.elements.map((element, i) => printerOf(element, contexts[i]!))
+  const elements = ast.elements.map((element, i) => printerOf(element, arrayAt(contexts, i)))
   const rest = head === undefined ? nothing : printerOf(head, at(itemContext(grammar, ctx), elements.length))
   const separator = grammar.separator ?? ""
   return (value: ReadonlyArray<unknown>, out) =>
@@ -1114,7 +1115,7 @@ const positionalPrinter = (ast: SchemaAST.Objects, grammar: Settings, ctx: Conte
   const contexts = fieldContexts(ast, grammar, ctx)
   const fields = ast.propertySignatures.map((field, i) => ({
     name: propertyName(field.name),
-    print: printerOf(field.type, contexts[i]!)
+    print: printerOf(field.type, arrayAt(contexts, i))
   }))
   const separator = grammar.separator ?? ""
   return (value: R.ReadonlyRecord<string | symbol, unknown>, out) =>

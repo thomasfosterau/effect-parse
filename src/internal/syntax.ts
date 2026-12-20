@@ -41,6 +41,7 @@ import type { ErrMode, Input } from "../Input.js"
 import { Fail, Failure, State } from "../Input.js"
 import type { Key } from "./key.js"
 
+import { at as arrayAt, numberAt } from "./array.js"
 /** What a failure inside an `ERROR` node was. Offsets are relative to the node. */
 export interface ErrorInfo {
   readonly failure: Failure
@@ -149,7 +150,7 @@ const build = (
   let fields: Array<string | undefined> | undefined
   let hasError = error !== undefined
   for (let i = 0; i < n; i++) {
-    const e = entries[from + i]!
+    const e = arrayAt(entries, from + i)
     children[i] = e.green
     offsets[i] = e.start - start
     if (e.green.hasError) hasError = true
@@ -316,14 +317,14 @@ export class SyntaxBuilder implements Builder {
     const stack = this.stack
     const mark = stack.length
     const a = step(state)
-    if (a !== Fail) for (let i = mark; i < stack.length; i++) stack[i]!.field = name
+    if (a !== Fail) for (let i = mark; i < stack.length; i++) arrayAt(stack, i).field = name
     return a
   }
 
   skipped(start: number, failure: Failure, mode: ErrMode): void {
     const stack = this.stack
     let i = stack.length
-    while (i > 0 && stack[i - 1]!.start >= start && stack[i - 1]!.end > start) i--
+    while (i > 0 && arrayAt(stack, i - 1).start >= start && arrayAt(stack, i - 1).end > start) i--
     const end = this.state.pos
     const green = build(errorKind, true, undefined, start, end, this.looked(), stack, i, undefined, {
       failure: rebase(failure, start),
@@ -375,7 +376,7 @@ export class SyntaxBuilder implements Builder {
       let found = -1
       while (lo <= hi) {
         const mid = (lo + hi) >> 1
-        if (start + offsets[mid]! <= offset) {
+        if (start + numberAt(offsets, mid) <= offset) {
           found = mid
           lo = mid + 1
         } else {
@@ -383,8 +384,8 @@ export class SyntaxBuilder implements Builder {
         }
       }
       if (found < 0) return undefined
-      const child = node.children[found]!
-      const childStart = start + offsets[found]!
+      const child = arrayAt(node.children, found)
+      const childStart = start + numberAt(offsets, found)
       if (offset >= childStart + child.width) return undefined
       if (childStart === offset && child.key === key) {
         this.lastParent = node
@@ -404,7 +405,7 @@ export class SyntaxBuilder implements Builder {
     let hi = segments.length - 1
     while (lo <= hi) {
       const mid = (lo + hi) >> 1
-      const seg = segments[mid]!
+      const seg = arrayAt(segments, mid)
       if (pos < seg.newStart) hi = mid - 1
       else if (pos >= seg.newStart + seg.length) lo = mid + 1
       else {

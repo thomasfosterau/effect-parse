@@ -28,6 +28,7 @@ import type { Encoding } from "./Encoding.js"
 import type { ErrMode, Failure, Input } from "./Input.js"
 import * as text from "./internal/text.js"
 
+import { at as arrayAt, byteAt, numberAt } from "./internal/array.js"
 /**
  * The kind of parser that produced an error, in the spirit of nom's
  * `ErrorKind`.
@@ -420,8 +421,8 @@ const codePointCount = (s: string, start: number, end: number): number => {
  */
 export const formatExpected = (expected: ReadonlyArray<string>): string => {
   if (Arr.isReadonlyArrayEmpty(expected)) return ""
-  if (expected.length === 1) return expected[0]!
-  return `${expected.slice(0, -1).join(", ")} or ${expected[expected.length - 1]!}`
+  if (expected.length === 1) return arrayAt(expected, 0)
+  return `${expected.slice(0, -1).join(", ")} or ${arrayAt(expected, expected.length - 1)}`
 }
 
 const hexBytes = (bytes: Uint8Array): string =>
@@ -442,7 +443,7 @@ const describeFound = (input: Input, offset: number, encoding: Encoding<any> | u
     return JSON.stringify(String.fromCodePoint(cp))
   }
   if (input instanceof Uint8Array) {
-    return `0x${input[offset]!.toString(16).padStart(2, "0")}`
+    return `0x${byteAt(input, offset).toString(16).padStart(2, "0")}`
   }
   return inspectToken(input[offset])
 }
@@ -535,7 +536,7 @@ const renderSnippet = (
       after++
     })
     const cutStart = before > SnippetWindow
-    const start = cutStart ? ring[before % SnippetWindow]! : lineStart
+    const start = cutStart ? numberAt(ring, before % SnippetWindow) : lineStart
     const shown = Math.min(before, SnippetWindow)
     return snippetLines(line, text.lenientText(encoding, input, start, end), shown, cutStart, cutEnd)
   }
@@ -565,7 +566,7 @@ const renderSnippet = (
     const start = Math.max(0, offset - 8)
     const end = Math.min(input.length, offset + 8)
     const bytes: Array<string> = []
-    for (let i = start; i < end; i++) bytes.push(input[i]!.toString(16).padStart(2, "0"))
+    for (let i = start; i < end; i++) bytes.push(byteAt(input, i).toString(16).padStart(2, "0"))
     const caret = (offset - start) * 3
     return [`${start.toString(16).padStart(8, "0")} | ${bytes.join(" ")}`, `${" ".repeat(8)} | ${" ".repeat(caret)}^`]
   }

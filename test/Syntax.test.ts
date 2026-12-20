@@ -10,6 +10,7 @@ import { Ascii, Compiler, Expression, Parser, Syntax, Text, Token } from "../src
 import { JsonDocument, jsonText, randomJson, rng } from "./generators.js"
 import { some } from "./utils.js"
 
+import { at as arrayAt } from "../src/internal/array.js"
 const ws = Ascii.multispace0
 const number = Syntax.node(Ascii.decInt, "number")
 const name = Syntax.node(Ascii.alpha1, "name")
@@ -225,7 +226,7 @@ describe("Syntax", () => {
       expect([error.start, error.end]).toEqual([4, 7])
       expect(tree.errors).toHaveLength(1)
       const fresh = Parser.parse(list, "[1,2;3]")
-      expect(Result.isFailure(fresh) && fresh.failure.message).toBe(tree.errors[0]!.message)
+      expect(Result.isFailure(fresh) && fresh.failure.message).toBe(arrayAt(tree.errors, 0).message)
     })
 
     it("covers trailing input", () => {

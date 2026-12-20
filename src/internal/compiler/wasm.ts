@@ -42,6 +42,7 @@ import { kindOfEncoding, TableSize, textSet, tokenSet } from "./sets.js"
 import type { Label } from "./wasmAsm.js"
 import { Body, encodeModule, F64, I32, Op, Simd } from "./wasmAsm.js"
 
+import { at as arrayAt, outOfBounds } from "../array.js"
 // -----------------------------------------------------------------------------
 // Layout
 // -----------------------------------------------------------------------------
@@ -496,7 +497,7 @@ class WasmCompiler {
   flush(): void {
     for (let r = this.pending.shift(); r !== undefined; r = this.pending.shift()) {
       const [p, used, index] = r
-      const body = this.functions[index - importCount]![1]
+      const body = (this.functions[index - importCount] ?? outOfBounds(index - importCount))[1]
       const bf = new Vars()
       const out = used ? this.v(bf) : ""
       // The trace pointer lives in a local, written back before calls and on success
@@ -1008,11 +1009,13 @@ class WasmCompiler {
       return ""
     }
     const vars = node.parsers.map(() => this.v(s.bf))
-    const code = node.parsers.map((q, i) => this.gen(q, vars[i]!, b, s.fail, s.bf, s.d)).join("")
+    const code = node.parsers.map((q, i) => this.gen(q, vars[i] ?? outOfBounds(i), b, s.fail, s.bf, s.d)).join("")
     if (node.keys.includes("__proto__")) {
-      return code + `${out}={};` + node.keys.map((k, i) => `${out}[${this.const(k)}]=${vars[i]!};`).join("")
+      return (
+        code + `${out}={};` + node.keys.map((k, i) => `${out}[${this.const(k)}]=${vars[i] ?? outOfBounds(i)};`).join("")
+      )
     }
-    return code + `${out}={${node.keys.map((k, i) => `[${this.const(k)}]:${vars[i]!}`).join(",")}};`
+    return code + `${out}={${node.keys.map((k, i) => `[${this.const(k)}]:${vars[i] ?? outOfBounds(i)}`).join(",")}};`
   }
 
   private zipWith(s: Site, node: NodeOf<"ZipWith">): string {
@@ -1146,9 +1149,9 @@ class WasmCompiler {
     }
     const keep = (i: number) => output === "tuple" || output.includes(i)
     const vars = node.parsers.map((_, i) => (keep(i) ? this.v(bf) : ""))
-    const code = node.parsers.map((q, i) => this.gen(q, vars[i]!, b, fail, bf, d)).join("")
+    const code = node.parsers.map((q, i) => this.gen(q, vars[i] ?? outOfBounds(i), b, fail, bf, d)).join("")
     // A pair keeps its indices' order, which may differ from the parsers'
-    const kept = output === "tuple" ? vars.filter((v) => v !== "") : output.map((i) => vars[i]!)
+    const kept = output === "tuple" ? vars.filter((v) => v !== "") : output.map((i) => vars[i] ?? outOfBounds(i))
     return code + `${out}=[${kept.join(",")}];`
   }
 
@@ -1158,7 +1161,7 @@ class WasmCompiler {
       this.failWith(b, fail, Backtrack)
       return ""
     }
-    if (parsers.length === 1) return this.gen(parsers[0]!, out, b, fail, bf, d)
+    if (parsers.length === 1) return this.gen(parsers[0] ?? outOfBounds(0), out, b, fail, bf, d)
     const saved = this.save(b)
     const cases: Array<string> = []
     b.block((done) => {
@@ -1221,15 +1224,17 @@ class WasmCompiler {
         (labels) => {
           const table = Arr.makeBy(size, (unit) => {
             const q = choose(unit)
-            return q === undefined ? labels[targets.length]! : labels[targets.indexOf(q)]!
+            return q === undefined
+              ? (labels[targets.length] ?? outOfBounds(targets.length))
+              : arrayAt(labels, targets.indexOf(q))
           })
-          b.get(u).brTable(table, labels[targets.length + 1]!)
+          b.get(u).brTable(table, labels[targets.length + 1] ?? outOfBounds(targets.length + 1))
         },
         (j) => {
           if (j < targets.length) {
             if (!peek) this.advance(b, Option.match(r, { onNone: () => 1, onSome: (x) => x.width }))
             if (out !== "") this.put(b, [() => b.i32(j)])
-            code[j] = this.gen(targets[j]!, out, b, fail, bf, d)
+            code[j] = this.gen(targets[j] ?? outOfBounds(j), out, b, fail, bf, d)
             b.br(done)
           } else if (j === targets.length || closed) {
             this.failWith(b, fail, Backtrack)
@@ -1606,7 +1611,7 @@ class WasmCompiler {
   /** Places a membership table in memory, returning its address. */
   private table(t: Uint8Array): number {
     for (let i = 0; i < this.tables.length; i++) {
-      if (this.tables[i]!.every((x, j) => x === t[j]!)) return i * TableSize
+      if ((this.tables[i] ?? outOfBounds(i)).every((x, j) => x === (t[j] ?? outOfBounds(j)))) return i * TableSize
     }
     // Full: -1, and the set is tested by its function
     if ((this.tables.length + 1) * TableSize > TablesEnd) return -1
@@ -2981,13 +2986,28 @@ const ascii = (b: Uint8Array, start: number, end: number): string => {
   if (n > 24) return utf8.text(b, start, end)
   if (n <= 4) {
     if (n === 0) return ""
-    if (n === 1) return charOf(b[start]!)
-    if (n === 2) return fromCharCode(b[start]!, b[start + 1]!)
-    if (n === 3) return fromCharCode(b[start]!, b[start + 1]!, b[start + 2]!)
-    return fromCharCode(b[start]!, b[start + 1]!, b[start + 2]!, b[start + 3]!)
+    if (n === 1) return charOf(b[start] ?? outOfBounds(start))
+    if (n === 2) return fromCharCode(b[start] ?? outOfBounds(start), b[start + 1] ?? outOfBounds(start + 1))
+    if (n === 3)
+      return fromCharCode(
+        b[start] ?? outOfBounds(start),
+        b[start + 1] ?? outOfBounds(start + 1),
+        b[start + 2] ?? outOfBounds(start + 2)
+      )
+    return fromCharCode(
+      b[start] ?? outOfBounds(start),
+      b[start + 1] ?? outOfBounds(start + 1),
+      b[start + 2] ?? outOfBounds(start + 2),
+      b[start + 3] ?? outOfBounds(start + 3)
+    )
   }
-  let s = fromCharCode(b[start]!, b[start + 1]!, b[start + 2]!, b[start + 3]!)
-  for (let i = start + 4; i < end; i++) s += charOf(b[i]!)
+  let s = fromCharCode(
+    b[start] ?? outOfBounds(start),
+    b[start + 1] ?? outOfBounds(start + 1),
+    b[start + 2] ?? outOfBounds(start + 2),
+    b[start + 3] ?? outOfBounds(start + 3)
+  )
+  for (let i = start + 4; i < end; i++) s += charOf(b[i] ?? outOfBounds(i))
   return s
 }
 
@@ -3138,7 +3158,7 @@ const run = (
     island: (id: number, pos: number): number => {
       const s = state
       s.pos = pos
-      const a = steps[id]!(s)
+      const a = (steps[id] ?? outOfBounds(id))(s)
       if (a === Fail) return s.mode === "Cut" ? -2 : -1
       if (used[id]) values.push(a)
       return s.pos
@@ -3150,12 +3170,12 @@ const run = (
       build.bind(i32, f64, state.input, state.end, values, state)
       return size - Slack
     },
-    test: (id: number, cp: number): number => tests[id]!(cp),
+    test: (id: number, cp: number): number => (tests[id] ?? outOfBounds(id))(cp),
     // A value island: the value of its parser, built from its trace at `from`, and the callback
     check: (id: number, from: number): number => {
       const s = state
       // `from` is a byte offset below 2 GiB (`MaxMemory`); unsigned all the same, were it ever not
-      const a = checks[id]!(build.value(id, from >>> 2))
+      const a = (checks[id] ?? outOfBounds(id))(build.value(id, from >>> 2))
       if (a === Fail) {
         s.mode = "Backtrack"
         return 0
@@ -3206,7 +3226,7 @@ const run = (
     const view = new DataView(memory.buffer)
     const list = (staging + written + 3) >> 2
     for (let r = 0; r < replaced; r++) {
-      const at = i32[list + r]!
+      const at = i32[list + r] ?? outOfBounds(list + r)
       view.setUint16(Input + 2 * at, input.charCodeAt(at), true)
     }
   }

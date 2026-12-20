@@ -13,6 +13,7 @@ import { Parser, Syntax } from "@thomasfosterau/effect-parse"
 import { json } from "../examples/json-syntax.ts"
 import { records } from "./shared.ts"
 
+import { at as arrayAt } from "../src/internal/array.ts"
 const doc = JSON.stringify(records(2000), null, 2)
 
 const tree = Syntax.parse(json, doc)
@@ -40,7 +41,7 @@ const cases: ReadonlyArray<readonly [string, () => void]> = [
     `reparse: ${keystrokes.length} keystrokes, each`,
     () => {
       let t = tree
-      for (let i = 0; i < keystrokes.length; i++) t = Syntax.replace(t, middle + i, middle + i, keystrokes[i]!)
+      for (let i = 0; i < keystrokes.length; i++) t = Syntax.replace(t, middle + i, middle + i, arrayAt(keystrokes, i))
       return t
     }
   ]

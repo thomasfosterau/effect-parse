@@ -26,6 +26,7 @@ import type { Parser } from "./Parser.js"
 import { make } from "./Parser.js"
 import { checkCount } from "./internal/node.js"
 
+import { byteAt } from "./internal/array.js"
 declare const BitInputBrand: unique symbol
 
 /**
@@ -121,7 +122,7 @@ const readBits = (state: State<any>, count: number): number => {
     const avail = 8 - (pos & 7)
     const n = left < avail ? left : avail
     // Multiplying, not shifting: the value can have up to 53 bits
-    value = value * (1 << n) + ((input[pos >>> 3]! >>> (avail - n)) & ((1 << n) - 1))
+    value = value * (1 << n) + ((byteAt(input, pos >>> 3) >>> (avail - n)) & ((1 << n) - 1))
     pos += n
     left -= n
   }

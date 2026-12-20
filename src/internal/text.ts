@@ -4,6 +4,7 @@ import * as Str from "effect/String"
 import type { Encoding } from "../Encoding.js"
 import type { Fail, State } from "../Input.js"
 
+import { outOfBounds } from "./array.js"
 // -----------------------------------------------------------------------------
 // Decoding results
 // -----------------------------------------------------------------------------
@@ -62,7 +63,7 @@ export const firstCodePoint = (s: string): number => s.codePointAt(0) ?? Number.
 
 /** `String.fromCodePoint`, with the ASCII characters cached. */
 export const charOf = (cp: number): string =>
-  cp < 128 ? asciiChars[cp]! : cp < 0x10000 ? String.fromCharCode(cp) : String.fromCodePoint(cp)
+  cp < 128 ? (asciiChars[cp] ?? outOfBounds(cp)) : cp < 0x10000 ? String.fromCharCode(cp) : String.fromCodePoint(cp)
 
 const decodeString = (s: string, i: number, end: number): number => {
   const c = s.charCodeAt(i)
@@ -92,33 +93,33 @@ export const string: Encoding<string> = {
 } as Encoding<string>
 
 const decodeUtf8 = (b: Uint8Array, i: number, end: number): number => {
-  const c = b[i]!
+  const c = b[i] ?? outOfBounds(i)
   if (c < 0x80) return c
   if (c < 0xc2) return Invalid
   if (c < 0xe0) {
     if (i + 1 >= end) return Truncated
-    const d = b[i + 1]!
+    const d = b[i + 1] ?? outOfBounds(i + 1)
     return (d & 0xc0) === 0x80 ? ((c & 0x1f) << 6) | (d & 0x3f) : Invalid
   }
   if (c < 0xf0) {
     if (i + 1 >= end) return Truncated
-    const d = b[i + 1]!
+    const d = b[i + 1] ?? outOfBounds(i + 1)
     // Reject overlong encodings (E0 80..9F) and surrogates (ED A0..BF)
     if (c === 0xe0 ? d < 0xa0 || d > 0xbf : c === 0xed ? d < 0x80 || d > 0x9f : (d & 0xc0) !== 0x80) return Invalid
     if (i + 2 >= end) return Truncated
-    const e = b[i + 2]!
+    const e = b[i + 2] ?? outOfBounds(i + 2)
     return (e & 0xc0) === 0x80 ? ((c & 0x0f) << 12) | ((d & 0x3f) << 6) | (e & 0x3f) : Invalid
   }
   if (c < 0xf5) {
     if (i + 1 >= end) return Truncated
-    const d = b[i + 1]!
+    const d = b[i + 1] ?? outOfBounds(i + 1)
     // Reject overlong encodings (F0 80..8F) and code points above U+10FFFF (F4 90..BF)
     if (c === 0xf0 ? d < 0x90 || d > 0xbf : c === 0xf4 ? d < 0x80 || d > 0x8f : (d & 0xc0) !== 0x80) return Invalid
     if (i + 2 >= end) return Truncated
-    const e = b[i + 2]!
+    const e = b[i + 2] ?? outOfBounds(i + 2)
     if ((e & 0xc0) !== 0x80) return Invalid
     if (i + 3 >= end) return Truncated
-    const f = b[i + 3]!
+    const f = b[i + 3] ?? outOfBounds(i + 3)
     return (f & 0xc0) === 0x80 ? ((c & 0x07) << 18) | ((d & 0x3f) << 12) | ((e & 0x3f) << 6) | (f & 0x3f) : Invalid
   }
   return Invalid
@@ -130,20 +131,60 @@ const fromCharCode = String.fromCharCode
 const asciiPrefix = (b: Uint8Array, i: number, end: number): number => {
   const n = end - i < 8 ? end - i : 8
   let k = 1
-  while (k < n && b[i + k]! < 0x80) k++
+  while (k < n && (b[i + k] ?? outOfBounds(i + k)) < 0x80) k++
   return k
 }
 
 /** The `n` (1 to 8) ASCII bytes from `i`, as a string. */
 const asciiText = (b: Uint8Array, i: number, n: number): string => {
-  if (n === 8) return fromCharCode(b[i]!, b[i + 1]!, b[i + 2]!, b[i + 3]!, b[i + 4]!, b[i + 5]!, b[i + 6]!, b[i + 7]!)
-  if (n === 1) return asciiChars[b[i]!]!
-  if (n === 2) return fromCharCode(b[i]!, b[i + 1]!)
-  if (n === 3) return fromCharCode(b[i]!, b[i + 1]!, b[i + 2]!)
-  if (n === 4) return fromCharCode(b[i]!, b[i + 1]!, b[i + 2]!, b[i + 3]!)
-  if (n === 5) return fromCharCode(b[i]!, b[i + 1]!, b[i + 2]!, b[i + 3]!, b[i + 4]!)
-  if (n === 6) return fromCharCode(b[i]!, b[i + 1]!, b[i + 2]!, b[i + 3]!, b[i + 4]!, b[i + 5]!)
-  return fromCharCode(b[i]!, b[i + 1]!, b[i + 2]!, b[i + 3]!, b[i + 4]!, b[i + 5]!, b[i + 6]!)
+  if (n === 8)
+    return fromCharCode(
+      b[i] ?? outOfBounds(i),
+      b[i + 1] ?? outOfBounds(i + 1),
+      b[i + 2] ?? outOfBounds(i + 2),
+      b[i + 3] ?? outOfBounds(i + 3),
+      b[i + 4] ?? outOfBounds(i + 4),
+      b[i + 5] ?? outOfBounds(i + 5),
+      b[i + 6] ?? outOfBounds(i + 6),
+      b[i + 7] ?? outOfBounds(i + 7)
+    )
+  if (n === 1) return asciiChars[b[i] ?? outOfBounds(i)] ?? outOfBounds(b[i] ?? outOfBounds(i))
+  if (n === 2) return fromCharCode(b[i] ?? outOfBounds(i), b[i + 1] ?? outOfBounds(i + 1))
+  if (n === 3)
+    return fromCharCode(b[i] ?? outOfBounds(i), b[i + 1] ?? outOfBounds(i + 1), b[i + 2] ?? outOfBounds(i + 2))
+  if (n === 4)
+    return fromCharCode(
+      b[i] ?? outOfBounds(i),
+      b[i + 1] ?? outOfBounds(i + 1),
+      b[i + 2] ?? outOfBounds(i + 2),
+      b[i + 3] ?? outOfBounds(i + 3)
+    )
+  if (n === 5)
+    return fromCharCode(
+      b[i] ?? outOfBounds(i),
+      b[i + 1] ?? outOfBounds(i + 1),
+      b[i + 2] ?? outOfBounds(i + 2),
+      b[i + 3] ?? outOfBounds(i + 3),
+      b[i + 4] ?? outOfBounds(i + 4)
+    )
+  if (n === 6)
+    return fromCharCode(
+      b[i] ?? outOfBounds(i),
+      b[i + 1] ?? outOfBounds(i + 1),
+      b[i + 2] ?? outOfBounds(i + 2),
+      b[i + 3] ?? outOfBounds(i + 3),
+      b[i + 4] ?? outOfBounds(i + 4),
+      b[i + 5] ?? outOfBounds(i + 5)
+    )
+  return fromCharCode(
+    b[i] ?? outOfBounds(i),
+    b[i + 1] ?? outOfBounds(i + 1),
+    b[i + 2] ?? outOfBounds(i + 2),
+    b[i + 3] ?? outOfBounds(i + 3),
+    b[i + 4] ?? outOfBounds(i + 4),
+    b[i + 5] ?? outOfBounds(i + 5),
+    b[i + 6] ?? outOfBounds(i + 6)
+  )
 }
 
 /** The longest UTF-16 range, in bytes, built by hand rather than by a `TextDecoder` call. */
@@ -197,7 +238,7 @@ export const utf8Text = (s: State<any>, start: number, end: number): string => {
     return run.text.slice(start - run.start, end - run.start)
   let e = start
   const limit = Math.min(s.end, end + RunWindow)
-  while (e < limit && b[e]! < 0x80) e++
+  while (e < limit && (b[e] ?? outOfBounds(e)) < 0x80) e++
   // Only worth it when the run holds more than this string
   if (e < end || e - start < 4 * (end - start)) return decodeRange(utf8Decoder, b, start, end)
   const text = decodeRange(utf8Decoder, b, start, e)
@@ -222,7 +263,7 @@ export const utf8: Encoding<Uint8Array> = {
     if (end - start > ShortText) return decodeRange(utf8Decoder, b, start, end)
     let out = ""
     for (let i = start; i < end;) {
-      const c = b[i]!
+      const c = b[i] ?? outOfBounds(i)
       if (c < 0x80) {
         // Up to eight ASCII bytes in one call: a string a character at a
         // time costs about 8 ns a character, eight in one call about 20 ns
@@ -253,11 +294,11 @@ const makeUtf16 = (littleEndian: boolean): Encoding<Uint8Array> => {
     asciiCompatible: false,
     decode: (b, i, end) => {
       if (i + 1 >= end) return Truncated
-      const c = b[i + lo]! | (b[i + hi]! << 8)
+      const c = (b[i + lo] ?? outOfBounds(i + lo)) | ((b[i + hi] ?? outOfBounds(i + hi)) << 8)
       if ((c & 0xf800) !== 0xd800) return c
       if (c > 0xdbff) return Invalid
       if (i + 3 >= end) return Truncated
-      const d = b[i + 2 + lo]! | (b[i + 2 + hi]! << 8)
+      const d = (b[i + 2 + lo] ?? outOfBounds(i + 2 + lo)) | ((b[i + 2 + hi] ?? outOfBounds(i + 2 + hi)) << 8)
       return (d & 0xfc00) === 0xdc00 ? ((c - 0xd800) << 10) + (d - 0xdc00) + 0x10000 : Invalid
     },
     width: (cp) => (cp > 0xffff ? 4 : 2),
@@ -274,7 +315,8 @@ const makeUtf16 = (littleEndian: boolean): Encoding<Uint8Array> => {
       if (end - start <= ShortUtf16) {
         // The range is well formed, so surrogate pairs can be copied unit by unit
         let out = ""
-        for (let i = start; i < end; i += 2) out += String.fromCharCode(b[i + lo]! | (b[i + hi]! << 8))
+        for (let i = start; i < end; i += 2)
+          out += String.fromCharCode((b[i + lo] ?? outOfBounds(i + lo)) | ((b[i + hi] ?? outOfBounds(i + hi)) << 8))
         return out
       }
       decoder ??= new TextDecoder(littleEndian ? "utf-16le" : "utf-16be", { ignoreBOM: true })
@@ -296,7 +338,7 @@ export const latin1: Encoding<Uint8Array> = {
   name: "ISO-8859-1",
   unit: 1,
   asciiCompatible: true,
-  decode: (b, i) => b[i]!,
+  decode: (b, i) => b[i] ?? outOfBounds(i),
   width: () => 1,
   encode: (text) => {
     const out = new Uint8Array(text.length)
@@ -418,7 +460,7 @@ export const scan = (
         stop = End
         break
       }
-      const c = b[i]!
+      const c = b[i] ?? outOfBounds(i)
       if (c < fast) {
         if (test(c) === negate) break
         i++
