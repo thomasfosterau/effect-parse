@@ -586,7 +586,7 @@ describe("chunk input kinds", () => {
             assert(P.isTagged(all, "ChunkKindError"))
             expect(all).toMatchObject({ expected, actual })
           }),
-        { discard: true }
+        { concurrency: 1, discard: true }
       )
     })
   )
