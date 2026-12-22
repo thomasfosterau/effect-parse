@@ -8,6 +8,14 @@ packages:
   - examples/ripgrep
 
 catalog:
+  # alchemy.run.ts only. Each `@alchemy.run/*` peers on the exact `alchemy`, so they move together.
+  "@alchemy.run/cloudflare": 2.0.0-beta.87
+  "@alchemy.run/github": 2.0.0-beta.87
+  # alchemy.run.ts's security settings.
+  "@thomasfosterau/alchemy-github": ^0.1.1
+  alchemy: 2.0.0-beta.87
+  # The alchemy CLI's peer for alchemy.run.ts; moves with `effect`.
+  "@effect/platform-node": 4.1.5
   "@changesets/changelog-github": ^1.0.1
   "@changesets/cli": ^3.0.3
   # The devcontainers CLI, for the `check:devcontainer` task.
@@ -54,6 +62,9 @@ catalogs:
 
 # Don't keep the `minimumReleaseAgeExclude` entries `vp migrate` adds.
 overrides:
+  # One copy, at the release `@alchemy.run/github` beta.87 uses. Move it with
+  # alchemy; beta.88 uses the one alchemy-github asks for, so drop it then.
+  "@thomasfosterau/alchemy-github>@distilled.cloud/github": 1.0.0-rc.20
   vite@*: "catalog:"
   vitest@*: "catalog:"
   effect: "catalog:"
@@ -65,6 +76,8 @@ minimumReleaseAgeExclude:
 
 # docgen pulls in tsx, whose esbuild needs no install script here.
 allowBuilds:
+  # Under `@alchemy.run/cloudflare`; its binary is an optional dependency.
+  workerd: false
   esbuild: false
 
 # Agent skills dependencies ship (pnpm 12.11+). `fallow` ships `fallow` and
