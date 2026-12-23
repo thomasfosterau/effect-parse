@@ -312,6 +312,41 @@ it.effect("Syntax examples behave as documented", () =>
       ])
     )
 
+    const query = yield* Effect.fromResult(
+      Syntax.query(`
+        (pair key: (name) @key value: (number) @value)
+        ((name) @builtin (#any-of? @builtin "width" "height"))
+      `)
+    )
+    expect(
+      Array.from(Syntax.matches(query, tree), (m) => [m.pattern, m.captures.map((c) => [c.name, c.node.text])])
+    ).toEqual([
+      [
+        0,
+        [
+          ["key", "width"],
+          ["value", "80"]
+        ]
+      ],
+      [1, [["builtin", "width"]]],
+      [
+        0,
+        [
+          ["key", "height"],
+          ["value", "24"]
+        ]
+      ],
+      [1, [["builtin", "height"]]]
+    ])
+    expect(Syntax.captures(query, tree).map((c) => c.name)).toEqual([
+      "key",
+      "builtin",
+      "value",
+      "key",
+      "builtin",
+      "value"
+    ])
+
     const edited = Syntax.replace(tree, 6, 8, "100")
     expect(edited.value).toEqual(
       Option.some([
