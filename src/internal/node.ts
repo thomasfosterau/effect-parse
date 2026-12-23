@@ -54,7 +54,15 @@ export type Node =
   | { readonly _tag: "Fail"; readonly mode: ErrMode }
   | { readonly _tag: "Eof" }
   | { readonly _tag: "Location" }
-  | { readonly _tag: "Suspend"; readonly resolve: () => P }
+  | {
+      readonly _tag: "Suspend"
+      readonly resolve: () => P
+      /**
+       * Set for a `Parser.rule`, whose `resolve` gives its body, or a
+       * `Combinator` growing it when it may be left-recursive.
+       */
+      readonly rule?: { readonly name: string; readonly body: () => P } | undefined
+    }
   // Tokens
   | { readonly _tag: "Any"; readonly encoding: Enc }
   | { readonly _tag: "Literal"; readonly literal: Input; readonly caseless: boolean; readonly encoding: Enc }

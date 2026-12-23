@@ -40,6 +40,7 @@ import type { Encoding } from "../Encoding.js"
 import type { ErrMode, Input } from "../Input.js"
 import { Fail, Failure, State } from "../Input.js"
 import type { Key } from "./key.js"
+import { isSeeded } from "./recursion.js"
 
 import { at as arrayAt, numberAt } from "./array.js"
 /** What a failure inside an `ERROR` node was. Offsets are relative to the node. */
@@ -181,6 +182,12 @@ export interface Previous {
   readonly encoding: Encoding<any> | undefined
 }
 
+/** The nodes a left-recursive rule's match built, and how far its parse looked. */
+export interface Held {
+  readonly nodes: ReadonlyArray<Child>
+  readonly looked: number
+}
+
 /** The hooks that `Syntax` combinators and `Parser.resumeAfter`/`retryAfter` call. */
 export interface Builder {
   node<A>(state: State<any>, step: (state: State<any>) => A, key: Key, kind: string, named: boolean): A
@@ -196,6 +203,12 @@ export interface Builder {
   reach(offset: number): void
   /** The cursor moved back from `from` to `to` (see `State.rewind`). */
   rewound(from: number, to: number): void
+  /** The nodes waiting so far, for {@link hold}. */
+  mark(): number
+  /** The nodes completed since `mark`, for {@link restore}. */
+  hold(mark: number): Held
+  /** Adds nodes that a rewind dropped back, with the cursor where they end. */
+  restore(held: Held): void
 }
 
 /**
@@ -242,6 +255,20 @@ export class SyntaxBuilder implements Builder {
     while (Arr.isArrayNonEmpty(stack) && Arr.lastNonEmpty(stack).end > to) stack.pop()
   }
 
+  mark(): number {
+    return this.stack.length
+  }
+
+  hold(mark: number): Held {
+    return { nodes: this.stack.slice(mark), looked: this.looked() }
+  }
+
+  restore(held: Held): void {
+    this.reach(held.looked)
+    // Copies, since the node's place in this attempt may give it a field
+    for (const c of held.nodes) this.stack.push(new Child(c.green, c.start, c.end, c.field))
+  }
+
   /** How far the parse looked: {@link highWater}, or the cursor if it is further. */
   private looked(): number {
     return this.state.pos > this.highWater ? this.state.pos : this.highWater
@@ -250,7 +277,8 @@ export class SyntaxBuilder implements Builder {
   node<A>(state: State<any>, step: (state: State<any>) => A, key: Key, kind: string, named: boolean): A {
     const start = this.state.pos
     const stack = this.stack
-    if (this.previous !== undefined) {
+    // Where a left-recursive rule is growing, the node depends on how far it has grown, not only on the input
+    if (this.previous !== undefined && !isSeeded(state, start)) {
       const green = this.reusable(this.previous, key, start)
       if (green !== undefined) {
         this.reused++

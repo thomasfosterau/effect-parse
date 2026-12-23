@@ -48,13 +48,15 @@ import type { ErrorKind } from "./ParseError.js"
 import * as ParseError from "./ParseError.js"
 import * as Registry from "./internal/compiler/registry.js"
 import * as Entries from "./internal/entries.js"
+import * as Leftmost from "./internal/leftmost.js"
+import * as Recursion from "./internal/recursion.js"
 import { Key } from "./internal/key.js"
 import * as Resume from "./internal/resume.js"
 import * as Run from "./internal/run.js"
 import * as Stack from "./internal/stack.js"
 import { TiedFailures } from "./internal/ties.js"
 import { tupleStep } from "./internal/tuple.js"
-import type { Node } from "./internal/node.js"
+import type { Node, NodeOf } from "./internal/node.js"
 import { bounds, Defer as DeferSymbol, describedNode, labelOf, NodeId } from "./internal/node.js"
 
 import { at as arrayAt, recordAt } from "./internal/array.js"
@@ -561,6 +563,11 @@ export const todo: Parser<never, never, never, Input> = /*#__PURE__*/ described<
  * runners catch the overflow and fail with an unrecoverable `ParseError` of
  * kind `"TooDeep"` at the offset reached, instead of throwing.
  *
+ * A parser that reaches itself again before consuming any input (`expr` in
+ * `expr = expr "-" term | term`) recurses forever, whatever the input, which
+ * the runners report as kind `"LeftRecursion"`, with the names of the
+ * parsers it goes through. Define such a parser with {@link rule}.
+ *
  * @example
  * ```ts
  * import { Parser, Token } from "@thomasfosterau/effect-parse"
@@ -580,11 +587,114 @@ export const suspend = <A, E = never, R = never, I extends Input = string>(
   evaluate: () => Parser<A, E, R, I>
 ): Parser<A, E, R, I> => {
   let parser: Parser<A, E, R, I> | undefined
-  return described((state) => (parser ??= evaluate()).step(state), "suspend", {
-    _tag: "Suspend",
-    resolve: () => (parser ??= evaluate())
-  })
+  const node: Node = { _tag: "Suspend", resolve: () => (parser ??= evaluate()) }
+  return described(
+    (state) => {
+      const p = (parser ??= evaluate())
+      return Recursion.isProbing() ? Recursion.probeStep(state, p, Leftmost.nameOf(p), p.step) : p.step(state)
+    },
+    "suspend",
+    node
+  )
 }
+
+/**
+ * Defines a named rule that may be left-recursive: one that refers to
+ * itself, directly or through other rules, before consuming any input. Such
+ * rules are how many grammars write left-associative operators and postfix
+ * chains (`a.b(c)[d]`). The thunk is evaluated once, on first use.
+ *
+ * The rule first matches without its left-recursive alternatives, then
+ * again with that match in place of the reference to itself, for as long as
+ * the match gets longer (bounded left recursion), so `1-2-3` groups to the
+ * left. Put the left-recursive alternatives of an `alt` first, as the first
+ * alternative to match wins, and refer to a tighter rule on the right of an
+ * operator: in `expr = expr "-" expr | digit`, the `expr` on the right
+ * takes all that follows, grouping to the right.
+ *
+ * A rule that isn't left-recursive runs exactly like {@link suspend}, so a
+ * grammar can define all its rules this way. In a compiled parser (see the
+ * `Compiler` module) a left-recursive rule runs as closures, whichever
+ * compiler is used. The body runs once more than the match grew, so its
+ * callbacks should be pure. For a table of operators, `Expression.make`
+ * does less work.
+ *
+ * @example
+ * ```ts
+ * import { Ascii, Parser, Token } from "@thomasfosterau/effect-parse"
+ *
+ * const difference: Parser.Parser<number> = Parser.rule("difference", () =>
+ *   Parser.alt(
+ *     Parser.separatedPair(difference, Token.literal("-"), Ascii.decUint).pipe(Parser.map(([l, r]) => l - r)),
+ *     Ascii.decUint
+ *   )
+ * )
+ *
+ * Parser.parse(difference, "9-3-2") // Result.succeed(4)
+ * ```
+ *
+ * @since 0.9.0
+ * @category constructors
+ */
+export const rule = <A, E = never, R = never, I extends Input = string>(
+  name: string,
+  evaluate: () => Parser<A, E, R, I>
+): Parser<A, E, R, I> => {
+  let body: Parser<A, E, R, I> | undefined
+  let parser: Parser<A, E, R, I> | undefined
+  const bodyOf = () => (body ??= evaluate())
+  const resolve = (): Parser<A, E, R, I> =>
+    (parser ??= Leftmost.mayGrow(node) ? growing(node, name, bodyOf()) : bodyOf())
+  const node: NodeOf<"Suspend"> = { _tag: "Suspend", resolve, rule: { name, body: bodyOf } }
+  return described((state) => (parser ?? resolve()).step(state), name, node)
+}
+
+/** The parser of a rule that may be left-recursive. Its interpreted and compiled steps grow the same rule, `owner`. */
+const growing = <A, E, R, I extends Input>(owner: Node, name: string, body: Parser<A, E, R, I>): Parser<A, E, R, I> =>
+  // SAFETY: `grow` returns what the step it is given returns, which is the body's
+  combinator([body], ([step]) => Recursion.grow(owner, name, step) as (state: State<I>) => A | Fail, name)
+
+/**
+ * A left-recursive rule found by {@link leftRecursion}.
+ *
+ * @since 0.9.0
+ * @category models
+ */
+export interface LeftRecursion {
+  /** The rule's name: a {@link rule}'s, or that of the parser a {@link suspend} stands for. */
+  readonly rule: string
+  /** The rules it goes through to reach itself, starting and ending with it. */
+  readonly path: ReadonlyArray<string>
+}
+
+/**
+ * Finds the left-recursive rules of a grammar without running it: those
+ * that can reach themselves before consuming any input. A {@link rule} in
+ * the list parses as written; a parser reached through {@link suspend} alone
+ * can recurse forever, so a test can check that none is listed. Name such
+ * parsers with {@link named} to recognise them.
+ *
+ * What `make`, `gen` and the functions given to `flatMap` and `dispatch` run
+ * can't be seen, so a rule that is left-recursive only through one of them
+ * is not listed. Very large grammars (thousands of parsers) are searched
+ * only in part.
+ *
+ * @example
+ * ```ts
+ * import { Ascii, Parser, Token } from "@thomasfosterau/effect-parse"
+ *
+ * const list: Parser.Parser<string> = Parser.rule("list", () =>
+ *   Parser.alt(Parser.preceded(Parser.seq(list, Token.literal(",")), Ascii.digit1), Ascii.digit1)
+ * )
+ *
+ * Parser.leftRecursion(list) // [{ rule: "list", path: ["list", "list"] }]
+ * ```
+ *
+ * @since 0.9.0
+ * @category utils
+ */
+export const leftRecursion = <A, E, R, I extends Input>(self: Parser<A, E, R, I>): ReadonlyArray<LeftRecursion> =>
+  Leftmost.loops(self)
 
 /**
  * The current offset into the input (winnow's `Location`).
@@ -1556,7 +1666,7 @@ const checkFastPath = <A, E, I extends Input>(
   const a = fast(state)
   if (a === Defer) return undefined
   const expected = new State(input, { offset, partial })
-  const b = Stack.run(grammar.step, expected)
+  const b = Stack.run(grammar.step, expected, grammar)
   if (b !== Fail && expected.pos === state.pos && equivalence(a, b)) return undefined
   const grammarOutcome = b === Fail ? { failed: expected.mode } : { value: b, end: expected.pos }
   return { input, offset, partial, fast: { value: a, end: state.pos }, grammar: grammarOutcome }
@@ -3409,7 +3519,7 @@ const runComplete = <A, E, R, I extends Input>(
   self: Parser<A, E, R, I>,
   state: State<I>
 ): Result.Result<A, ParseError.ParseError<E>> => {
-  const a = Stack.run(self.step, state)
+  const a = Stack.run(self.step, state, self)
   if (a === Fail) return Result.fail(toError(state))
   if (state.pos < state.end) {
     state.backtrack("Eof", expectedEof)
@@ -3534,7 +3644,7 @@ export const parsePeek: ParsePeekFn = <A, E, R, I extends Input>(
     return Result.succeed([state.slice(state.pos, state.end), compiled])
   }
   if (compiled === Fail) state = makeState(input, options, false)
-  const a = Stack.run(self.step, state)
+  const a = Stack.run(self.step, state, self)
   if (a === Fail) return Result.fail(toError(state))
   return Result.succeed([state.slice(state.pos, state.end), a])
 }
@@ -3615,7 +3725,7 @@ export const parsePartial: ParsePartialFn = <A, E, R, I extends Input>(
   if (compiled === Fail && state.mode === "Incomplete") return Result.succeed(incompleteOf(state))
   // Re-run interpreted for `needed` and the diagnostics
   if (compiled === Fail) state = makeState(input, options, true)
-  const a = Stack.run(self.step, state)
+  const a = Stack.run(self.step, state, self)
   if (a !== Fail) return Result.succeed({ _tag: "Done", value: a, offset: state.pos })
   if (state.mode === "Incomplete") return Result.succeed(incompleteOf(state))
   return Result.fail(toError(state))

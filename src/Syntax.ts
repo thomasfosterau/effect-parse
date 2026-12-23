@@ -777,7 +777,7 @@ const expectedEof = ["end of input"]
 const run = <A, E, I extends Input>(config: Config, input: I, previous: Previous | undefined): Tree<A, E, I> => {
   const state = new State<I>(input, { context: config.context ?? Context.empty() })
   const builder = new SyntaxBuilder(state, previous)
-  const a = Stack.run(config.inner.step, state)
+  const a = Stack.run(config.inner.step, state, config.inner)
   // Text parsers record the encoding when they fail, which they may have done inside reused nodes
   if (state.encoding === undefined && previous !== undefined) state.encoding = previous.encoding
   let fatal: ErrorInfo | undefined

@@ -25,9 +25,14 @@
  * all rather than once per attempt. The compilers' resumable builds look
  * the checkpoint up with {@link has} under the key in the scan's node, and
  * run the interpreted scan when there is one.
+ *
+ * Where a left-recursive rule is growing (see `internal/recursion.ts`), what a
+ * parser returns at the rule's own offset depends on how far the rule has
+ * grown, so no checkpoint is taken or saved there.
  */
 import type { State } from "../Input.js"
 import type { Key } from "./key.js"
+import { isSeeded } from "./recursion.js"
 
 /**
  * The checkpoints of a resumable parse, by key and entry offset. It holds
@@ -52,12 +57,12 @@ export class Checkpoints {
 
 /** Whether a parser entered at `offset` might have a checkpoint, before looking it up. */
 export const mayResume = (state: State<any>, offset: number): boolean =>
-  state.resume !== undefined && offset <= state.resume.last
+  state.resume !== undefined && offset <= state.resume.last && !isSeeded(state, offset)
 
 /** Takes (and removes) the checkpoint of `key` entered at `offset`, if any. */
 export const take = (state: State<any>, key: Key, offset: number): unknown => {
   const byKey = state.resume?.byKey.get(key)
-  if (byKey === undefined) return undefined
+  if (byKey === undefined || isSeeded(state, offset)) return undefined
   const checkpoint = byKey.get(offset)
   if (checkpoint !== undefined && !(checkpoint instanceof Done)) byKey.delete(offset)
   return checkpoint
@@ -112,7 +117,7 @@ export const done = <A>(state: State<any>, key: Key, entry: number, resumed: boo
 /** Records the checkpoint of `key` entered at `offset`. */
 export const save = (state: State<any>, key: Key, offset: number, checkpoint: unknown): void => {
   const resume = state.resume
-  if (resume === undefined) return
+  if (resume === undefined || isSeeded(state, offset)) return
   let byKey = resume.byKey.get(key)
   if (byKey === undefined) resume.byKey.set(key, (byKey = new Map()))
   byKey.set(offset, checkpoint)

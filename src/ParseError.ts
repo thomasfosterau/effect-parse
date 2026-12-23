@@ -35,6 +35,8 @@ import { at as arrayAt, byteAt, numberAt } from "./internal/array.js"
  *
  * `"TooDeep"` is not produced by a parser: the runners report it when
  * deeply nested input exhausts the call stack (see `Parser.suspend`).
+ * `"LeftRecursion"` is a parser that reaches itself without consuming
+ * input, where only `Parser.rule` allows it.
  *
  * @since 0.1.0
  * @category models
@@ -55,6 +57,7 @@ export type ErrorKind =
   | "Float"
   | "HexDigit"
   | "Incomplete"
+  | "LeftRecursion"
   | "LineEnding"
   | "Literal"
   | "Many"
@@ -120,6 +123,7 @@ const errorKinds: ReadonlyArray<ErrorKind> = [
   "Float",
   "HexDigit",
   "Incomplete",
+  "LeftRecursion",
   "LineEnding",
   "Literal",
   "Many",

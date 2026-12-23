@@ -563,7 +563,7 @@ class Incremental<A, E, I extends Chunkable> {
     // same as if the input had been parsed in one go
     const all = this.buffer.input()
     const state = new State(all, { context: this.context })
-    const a = Stack.run(this.parser.step, state)
+    const a = Stack.run(this.parser.step, state, this.parser)
     if (a !== Fail && state.pos === state.end) return Effect.succeed(a)
     if (a !== Fail) state.backtrack("Eof", ["end of input"])
     return Effect.fail(ParseError.fromFailure<E>(all, state.reportedFailure(), state.mode, state.encoding))

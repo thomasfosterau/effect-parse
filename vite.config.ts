@@ -56,13 +56,13 @@ export default defineConfig({
     },
     rules: {
       "eslint/no-unused-vars": [
-        "warn",
+        "error",
         {
           argsIgnorePattern: "^_",
           varsIgnorePattern: "^_"
         }
       ],
-      "eslint/prefer-const": "warn",
+      "eslint/prefer-const": "error",
       // The `Buffer` global is typed `any` wherever a consumer loads
       // @cloudflare/workers-types next to @types/node, so every call on it is
       // unchecked there. Use Uint8Array / TextEncoder / DataView instead.
@@ -110,26 +110,19 @@ export default defineConfig({
         files: ["scripts/verify-release-artifact.ts"],
         rules: {
           "effect/avoid-direct-json": "off",
-          "effect/avoid-native-fetch": "off",
           "effect/avoid-native-object-helpers": "off",
           "effect/avoid-node-imports": "off",
-          "effect/avoid-process-env": "off",
           "effect/avoid-sync-fs": "off",
-          "effect/avoid-try-catch": "off",
           "effect/avoid-untagged-errors": "off",
-          "effect/casting-awareness": "off",
           "effect/imperative-loops": "off",
           "effect/no-length-comparison": "off",
           "effect/no-runtime-typeof": "off",
           "effect/no-unsafe-dictionary-type": "off",
           "effect/prefer-arr-match": "off",
           "effect/prefer-effect-is": "off",
-          "effect/prefer-option-over-null": "off",
-          "effect/use-command-executor-service": "off",
           "effect/use-console-service": "off",
           "effect/use-filesystem-service": "off",
-          "effect/use-path-service": "off",
-          "typescript/no-unsafe-type-assertion": "off"
+          "effect/use-path-service": "off"
         }
       },
       // `unknown` is the honest type at the interpreter's erased boundary: a
@@ -152,11 +145,9 @@ export default defineConfig({
           "effect/no-unknown-returns": "off"
         }
       },
-      // `| undefined` is the absent value of the published API (`Parser.opt`,
-      // the options members spelled `?: T | undefined` under
-      // `exactOptionalPropertyTypes`, `Input.State` fields) and of the step
-      // protocol: changing the public spelling breaks every consumer, and
-      // boxing a step result in `Option` allocates on every parse step. The
+      // `| undefined` is the absent value of the step protocol (`Input.State`
+      // and `Failure` fields, step results) and of what `Parser.optional`
+      // yields: boxing it in `Option` allocates on every parse step. The
       // test harnesses mirror that protocol (`eager.ts`, the differential
       // runners, `defined`), the JSON example's `null` is JSON's null, and the
       // hand-fused benchmark parser returns the same sentinel.
@@ -176,14 +167,15 @@ export default defineConfig({
       },
       // The step functions switch on `state.inputKind` once per input
       // position: `Match.value` there took 100.6 ms per million positions
-      // against 4.84 ms for the `switch` (21x; Node 22). The compilers and
-      // `children` dispatch exhaustively over the ~55-member `Node` union,
+      // against 4.84 ms for the `switch` (21x; Node 22). The compilers,
+      // `children` and the left-recursion search dispatch exhaustively over the ~55-member `Node` union,
       // which tsc checks for exhaustiveness; the hand-fused benchmark parser
       // is the plain-JavaScript reference the compilers are measured against.
       {
         files: [
           "src/internal/compiler/**",
           "src/internal/node.ts",
+          "src/internal/leftmost.ts",
           "src/internal/tokens.ts",
           "src/Input.ts",
           "src/Token.ts",
@@ -194,15 +186,16 @@ export default defineConfig({
           "effect/avoid-direct-tag-checks": "off"
         }
       },
-      // `Result.try` measured ~12x slower than an inline `try` on the parse
+      // `Result.try` measured 3x to 12x slower than an inline `try` on the parse
       // path: `tryMapUnknown` (per call of `f`) and `Stack.run` (per run).
       // `provideService` / `provide`, `Stack.runCompiled`,
-      // `ParseError.fromFailure` and two tests use `try`/`finally` to restore
+      // `Recursion.probe`, `ParseError.fromFailure` and two tests use `try`/`finally` to restore
       // state, which `Result.try` cannot express.
       {
         files: [
           "src/Parser.ts",
           "src/ParseError.ts",
+          "src/internal/recursion.ts",
           "src/internal/stack.ts",
           "test/Parser.test.ts",
           "test/Compiler.test.ts"
@@ -238,7 +231,7 @@ export default defineConfig({
       // which the compilers recognise by identity. The INI example returns
       // `Map`s by design, and the tests build the values they compare with.
       {
-        files: ["src/**", "examples/ini.ts", "test/Input.test.ts", "test/Compiler.test.ts", "test/examples.test.ts"],
+        files: ["src/**", "examples/ini.ts", "test/Compiler.test.ts", "test/examples.test.ts"],
         rules: {
           "effect/avoid-native-object-helpers": "off"
         }
@@ -332,7 +325,6 @@ export default defineConfig({
         files: ["bench/matrix.bench.ts"],
         rules: {
           "effect/use-filesystem-service": "off",
-          "effect/avoid-node-imports": "off",
           "effect/avoid-sync-fs": "off"
         }
       },
@@ -377,7 +369,7 @@ export default defineConfig({
       // is read from. jq's `?`, `try` and `//` are errors that unwind through
       // the evaluator's callbacks, and its builtins loop over arrays. The
       // shapes the rules ask for cost per value what the measurements above
-      // record (`Match.value` 21x a `switch`, `Result.try` 12x a `try`, a
+      // record (`Match.value` 21x a `switch`, `Result.try` 3x to 12x a `try`, a
       // callback per iteration 7x a loop), and would put Effect's cost into
       // the benchmark that measures the parser.
       {
@@ -404,7 +396,10 @@ export default defineConfig({
           // (`Compiler[backend]` over `["closure", "jit"]`) to run every case
           // through each; the computed access is the point, and tsc already
           // checks the key against the namespace's exports.
-          "import/namespace": "off"
+          "import/namespace": "off",
+          // `effect/Arbitrary` is unstable in Effect v4 and the suites sample
+          // from it; a break there fails the tests, not a consumer.
+          "effecttsgo/unstable-api-usage": "off"
         }
       },
       // The suite derives parsers from `Schema.Number` itself: which numbers
@@ -507,6 +502,9 @@ export default defineConfig({
     // reports them as warnings and stays the type gate.
     options: {
       typeAware: true,
+      // Several `effecttsgo/*` rules are warnings in their preset: a warning
+      // fails the lint like an error does.
+      denyWarnings: true,
       typeCheck: false
     },
     jsPlugins: [
