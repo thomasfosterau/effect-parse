@@ -57,7 +57,7 @@ import * as Stack from "./internal/stack.js"
 import { TiedFailures } from "./internal/ties.js"
 import { tupleStep } from "./internal/tuple.js"
 import type { Node, NodeOf } from "./internal/node.js"
-import { bounds, Defer as DeferSymbol, describedNode, labelOf, NodeId } from "./internal/node.js"
+import { bounds, Defer as DeferSymbol, describedNode, labelOf, markNamed, NodeId } from "./internal/node.js"
 
 import { at as arrayAt, recordAt } from "./internal/array.js"
 // -----------------------------------------------------------------------------
@@ -409,7 +409,8 @@ export const combinator = <const Ps extends ReadonlyArray<Parser.Any>, A, E = ne
 }
 
 /**
- * Gives a parser a name, used by `toString`.
+ * Gives a parser a name, used by `toString`, and by the `Grammar` module,
+ * where a named parser is a rule of its grammar.
  *
  * @since 0.1.0
  * @category utils
@@ -417,10 +418,8 @@ export const combinator = <const Ps extends ReadonlyArray<Parser.Any>, A, E = ne
 export const named: {
   (name: string): <A, E, R, I extends Input>(self: Parser<A, E, R, I>) => Parser<A, E, R, I>
   <A, E, R, I extends Input>(self: Parser<A, E, R, I>, name: string): Parser<A, E, R, I>
-} = /*#__PURE__*/ dual(
-  2,
-  <A, E, R, I extends Input>(self: Parser<A, E, R, I>, name: string): Parser<A, E, R, I> =>
-    new ParserImpl(self.step, name, describedNode(self))
+} = /*#__PURE__*/ dual(2, <A, E, R, I extends Input>(self: Parser<A, E, R, I>, name: string): Parser<A, E, R, I> =>
+  markNamed(new ParserImpl<A, E, R, I>(self.step, name, describedNode(self)))
 )
 
 /**

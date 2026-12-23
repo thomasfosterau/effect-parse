@@ -13,6 +13,7 @@ import {
   BinaryCodec as C,
   Compiler,
   Encoding,
+  Grammar,
   Input,
   Parser,
   ParseError,
@@ -22,6 +23,20 @@ import {
   Text,
   Token
 } from "../src/index.js"
+
+it("guide examples behave as documented: grammars", () => {
+  type List = ReadonlyArray<number | List>
+  const list: Parser.Parser<List, string> = Parser.rule("list", () =>
+    Parser.delimited(Token.literal("["), Parser.separated(item, Token.literal(",")), Token.literal("]"))
+  )
+  const item = Parser.alt(list, Ascii.decUint).pipe(Parser.named("item"))
+  expect(Grammar.toEbnf(list)).toBe(
+    ['list    ::= "[" (item ("," item)*)? "]"', "item    ::= list | decUint", "decUint ::= [0-9]+"].join("\n")
+  )
+
+  const operator = Parser.alt(Token.literal("="), Token.literal("==")).pipe(Parser.named("operator"))
+  expect(Grammar.lint(operator)).toEqual([{ _tag: "ShadowedAlternative", rule: "operator", index: 1, by: 0 }])
+})
 
 it.effect("guide examples behave as documented", () =>
   Effect.gen(function* () {

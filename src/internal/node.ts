@@ -191,6 +191,8 @@ export type Node =
       readonly _tag: "Combinator"
       readonly parsers: ReadonlyArray<P>
       readonly build: (steps: ReadonlyArray<Step>) => Step
+      /** For `Expression.make`: how many of `parsers` after the operand are prefix, then postfix, operators; the rest are infix. */
+      readonly operators?: { readonly prefix: number; readonly postfix: number }
     }
   // Services, recovery, debugging
   | { readonly _tag: "Service" }
@@ -226,6 +228,18 @@ export const describedNode = (p: ParserLike): Node | undefined =>
 
 /** The description of a parser: `Opaque` when it has none. */
 export const nodeOf = (p: ParserLike): Node => describedNode(p) ?? { _tag: "Opaque", step: p.step }
+
+/** The parsers named with `Parser.named`, whose names are the user's: other parsers' are those of their combinators. */
+const namedParsers = /*#__PURE__*/ new WeakSet<ParserLike>()
+
+/** Records that `p` was given its name with `Parser.named`. */
+export const markNamed = <T extends ParserLike>(p: T): T => {
+  namedParsers.add(p)
+  return p
+}
+
+/** Whether `p` was given its name with `Parser.named`. */
+export const isNamed = (p: ParserLike): boolean => namedParsers.has(p)
 
 /** How a rejected argument reads in an error: never the argument's own text. */
 const describeArgument = (u: unknown): string =>

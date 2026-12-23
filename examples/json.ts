@@ -3,14 +3,15 @@
  *
  * Shows `dispatch` on the next character, `cut` to commit once a value has
  * started (for precise errors), `escaped` for string escapes, and
- * `expected` to name grammar rules in error messages.
+ * `expected` to name grammar rules in error messages. The names given with
+ * `named` are for `Grammar`, which draws the grammar's railroad diagrams.
  */
 import * as R from "effect/Record"
 import { Ascii, Parser, Token } from "@thomasfosterau/effect-parse"
 
 export type Json = null | boolean | number | string | ReadonlyArray<Json> | { readonly [key: string]: Json }
 
-const ws = Token.takeWhile(" \t\r\n")
+const ws = Token.takeWhile(" \t\r\n").pipe(Parser.named("ws"))
 
 const literal = <const L extends string>(s: L) => Token.literal(s)
 
@@ -52,7 +53,7 @@ const stringBody = Ascii.escaped(
 export const string: Parser.Parser<string> = Parser.preceded(
   literal('"'),
   Parser.cut(Parser.terminated(stringBody, literal('"')))
-).pipe(Parser.context("string"))
+).pipe(Parser.context("string"), Parser.named("string"))
 
 const number: Parser.Parser<number> = Ascii.float.pipe(Parser.filter(Number.isFinite))
 
@@ -77,7 +78,7 @@ const member = Parser.separatedPair(
   lexeme(string),
   Parser.cut(lexeme(literal(":"))),
   Parser.suspend(() => value)
-)
+).pipe(Parser.named("member"))
 
 const object: Parser.Parser<{ readonly [key: string]: Json }> = Parser.preceded(
   lexeme(literal("{")),
@@ -110,4 +111,4 @@ export const value: Parser.Parser<Json> = lexeme(
 )
 
 /** A complete JSON document, surrounded by optional whitespace. */
-export const json: Parser.Parser<Json> = Parser.preceded(ws, value)
+export const json: Parser.Parser<Json> = Parser.preceded(ws, value).pipe(Parser.named("json"))

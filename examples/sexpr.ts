@@ -83,7 +83,9 @@ const quote = Parser.preceded(Token.literal("'"), Parser.cut(sExp(Parser.repeat(
   Parser.map((exprs): Expr => ({ _tag: "Quote", exprs }))
 )
 
-export const expr: Parser.Parser<Expr, string> = Parser.preceded(ws, Parser.alt(atom, ifExpr, application, quote))
+export const expr: Parser.Parser<Expr, string> = Parser.preceded(ws, Parser.alt(atom, ifExpr, application, quote)).pipe(
+  Parser.named("expr")
+)
 
 const fail = (message: string) => Result.fail(new EvalError({ message }))
 

@@ -72,13 +72,15 @@ const identity: Filter = { _tag: "Identity" }
 
 const T = Text.string
 
-const ws = T.takeWhile(" \t\r\n")
+const ws = T.takeWhile(" \t\r\n").pipe(Parser.named("ws"))
 const lexeme = <A, E>(p: Parser.Parser<A, E>) => Parser.terminated(p, ws)
 const sym = <const L extends string>(s: L) => lexeme(T.literal(s))
 
 const isIdentStart = (c: string) => (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || c === "_"
 const isIdentChar = (c: string) => isIdentStart(c) || (c >= "0" && c <= "9")
-const identRaw = T.taken(Parser.preceded(T.takeWhile(isIdentStart, 1), T.takeWhile(isIdentChar)))
+const identRaw = T.taken(Parser.preceded(T.takeWhile(isIdentStart, 1), T.takeWhile(isIdentChar))).pipe(
+  Parser.named("word")
+)
 const keywords = new Set(["if", "then", "elif", "else", "end", "and", "or", "try", "catch"])
 /** A field name after `.`: keywords are allowed there. */
 const fieldName = Parser.alt(
@@ -107,7 +109,7 @@ const stringLit = lexeme(
     T.literal('"'),
     Parser.cut(Parser.terminated(T.escaped(T.takeTill('"\\'), "\\", escapeChar), T.literal('"')))
   )
-).pipe(Parser.context("string"))
+).pipe(Parser.context("string"), Parser.named("string"))
 
 const numberLit = lexeme(T.float)
 
@@ -141,7 +143,7 @@ const bracketSuffix: Parser.Parser<(target: Filter) => Filter> = Parser.preceded
       )
     )
   )
-)
+).pipe(Parser.named("bracket suffix"))
 
 /** `.foo`, `."foo"` or `.[…]` after a term. */
 const dotSuffix: Parser.Parser<(target: Filter) => Filter> = Parser.preceded(
@@ -189,7 +191,7 @@ const ifBody: Parser.Parser<Filter> = Parser.zipWith(
     keyword("end").pipe(Parser.as(identity))
   ),
   ([cond, ok], otherwise): Filter => ({ _tag: "If", cond, ok, otherwise })
-)
+).pipe(Parser.named("if body"))
 
 const ifThen: Parser.Parser<Filter> = Parser.preceded(keyword("if"), Parser.cut(ifBody))
 
@@ -238,14 +240,14 @@ const term: Parser.Parser<Filter> = Parser.alt(
     }
     return { _tag: "Call", name, args: a ?? [] }
   })
-).pipe(Parser.expected("filter"))
+).pipe(Parser.expected("filter"), Parser.named("term"))
 
 /** A term and its suffixes: `.a.b[0][]?`. */
 const postfixTerm: Parser.Parser<Filter> = Parser.zipWith(
   term,
   Parser.repeat(Parser.alt(dotSuffix, bracketSuffix, optionalSuffix)),
   (t, suffixes) => suffixes.reduce((acc, suffix) => suffix(acc), t)
-)
+).pipe(Parser.named("postfix term"))
 
 const binary =
   (op: BinaryOp) =>
@@ -279,7 +281,7 @@ const operators = [
 const entryValue: Parser.Parser<Filter> = Expression.make({
   operand: postfixTerm,
   operators: [...operators, Expression.infixRight(sym("|"), 10, node("Pipe"))]
-})
+}).pipe(Parser.named("entry value"))
 
 const filter: Parser.Parser<Filter> = Expression.make({
   operand: postfixTerm,
@@ -288,10 +290,10 @@ const filter: Parser.Parser<Filter> = Expression.make({
     Expression.infixLeft(sym(","), 20, node("Comma")),
     Expression.infixRight(sym("|"), 10, node("Pipe"))
   ]
-})
+}).pipe(Parser.named("filter"))
 
 /** A whole jq program, surrounded by optional whitespace. */
-export const program: Parser.Parser<Filter> = Parser.delimited(ws, filter, Parser.eof)
+export const program: Parser.Parser<Filter> = Parser.delimited(ws, filter, Parser.eof).pipe(Parser.named("program"))
 
 /** Parses a jq program, throwing its `ParseError` on a syntax error. */
 export const parseFilter = (source: string): Filter => Parser.parseSync(program, source)

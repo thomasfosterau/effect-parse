@@ -1,0 +1,57 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`Grammar.toEbnf > writes the example grammars > ini 1`] = `
+"ini            ::= blank section*
+blank          ::= ([#x9#xA#xD#x20]+ | ";" [^#xA#xD]*)*
+section        ::= category blank key-value_pair*
+category       ::= "[" [^#xA#xD#x5D]+ "]"
+key-value_pair ::= /* key-value pair */"
+`;
+
+exports[`Grammar.toEbnf > writes the example grammars > jq 1`] = `
+"program        ::= ws filter /* end of input */
+ws             ::= [#x9#xA#xD#x20]*
+filter         ::= ("-" ws)* postfix_term (("*" ws | "/" /* not followed by "/" */ ws | "%" ws | "+" ws | "-" ws | "==" ws | "!=" ws | "<=" ws | ">=" ws | "<" ws | ">" ws | word /* only \`and\` */ ws | word /* only \`or\` */ ws | "//" ws | "," ws | "|" ws) ("-" ws)* postfix_term)*
+postfix_term   ::= term ("." (word ws | string | bracket_suffix) | bracket_suffix | "?" ws)*
+word           ::= [A-Z_a-z] [0-9A-Z_a-z]*
+term           ::= ".." ws
+                 | "." (word ws | string | bracket_suffix | ws)
+                 | float ws
+                 | string
+                 | "(" ws filter ")" ws
+                 | "[" ws filter? "]" ws
+                 | "{" ws ((word /* only identifier */ ws | string | "(" ws filter ")" ws) (":" ws entry_value)? ("," ws (word /* only identifier */ ws | string | "(" ws filter ")" ws) (":" ws entry_value)?)*)? "}" ws
+                 | word /* only \`if\` */ ws if_body
+                 | word /* only \`try\` */ ws postfix_term (word /* only \`catch\` */ ws postfix_term)?
+                 | word /* only identifier */ ws ("(" ws filter (";" ws filter)* ")" ws)?
+string         ::= '"' ([^"#x5C] | "\\" ('"' | "\\" | "/" | "b" | "f" | "n" | "r" | "t" | "u" [0-9A-Fa-f] [0-9A-Fa-f] [0-9A-Fa-f] [0-9A-Fa-f]))* '"' ws
+bracket_suffix ::= "[" ws ("]" ws | (":" ws filter | filter (":" ws filter?)?) "]" ws)
+float          ::= [Nn] [Aa] [Nn]
+                 | [+-]? ([Ii] [Nn] [Ff] ([Ii] [Nn] [Ii] [Tt] [Yy])? | "." [0-9]+ ([Ee] [+-]? [0-9]+)? | [0-9]+ ("." [0-9]*)? ([Ee] [+-]? [0-9]+)?)
+entry_value    ::= ("-" ws)* postfix_term (("*" ws | "/" /* not followed by "/" */ ws | "%" ws | "+" ws | "-" ws | "==" ws | "!=" ws | "<=" ws | ">=" ws | "<" ws | ">" ws | word /* only \`and\` */ ws | word /* only \`or\` */ ws | "//" ws | "|" ws) ("-" ws)* postfix_term)*
+if_body        ::= filter word /* only \`then\` */ ws filter (word /* only \`elif\` */ ws if_body | word /* only \`else\` */ ws filter word /* only \`end\` */ ws | word /* only \`end\` */ ws)"
+`;
+
+exports[`Grammar.toEbnf > writes the example grammars > json 1`] = `
+"json   ::= ws value
+ws     ::= [#x9#xA#xD#x20]*
+value  ::= (float /* only isFinite */ | "null" | "true" | "false" | string | array | object) ws
+float  ::= [Nn] [Aa] [Nn]
+         | [+-]? ([Ii] [Nn] [Ff] ([Ii] [Nn] [Ii] [Tt] [Yy])? | "." [0-9]+ ([Ee] [+-]? [0-9]+)? | [0-9]+ ("." [0-9]*)? ([Ee] [+-]? [0-9]+)?)
+string ::= '"' ([^#x0-#x1F"#x5C] | "\\" ('"' | "\\" | "/" | "b" | "f" | "n" | "r" | "t" | "u" [0-9A-Fa-f] [0-9A-Fa-f] [0-9A-Fa-f] [0-9A-Fa-f] /* not described */))* '"'
+array  ::= "[" ws (value ("," ws value)*)? "]"
+object ::= "{" ws (member ("," ws member)*)? "}"
+member ::= string ws ":" ws value"
+`;
+
+exports[`Grammar.toEbnf > writes the example grammars > json, iso 1`] = `
+"json   = ws, value ;
+ws     = {? [#x9#xA#xD#x20] ?} ;
+value  = (float, ? only isFinite ? | "null" | "true" | "false" | string | array | object), ws ;
+float  = ? "nan" in any case ?
+       | ["+" | "-"], (? "inf" in any case ?, [? "inity" in any case ?] | ".", ? [0-9] ?, {? [0-9] ?}, [("E" | "e"), ["+" | "-"], ? [0-9] ?, {? [0-9] ?}] | ? [0-9] ?, {? [0-9] ?}, [".", {? [0-9] ?}], [("E" | "e"), ["+" | "-"], ? [0-9] ?, {? [0-9] ?}]) ;
+string = '"', {? [^#x0-#x1F"#x5C] ? | "\\", ('"' | "\\" | "/" | "b" | "f" | "n" | "r" | "t" | "u", 4 * ? [0-9A-Fa-f] ?, ? not described ?)}, '"' ;
+array  = "[", ws, [value, {",", ws, value}], "]" ;
+object = "{", ws, [member, {",", ws, member}], "}" ;
+member = string, ws, ":", ws, value ;"
+`;

@@ -1,6 +1,7 @@
 /**
  * @since 0.1.0
  */
+export * as Grammar from "./Grammar.js"
 export * as Input from "./Input.js"
 export * as Parser from "./Parser.js"
 export * as Compiler from "./Compiler.js"

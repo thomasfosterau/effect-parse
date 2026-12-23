@@ -6,6 +6,7 @@
     "src/Input.ts",
     "src/Parser.ts",
     "src/Compiler.ts",
+    "src/Grammar.ts",
     "src/ParseError.ts",
     "src/Token.ts",
     "src/Ascii.ts",
