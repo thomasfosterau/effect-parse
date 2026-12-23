@@ -86,6 +86,10 @@
       "types": "./dist/Expression.d.ts",
       "default": "./dist/Expression.js"
     },
+    "./Lexer": {
+      "types": "./dist/Lexer.d.ts",
+      "default": "./dist/Lexer.js"
+    },
     "./Nom": {
       "types": "./dist/Nom.d.ts",
       "default": "./dist/Nom.js"

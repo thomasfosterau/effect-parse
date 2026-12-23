@@ -26,6 +26,7 @@ Parsers are Effect values: pipeable with dual APIs (`Parser.map(p, f)` and `p.pi
 | `BinaryCodec` | Binary formats described once: a parser from `Binary` and `Bits`, paired with its encoder |
 | `Text`, `Encoding` | Unicode text in any encoding |
 | `Expression` | Pratt / precedence-climbing parsing (nom-language's `precedence`) |
+| `Lexer` | Whitespace, comments, lexemes and indentation (megaparsec's `Lexer`) |
 | `Compiler` | Opt-in compilation: `jit`, `closure` and `wasm` |
 | `Grammar` | A grammar as data, EBNF and railroad diagrams, and lints |
 | `ParserStream` | Parsing Effect `Stream`s and web streams as they arrive |
@@ -59,7 +60,7 @@ In partial mode a parser only succeeds on what it has seen: anything that would 
 
 ## Syntax trees
 
-`Syntax` gives grammars a mode like [Tree-sitter](https://tree-sitter.github.io)'s. `Syntax.node`, `token` and `field` annotate an existing grammar; every compiler treats them as identities, so one grammar serves `Parser.parse` and `Syntax.parse`. Trees are stored as _green_ nodes (relative offsets, no parent), as in Roslyn and rust-analyzer, so unchanged subtrees are shared between versions; `SyntaxNode` is the _red_ view built while navigating. Nodes built by an abandoned attempt are dropped when the cursor rewinds past them (`internal/syntax.ts`). `Syntax.reparse` is incremental packrat parsing (Dubroy and Warth, 2017) on the annotated rules: a node is reused when the input its parse looked at, which the builder records, is unchanged. A reparse returns the same tree, values and errors as a fresh parse.
+`Syntax` gives grammars a mode like [Tree-sitter](https://tree-sitter.github.io)'s. `Syntax.node`, `token` and `field` annotate an existing grammar; every compiler treats them as identities, so one grammar serves `Parser.parse` and `Syntax.parse`. Trees are stored as _green_ nodes (relative offsets, no parent), as in Roslyn and rust-analyzer, so unchanged subtrees are shared between versions; `SyntaxNode` is the _red_ view built while navigating. Nodes built by an abandoned attempt are dropped when the cursor rewinds past them (`internal/syntax.ts`). `Syntax.reparse` is incremental packrat parsing (Dubroy and Warth, 2017) on the annotated rules: a node is reused when the input its parse looked at, which the builder records, is unchanged. That can include input before the node: a layout parser (`Lexer`) that reads the column looks back to the start of the line. A node whose parse depends on a line fold around it is never reused. A reparse returns the same tree, values and errors as a fresh parse.
 
 `Syntax.query` parses Tree-sitter's query syntax with this package's own combinators into patterns, and `Syntax.matches` walks the green tree in document order, testing kinds and fields there and building red nodes only for what may match (`internal/query.ts`). A range prunes the walk to the nodes that overlap it.
 

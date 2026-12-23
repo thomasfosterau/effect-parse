@@ -33,6 +33,7 @@ Every module is available from the root entry as a namespace, and also on its ow
 
 - [The `Parser` type](#the-parser-type)
 - [Writing parsers](#writing-parsers)
+- [Tokens, comments and layout](#tokens-comments-and-layout)
 - [Running parsers](#running-parsers)
 - [Compiled parsers](#compiled-parsers)
 - [Describing and checking grammars](#describing-and-checking-grammars)
@@ -224,6 +225,46 @@ const token = (offset: number) => {
 | Debugging | `trace`, `named`, `leftRecursion` |
 
 Repetition ranges follow winnow: `Parser.repeat(p)` matches zero or more times, `Parser.repeat(p, 3)` exactly three times, and `Parser.repeat(p, { min: 1, max: 4 })` between one and four times. When `min` is a positive literal, the result is typed as a non-empty array.
+
+## Tokens, comments and layout
+
+`Lexer` has what most grammars write for themselves: a space consumer that skips whitespace and comments, and tokens that skip the space after them. It follows megaparsec's `Text.Megaparsec.Char.Lexer`.
+
+```ts
+const sc = Lexer.space({
+  whitespace: Ascii.multispace1,
+  lineComment: Lexer.lineComment("//"),
+  blockComment: Lexer.blockComment("/*", "*/", { nested: true })
+})
+const symbol = Lexer.symbol(sc)
+const integer = Lexer.lexeme(sc)(Lexer.signed(sc, Ascii.decUint))
+const list = Parser.delimited(symbol("["), Parser.separated(integer, symbol(",")), symbol("]"))
+
+Parser.parse(Parser.preceded(sc, list), "[1, - 2 /* two */] // done") // Result.succeed([1, -2])
+```
+
+The space consumer is quiet, so errors never list the whitespace and comments that could have come next. A block comment that is never closed is an unrecoverable error at the end of the input.
+
+For grammars where indentation matters, `Lexer.indentBlock(sc, header, item)` parses a header and the items indented below it, returning both. Use two space consumers: one that skips newlines, for the layout, and one that doesn't, for the tokens of a line. Blocks nest through `Parser.suspend`:
+
+```ts
+interface Item {
+  readonly text: string
+  readonly items: ReadonlyArray<Item>
+}
+const newlines = Lexer.space({ whitespace: Ascii.multispace1, lineComment: Lexer.lineComment("#") })
+const spaces = Lexer.space({ whitespace: Ascii.space1, lineComment: Lexer.lineComment("#") })
+const item: Parser.Parser<Item, Lexer.IncorrectIndent> = Lexer.indentBlock(
+  newlines,
+  Lexer.lexeme(spaces)(Ascii.alpha1),
+  Parser.suspend(() => item)
+).pipe(Parser.map(([text, items]) => ({ text, items })))
+
+Parser.parse(item, "fruit # some\n  apple\n    red\n  pear\n") // fruit: apple (red), pear
+Parser.parse(item, "fruit\n    apple\n  pear\n") // Result.fail: incorrect indentation: column 3 should be equal to 5
+```
+
+The error's `cause` is a `Lexer.IncorrectIndent`, with the column found and what it should have been. `Lexer.lineFold` parses a construct that continues on more-indented lines, `Lexer.nonIndented` one that must start in column 1, and `Lexer.column` and `Lexer.indentGuard` are there for other rules. A tab counts as one column, as in error positions; pass `{ tabWidth: 8 }` to move it to the next tab stop instead.
 
 ## Running parsers
 
@@ -777,6 +818,7 @@ On a 0.58 M-character JSON document (`vp run bench:syntax`), building the tree t
 | `BinaryCodec` | [codecs](#binary-codecs) that read and write: the numbers of `Binary`, `bytes`, `literal`, `utf8`, `struct`, `tuple`, `array`, `lengthPrefixed`, `bits`; `encode`, `encodeInto`, `decoder`, `toSchema` | — |
 | `Bits` | `bits`, `bytes`, `take`, `takeBig`, `pattern`, `bool` | `binary::bits` / `bits` |
 | `Expression` | Pratt parser with prefix, postfix and infix operators | `combinator::expression` / `nom-language::precedence` |
+| `Lexer` | [whitespace, comments, lexemes and layout](#tokens-comments-and-layout): `space`, `lineComment`, `blockComment`, `lexeme`, `symbol`, `signed`, `column`, `indentGuard`, `nonIndented`, `indentBlock`, `lineFold` | — (megaparsec) |
 | `Compiler` | `jit`, `closure`: [compiled parsers](#compiled-parsers) | — |
 | `Grammar` | `describe`, `toEbnf`, `toRailroad`, `lint`: [grammars as data, EBNF and diagrams](#describing-and-checking-grammars) | — |
 | `ParseError` | the error type, `lineColumn`, `formatExpected` | `error` |

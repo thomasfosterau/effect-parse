@@ -15,6 +15,7 @@ import {
   Encoding,
   Grammar,
   Input,
+  Lexer,
   Parser,
   ParseError,
   ParserSchema,
@@ -448,5 +449,43 @@ it("BinaryCodec examples behave as documented", () => {
   )
   expect(C.encode(C.lengthPrefixed(messageLength, C.utf8), "hi")).toEqual(
     Result.succeed(new Uint8Array([0, 0, 0, 0, 0, 0, 0, 10, 0x68, 0x69]))
+  )
+})
+
+interface Item {
+  readonly text: string
+  readonly items: ReadonlyArray<Item>
+}
+
+it("guide: tokens, comments and layout", () => {
+  const sc = Lexer.space({
+    whitespace: Ascii.multispace1,
+    lineComment: Lexer.lineComment("//"),
+    blockComment: Lexer.blockComment("/*", "*/", { nested: true })
+  })
+  const symbol = Lexer.symbol(sc)
+  const integer = Lexer.lexeme(sc)(Lexer.signed(sc, Ascii.decUint))
+  const list = Parser.delimited(symbol("["), Parser.separated(integer, symbol(",")), symbol("]"))
+  expect(Parser.parse(Parser.preceded(sc, list), "[1, - 2 /* two */] // done")).toEqual(Result.succeed([1, -2]))
+
+  const newlines = Lexer.space({ whitespace: Ascii.multispace1, lineComment: Lexer.lineComment("#") })
+  const spaces = Lexer.space({ whitespace: Ascii.space1, lineComment: Lexer.lineComment("#") })
+  const item: Parser.Parser<Item, Lexer.IncorrectIndent> = Lexer.indentBlock(
+    newlines,
+    Lexer.lexeme(spaces)(Ascii.alpha1),
+    Parser.suspend(() => item)
+  ).pipe(Parser.map(([text, items]) => ({ text, items })))
+  expect(Parser.parse(item, "fruit # some\n  apple\n    red\n  pear\n")).toEqual(
+    Result.succeed({
+      text: "fruit",
+      items: [
+        { text: "apple", items: [{ text: "red", items: [] }] },
+        { text: "pear", items: [] }
+      ]
+    })
+  )
+  const error = Parser.parse(item, "fruit\n    apple\n  pear\n")
+  expect(Result.isFailure(error) && error.failure.message).toContain(
+    "incorrect indentation: column 3 should be equal to 5"
   )
 })

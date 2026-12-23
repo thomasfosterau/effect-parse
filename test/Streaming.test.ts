@@ -23,6 +23,7 @@ import type { Input } from "../src/index.js"
 import { Ascii, Binary, Compiler, Encoding, Expression, Parser, ParserStream, Text, Token } from "../src/index.js"
 import * as Registry from "../src/internal/compiler/registry.js"
 import { JsonDocument, jsonText, mutations, randomJson, rng } from "./generators.js"
+import { layouts } from "./layouts.js"
 import { runOfAs } from "./utils.js"
 
 import { at as arrayAt } from "../src/internal/array.js"
@@ -182,6 +183,10 @@ describe("streaming parses", () => {
     })
     return sameAll(jsonGrammar(Text.utf8), inputs)
   })
+
+  it.effect.each(layouts(15))("layout: $name", ({ grammar, inputs }) =>
+    sameAll<string>(grammar, [...inputs, ...inputs.map((input) => input.repeat(4))])
+  )
 
   it.effect("the other examples", () =>
     Effect.gen(function* () {

@@ -6,8 +6,9 @@ import { assert, describe, expect, it } from "@effect/vitest"
 import * as Json from "../examples/json-syntax.js"
 
 import type { Input } from "../src/index.js"
-import { Ascii, Compiler, Expression, Parser, Syntax, Text, Token } from "../src/index.js"
+import { Ascii, Compiler, Expression, Lexer, Parser, Syntax, Text, Token } from "../src/index.js"
 import { JsonDocument, jsonText, randomJson, rng } from "./generators.js"
+import { layouts } from "./layouts.js"
 import { some } from "./utils.js"
 
 import { at as arrayAt } from "../src/internal/array.js"
@@ -541,6 +542,27 @@ describe("Syntax", () => {
       const fresh = [...edited.root.descendants()].filter((n) => !old.has(n.green)).length
       expect(fresh).toBeLessThan(total / 100)
       expect(snapshot(edited)).toEqual(snapshot(Syntax.parse(Json.json, edited.input)))
+    })
+
+    it.each(layouts(10))("agrees with fresh parses: layout, $name", ({ grammar, inputs }) => {
+      const reused = differential<unknown, unknown>(grammar, inputs, ["a", " ", "  ", "\n", "\t", ":"], 9)
+      expect(reused).toBeGreaterThan(0)
+    })
+
+    it("parses a node again when the line fold around it moves", () => {
+      const grammar = Lexer.lineFold(ws, (fold) =>
+        Parser.separatedPair(
+          name,
+          fold,
+          Syntax.node(Parser.zip(name, Parser.repeat(Parser.preceded(fold, name))), "names")
+        )
+      )
+      const before = Syntax.parse(grammar, "a\n    b\n  c")
+      expect(String(before)).toBe("(document (name) (names (name) (name)))")
+      // "c" is no longer indented further than "a", although nothing from "b" on has changed
+      const after = Syntax.replace(before, 0, 0, "  ")
+      expect(snapshot(after)).toEqual(snapshot(Syntax.parse(grammar, after.input)))
+      expect(String(after)).toBe("(document (name) (names (name)) (ERROR))")
     })
 
     it("agrees with fresh parses: arithmetic", () => {

@@ -44,6 +44,7 @@ import * as Registry from "../src/internal/compiler/registry.js"
 import { Checkpoints } from "../src/internal/resume.js"
 import * as Wasm from "../src/internal/compiler/wasm.js"
 import { allStrings, JsonDocument, jsonText, mutations, randomJson, rng } from "./generators.js"
+import { layouts } from "./layouts.js"
 import { defined, expectFailure, runOfAs } from "./utils.js"
 
 import { at as arrayAt } from "../src/internal/array.js"
@@ -361,6 +362,10 @@ describe("compiled examples", () => {
       ...Array.from({ length: doc.length + 1 }, (_, i) => doc.slice(0, i))
     ]
     inputs.forEach((input) => same(Ini.ini, input))
+  })
+
+  it.each(layouts(60))("layout: $name", ({ grammar, inputs }) => {
+    inputs.forEach((input) => same(grammar, input))
   })
 
   it("sexpr", () => {

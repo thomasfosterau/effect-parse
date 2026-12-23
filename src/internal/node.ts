@@ -193,6 +193,8 @@ export type Node =
       readonly build: (steps: ReadonlyArray<Step>) => Step
       /** For `Expression.make`: how many of `parsers` after the operand are prefix, then postfix, operators; the rest are infix. */
       readonly operators?: { readonly prefix: number; readonly postfix: number }
+      /** Whether each parser runs from where the one before it stopped, so that only the first is leftmost. */
+      readonly sequential?: true
     }
   // Services, recovery, debugging
   | { readonly _tag: "Service" }

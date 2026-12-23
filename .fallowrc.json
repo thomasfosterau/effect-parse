@@ -16,6 +16,7 @@
     "src/BinaryCodec.ts",
     "src/Bits.ts",
     "src/Expression.ts",
+    "src/Lexer.ts",
     "src/Nom.ts",
     "src/ParserSchema.ts",
     "src/ParserStream.ts",
