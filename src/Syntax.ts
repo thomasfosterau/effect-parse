@@ -73,7 +73,7 @@ import { absolute, errorKind, SyntaxBuilder } from "./internal/syntax.js"
 import type { Parser } from "./Parser.js"
 import { described, isParser } from "./Parser.js"
 
-import { at as arrayAt, numberAt } from "./internal/array.js"
+import { at as arrayAt, lastAtMost, numberAt } from "./internal/array.js"
 // -----------------------------------------------------------------------------
 // Grammar annotations
 // -----------------------------------------------------------------------------
@@ -340,15 +340,9 @@ export class Tree<out A, out E = never, I extends Input = string> {
       this.lines = lines
     }
     const at = Math.max(0, Math.min(offset, input.length))
-    let lo = 0
-    let hi = lines.length - 1
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >> 1
-      if (numberAt(lines, mid) <= at) lo = mid
-      else hi = mid - 1
-    }
-    const lineStart = numberAt(lines, lo)
-    return { line: lo + 1, column: ParseError.lineColumn(input.slice(lineStart, at), at - lineStart).column }
+    const line = lastAtMost(lines, at)
+    const lineStart = numberAt(lines, line)
+    return { line: line + 1, column: ParseError.lineColumn(input.slice(lineStart, at), at - lineStart).column }
   }
 
   /** The root's S-expression (see {@link SyntaxNode.toString}). */
@@ -981,6 +975,29 @@ const segmentsOf = (oldLength: number, newLength: number, edits: ReadonlyArray<E
   }
   return segments
 }
+
+/**
+ * The errors of a tree as LSP diagnostics, for a language server to publish
+ * after each {@link parse} or {@link reparse}: `ParseError.toLspDiagnostic`
+ * of each of `tree.errors`, reading the input once for all of them.
+ *
+ * @example
+ * ```ts
+ * import { Ascii, Parser, Syntax, Token } from "@thomasfosterau/effect-parse"
+ *
+ * const number = Syntax.node(Ascii.decInt, "number").pipe(Parser.resumeAfter(Token.takeTill(",")))
+ * const tree = Syntax.parse(Parser.separated(number, Token.literal(",")), "1,x,y")
+ * Syntax.lspDiagnostics(tree, { source: "numbers" }).map((d) => d.range.start)
+ * // [{ line: 0, character: 2 }, { line: 0, character: 4 }]
+ * ```
+ *
+ * @since 0.9.0
+ * @category errors
+ */
+export const lspDiagnostics = <I extends Input>(
+  tree: Tree<unknown, unknown, I>,
+  options?: ParseError.LspOptions
+): ReadonlyArray<ParseError.LspDiagnostic> => ParseError.toLspDiagnostics(tree.errors, options)
 
 // -----------------------------------------------------------------------------
 // Queries

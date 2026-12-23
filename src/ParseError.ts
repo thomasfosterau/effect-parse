@@ -24,8 +24,10 @@ import * as P from "effect/Predicate"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
+import type * as Types from "effect/Types"
 import type { Encoding } from "./Encoding.js"
 import type { ErrMode, Failure, Input } from "./Input.js"
+import * as diagnostics from "./internal/diagnostics.js"
 import * as text from "./internal/text.js"
 
 import { at as arrayAt, byteAt, numberAt } from "./internal/array.js"
@@ -152,15 +154,22 @@ const errorKinds: ReadonlyArray<ErrorKind> = [
  */
 export const LineColumn = /*#__PURE__*/ Schema.Struct({ line: Schema.Int, column: Schema.Int })
 
+/** What an error was built from, besides its fields. */
+interface Source {
+  readonly input: Input
+  readonly encoding: Encoding<any> | undefined
+}
+
 /**
- * The input of each error built by {@link fromFailure}, and its encoding.
+ * The input of each error built by {@link fromFailure}, its encoding, and
+ * where its context labels began.
  * Held beside the error rather than on it, so that nothing that walks the
  * error (its own keys, enumerable or not, the arguments the base class
  * keeps for `toJSON`, or the schema) can reach the input.
  */
 const sources = /*#__PURE__*/ new WeakMap<
   ParseError<unknown>,
-  { readonly input: Input; readonly encoding: Encoding<Uint8Array> | undefined }
+  Source & { readonly contextFrames: ReadonlyArray<ContextFrame> }
 >()
 
 // The position, once computed or decoded: a non-enumerable symbol property,
@@ -369,7 +378,11 @@ export const fromFailure = <E = never>(
     description: Option.fromUndefinedOr(failure.message)
   }
   const error: ParseError<E> = withoutStack(() => new ParseError(fields))
-  sources.set(error, { input, encoding: input instanceof Uint8Array ? encoding : undefined })
+  sources.set(error, {
+    input,
+    encoding: input instanceof Uint8Array ? encoding : undefined,
+    contextFrames: failure.contextFrames
+  })
   return error
 }
 
@@ -380,6 +393,40 @@ export const fromFailure = <E = never>(
  * @category getters
  */
 export const getCause = <E>(self: ParseError<E>): Option.Option<E> => self.cause
+
+/**
+ * A context label (`Parser.context`) and the offset where its parser
+ * started.
+ *
+ * @since 0.9.0
+ * @category models
+ */
+export interface ContextFrame {
+  readonly label: string
+  readonly start: number
+}
+
+/**
+ * The context of an error with positions: its labels, innermost first, each
+ * with the offset where it began. A rule nested in itself has a frame for
+ * each level, though `error.context` may name it once. The offsets are not
+ * part of the encoded error, so a decoded one has no frames.
+ *
+ * @example
+ * ```ts
+ * import { Option, Result } from "effect"
+ * import { Ascii, ParseError, Parser, Token } from "@thomasfosterau/effect-parse"
+ *
+ * const list = Parser.delimited(Token.literal("["), Ascii.digit1, Token.literal("]")).pipe(Parser.context("list"))
+ * const error = Result.getFailure(Parser.parse(Parser.preceded(Token.literal("x="), list), "x=[?]"))
+ * Option.map(error, ParseError.contextFrames) // Option.some([{ label: "list", start: 2 }])
+ * ```
+ *
+ * @since 0.9.0
+ * @category getters
+ */
+export const contextFrames = (self: ParseError<unknown>): ReadonlyArray<ContextFrame> =>
+  sources.get(self)?.contextFrames ?? []
 
 /**
  * A 1-based line/column position.
@@ -598,29 +645,24 @@ const renderSnippet = (
 }
 
 /** The first line of a message: where the failure is. */
-const heading = (error: ParseError<unknown>): string => {
-  const { offset } = error
-  const source = sources.get(error)
+const heading = (offset: number, position: LineColumn, source: Source | undefined): string => {
   const input = source?.input
-  const encoding = source?.encoding
-  if (P.isString(input)) return `Parse error at line ${error.position.line}, column ${error.position.column}:`
-  if (input === undefined || encoding !== undefined) {
-    const { column, line } = error.position
+  const { column, line } = position
+  if (P.isString(input)) return `Parse error at line ${line}, column ${column}:`
+  if (input === undefined || source?.encoding !== undefined) {
     return `Parse error at line ${line}, column ${column} (${input === undefined ? "offset" : "byte"} ${offset}):`
   }
   return `Parse error at offset ${offset}:`
 }
 
-/** What was found at the failure, if the input is at hand. */
-const found = (error: ParseError<unknown>): string | undefined => {
-  const source = sources.get(error)
-  return source === undefined ? undefined : describeFound(source.input, error.offset, source.encoding)
-}
-
-/** The last line of a message: what was expected, or what was found. */
-const outcome = (error: ParseError<unknown>, cause: string | undefined): string | undefined => {
+/** The last line of a message: what was expected, or what was found (if the input is at hand). */
+const outcome = (
+  error: ParseError<unknown>,
+  source: Source | undefined,
+  cause: string | undefined
+): string | undefined => {
   if (error.mode === "Incomplete") return "unexpected end of input (incomplete)"
-  const what = found(error)
+  const what = source === undefined ? undefined : describeFound(source.input, error.offset, source.encoding)
   if (Arr.isReadonlyArrayNonEmpty(error.expected)) {
     const expected = `expected ${formatExpected(error.expected)}`
     return what === undefined ? expected : `${expected}, found ${what}`
@@ -629,19 +671,360 @@ const outcome = (error: ParseError<unknown>, cause: string | undefined): string 
   return `unexpected ${what ?? "input"} (${error.kind})`
 }
 
+/** The end of a message, after the snippet and the context: what went wrong. */
+const details = (error: ParseError<unknown>, source: Source | undefined): Array<string> => {
+  const cause = causeMessage(Option.getOrUndefined(error.cause))
+  return [cause, Option.getOrUndefined(error.description), outcome(error, source, cause)].filter(P.isNotUndefined)
+}
+
+/** The context labels as lines of a message, outermost first. */
+const contextLines = (error: ParseError<unknown>): Array<string> => error.context.map(whileParsing).reverse()
+
+const whileParsing = (label: string): string => `while parsing ${label}`
+
 const render = (error: ParseError<unknown>): string => {
   const source = sources.get(error)
-  const lines: Array<string> = [heading(error)]
+  const lines: Array<string> = [heading(error.offset, error.position, source)]
   if (source !== undefined) {
     lines.push(...renderSnippet(source.input, error.offset, source.encoding, error.position.line))
   }
-  for (let i = error.context.length - 1; i >= 0; i--) {
-    lines.push(`while parsing ${error.context[i]}`)
-  }
-  const cause = causeMessage(Option.getOrUndefined(error.cause))
-  if (cause !== undefined) lines.push(cause)
-  if (Option.isSome(error.description)) lines.push(error.description.value)
-  const last = outcome(error, cause)
-  if (last !== undefined) lines.push(last)
+  lines.push(...contextLines(error), ...details(error, source))
   return lines.join("\n")
 }
+
+// -----------------------------------------------------------------------------
+// Reports
+// -----------------------------------------------------------------------------
+
+/**
+ * A position in the input with something to say about it, as well as the
+ * failure itself.
+ *
+ * @since 0.9.0
+ * @category reports
+ */
+export interface ReportLabel {
+  readonly offset: number
+  readonly message: string
+}
+
+/**
+ * An error to draw with {@link renderReports}: the failure, the labels that
+ * point at other places in the input, and notes to print below.
+ *
+ * @since 0.9.0
+ * @category reports
+ */
+export interface Report {
+  readonly error: ParseError<unknown>
+  readonly secondary: ReadonlyArray<ReportLabel>
+  readonly notes: ReadonlyArray<string>
+}
+
+/**
+ * Options for {@link report}.
+ *
+ * @since 0.9.0
+ * @category reports
+ */
+export interface ReportOptions {
+  /**
+   * `"context"` points at where each context label began. By default the
+   * labels are listed below the snippet, as in `ParseError.message`.
+   */
+  readonly secondary?: "context"
+  readonly notes?: ReadonlyArray<string>
+}
+
+/**
+ * Describes an error for {@link renderReports}.
+ *
+ * @example
+ * ```ts
+ * import { Option, Result } from "effect"
+ * import { Ascii, ParseError, Parser, Token } from "@thomasfosterau/effect-parse"
+ *
+ * const list = Parser.delimited(
+ *   Token.literal("["),
+ *   Parser.separated(Ascii.digit1, Token.literal(",")),
+ *   Token.literal("]")
+ * ).pipe(Parser.context("list"))
+ * const input = "[1,,2]"
+ * const error = Result.getFailure(Parser.parse(list, input))
+ * Option.map(error, (error) =>
+ *   ParseError.renderReports(input, [ParseError.report(error, { secondary: "context", notes: ["no empty items"] })])
+ * )
+ * // Parse error at line 1, column 4:
+ * // 1 | [1,,2]
+ * //   |    ^ expected digit, found ","
+ * //   | - while parsing list
+ * //   = note: no empty items
+ * ```
+ *
+ * @since 0.9.0
+ * @category reports
+ */
+export const report = (error: ParseError<unknown>, options?: ReportOptions): Report => ({
+  error,
+  secondary:
+    options?.secondary === "context"
+      ? contextFrames(error).map(({ label, start }) => ({ offset: start, message: whileParsing(label) }))
+      : [],
+  notes: options?.notes ?? []
+})
+
+/**
+ * The parts of a rendered report that {@link RenderOptions.style} can
+ * colour: the heading, caret and message of the failure (`"error"`), the
+ * secondary labels, the line numbers and margins (`"gutter"`), and the notes.
+ *
+ * @since 0.9.0
+ * @category reports
+ */
+export type StyleRole = "error" | "label" | "gutter" | "note"
+
+/**
+ * Options for {@link renderReports}.
+ *
+ * @since 0.9.0
+ * @category reports
+ */
+export interface RenderOptions {
+  /**
+   * Styles a piece of the output, for example with ANSI colours. It must
+   * not change the width of the text. Plain by default.
+   */
+  readonly style?: (role: StyleRole, text: string) => string
+  /** The distance between tab stops; tabs are drawn as spaces. 4 by default. */
+  readonly tabWidth?: number
+  /** How many characters of a line to show on each side of a label. 60 by default. */
+  readonly window?: number
+}
+
+/**
+ * Renders reports on the errors of one input, one after the other. The
+ * input is indexed once for all of them, so rendering many errors does not
+ * read it again for each, as reading every error's `message` does.
+ *
+ * `input` is the input the errors came from, which decoded errors no longer
+ * hold. Bytes parsed by `Text` parsers are shown as text, other bytes in
+ * hexadecimal, and token arrays by offset only. Columns count code points,
+ * as `ParseError.position` does.
+ *
+ * @example
+ * ```ts
+ * import { Ascii, ParseError, Parser, Token } from "@thomasfosterau/effect-parse"
+ *
+ * const item = Ascii.digit1.pipe(Parser.resumeAfter(Token.takeTill(",")))
+ * const input = "1,x,y"
+ * const { errors } = Parser.parseRecoverable(Parser.separated(item, Token.literal(",")), input)
+ * ParseError.renderReports(input, errors.map((error) => ParseError.report(error)), {
+ *   style: (role, text) => (role === "error" ? `\u001b[31m${text}\u001b[39m` : text)
+ * })
+ * ```
+ *
+ * @since 0.9.0
+ * @category reports
+ */
+export const renderReports = (input: Input, reports: ReadonlyArray<Report>, options?: RenderOptions): string => {
+  const encoding =
+    input instanceof Uint8Array
+      ? reports.map(({ error }) => sources.get(error)?.encoding).find(P.isNotUndefined)
+      : undefined
+  const source: Source = { input, encoding }
+  const index = diagnostics.indexLines(input, encoding)
+  const layout: diagnostics.Layout = {
+    style: options?.style ?? ((_, text) => text),
+    tabWidth: Math.max(1, Math.trunc(options?.tabWidth ?? 4)),
+    window: Math.max(0, Math.trunc(options?.window ?? SnippetWindow))
+  }
+  return reports.map((report) => renderReport(source, index, report, layout).join("\n")).join("\n\n")
+}
+
+const renderReport = (
+  source: Source,
+  index: diagnostics.Index | undefined,
+  { error, notes, secondary }: Report,
+  layout: diagnostics.Layout
+): Array<string> => {
+  const { style } = layout
+  const { offset } = error
+  // Without an index, only the offset is shown
+  const position = index === undefined ? { line: 1, column: offset + 1 } : diagnostics.lineColumnAt(index, offset)
+  const lines = [style("error", heading(offset, position, source))]
+  const what = details(error, source)
+  // The context has its own labels when it was asked for
+  const context = Arr.isReadonlyArrayEmpty(secondary) ? contextLines(error) : []
+  if (index === undefined) {
+    lines.push(
+      ...renderSnippet(source.input, offset, undefined, 1),
+      ...secondary.map((label) => style("label", `${label.message} (offset ${label.offset})`)),
+      ...context,
+      ...what.map((line) => style("error", line))
+    )
+  } else {
+    const marks: Array<diagnostics.Mark> = secondary.map((label) => ({
+      role: "label",
+      offset: label.offset,
+      text: label.message
+    }))
+    marks.push({ role: "error", offset, text: what.join("\n") })
+    lines.push(...diagnostics.snippet(index, marks, layout), ...context)
+  }
+  for (const note of notes) lines.push(style("note", `  = note: ${note.replaceAll("\n", "\n    ")}`))
+  return lines
+}
+
+// -----------------------------------------------------------------------------
+// Language Server Protocol
+// -----------------------------------------------------------------------------
+
+/**
+ * How an LSP client and server count `character`s: the protocol's
+ * [`PositionEncodingKind`](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#positionEncodingKind).
+ *
+ * @since 0.9.0
+ * @category lsp
+ */
+export type PositionEncoding = "utf-8" | "utf-16" | "utf-32"
+
+/**
+ * A 0-based line, and the `character` on it in the negotiated encoding.
+ *
+ * @since 0.9.0
+ * @category lsp
+ */
+export interface LspPosition {
+  readonly line: number
+  readonly character: number
+}
+
+/**
+ * @since 0.9.0
+ * @category lsp
+ */
+export interface LspRange {
+  readonly start: LspPosition
+  readonly end: LspPosition
+}
+
+/**
+ * A [`Diagnostic`](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#diagnostic)
+ * as the protocol has it on the wire, so what is absent is left out rather
+ * than an `Option`.
+ *
+ * @since 0.9.0
+ * @category lsp
+ */
+export interface LspDiagnostic {
+  readonly range: LspRange
+  /** `DiagnosticSeverity.Error`. */
+  readonly severity: 1
+  readonly source?: string
+  readonly message: string
+  readonly relatedInformation?: ReadonlyArray<{
+    readonly location: { readonly uri: string; readonly range: LspRange }
+    readonly message: string
+  }>
+}
+
+/**
+ * Options for {@link toLspDiagnostic}.
+ *
+ * @since 0.9.0
+ * @category lsp
+ */
+export interface LspOptions {
+  /** The negotiated position encoding: `"utf-16"`, the protocol's default, unless given. */
+  readonly encoding?: PositionEncoding
+  /** The name shown with the diagnostic, such as the language's. */
+  readonly source?: string
+  /**
+   * The document's URI. With it, the context labels become
+   * `relatedInformation` pointing at where each began; without it, they are
+   * lines of the message.
+   */
+  readonly uri?: string
+}
+
+/**
+ * Converts an error to an LSP `Diagnostic`. The range is the character at
+ * the failure, or empty at the end of a line or of the input. Lines end
+ * where the protocol says they do: at `\n`, `\r\n` or a lone `\r`.
+ *
+ * For input that isn't text (bytes no `Text` parser read, token arrays) the
+ * line is 0 and the character is the offset. A decoded error has only its
+ * `position`, whose column counts code points as `"utf-32"` does. For all
+ * the errors of a syntax tree, `Syntax.lspDiagnostics` reads the input once.
+ *
+ * @example
+ * ```ts
+ * import { Option, Result } from "effect"
+ * import { ParseError, Parser, Token } from "@thomasfosterau/effect-parse"
+ *
+ * const error = Result.getFailure(Parser.parse(Parser.seq(Token.literal("😀"), Token.literal("!")), "😀?"))
+ * Option.map(error, (error) => ParseError.toLspDiagnostic(error, { source: "demo" }))
+ * // Option.some({
+ * //   range: { start: { line: 0, character: 2 }, end: { line: 0, character: 3 } },
+ * //   severity: 1,
+ * //   source: "demo",
+ * //   message: 'expected "!", found "?"'
+ * // })
+ * ```
+ *
+ * @since 0.9.0
+ * @category lsp
+ */
+export const toLspDiagnostic = (error: ParseError<unknown>, options?: LspOptions): LspDiagnostic =>
+  lspDiagnostic(error, lspIndex(sources.get(error), options), options)
+
+/**
+ * {@link toLspDiagnostic} for errors that share one input.
+ *
+ * @internal
+ */
+export const toLspDiagnostics = (
+  errors: ReadonlyArray<ParseError<unknown>>,
+  options: LspOptions | undefined
+): ReadonlyArray<LspDiagnostic> => {
+  const [first] = errors
+  if (first === undefined) return []
+  const index = lspIndex(sources.get(first), options)
+  return errors.map((error) => lspDiagnostic(error, index, options))
+}
+
+const lspIndex = (source: Source | undefined, options: LspOptions | undefined): diagnostics.Index | undefined =>
+  source === undefined
+    ? undefined
+    : diagnostics.indexText(source.input, source.encoding, diagnostics.codeUnits[options?.encoding ?? "utf-16"], true)
+
+const lspDiagnostic = (
+  error: ParseError<unknown>,
+  index: diagnostics.Index | undefined,
+  options: LspOptions | undefined
+): LspDiagnostic => {
+  const uri = options?.uri
+  const frames = uri === undefined ? [] : contextFrames(error)
+  const rangeAt = (offset: number): LspRange =>
+    index === undefined ? characterRange(0, offset) : diagnostics.rangeAt(index, offset)
+  const { column, line } = error.position
+  const context = Arr.isReadonlyArrayEmpty(frames) ? contextLines(error) : []
+  const diagnostic: Types.Mutable<LspDiagnostic> = {
+    range: index === undefined ? characterRange(line - 1, column - 1) : rangeAt(error.offset),
+    severity: 1,
+    message: [...context, ...details(error, sources.get(error))].join("\n")
+  }
+  if (options?.source !== undefined) diagnostic.source = options.source
+  if (uri !== undefined && Arr.isReadonlyArrayNonEmpty(frames)) {
+    diagnostic.relatedInformation = frames.map(({ label, start }) => ({
+      location: { uri, range: rangeAt(start) },
+      message: whileParsing(label)
+    }))
+  }
+  return diagnostic
+}
+
+const characterRange = (line: number, character: number): LspRange => ({
+  start: { line, character },
+  end: { line, character: character + 1 }
+})

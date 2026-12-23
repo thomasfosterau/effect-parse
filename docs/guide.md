@@ -427,6 +427,35 @@ const port = Ascii.decUint.pipe(
 
 These checks fail where the checked parser started. A check that can only run once a whole construct has parsed, but should point at the part at fault, returns `Parser.failAt(offset, error)` from a `flatMap`, with an offset from `Parser.location` or `Parser.withSpan`: a mismatched end tag is reported at the end tag, not at the start of the element.
 
+### Reports
+
+`message` describes one error with one caret. `ParseError.renderReports` draws any number of errors from one input, reading the input once, and can also point at where each `Parser.context` label began and add notes:
+
+```ts
+const pair = Parser.separatedPair(Ascii.alpha1, Token.literal(": "), Ascii.digit1).pipe(Parser.context("pair"))
+const block = Parser.delimited(Token.literal("{\n  "), pair, Token.literal("\n}")).pipe(Parser.context("block"))
+const source = "{\n  width: wide\n}"
+const invalid = Result.getFailure(Parser.parse(block, source))
+
+ParseError.renderReports(source, [
+  ParseError.report(invalid.value, { secondary: "context", notes: ["sizes are in pixels"] })
+])
+```
+
+```text
+Parse error at line 2, column 10:
+1 | {
+  | - while parsing block
+2 |   width: wide
+  |          ^ expected digit, found "w"
+  |   - while parsing pair
+  = note: sizes are in pixels
+```
+
+The output is plain text. For colour, pass `style: (role, text) => string`, which is given each heading, label, margin and note with its role (`"error"`, `"label"`, `"gutter"` or `"note"`). `tabWidth` (4) sets how tabs are drawn, and `window` (60) how many characters of a line are shown around each label. `ParseError.contextFrames(error)` gives the labels and offsets themselves; like the input, they are not part of an encoded error.
+
+For an editor, `ParseError.toLspDiagnostic(error, { encoding, source, uri })` gives the error as a Language Server Protocol diagnostic, with its position in the negotiated encoding (`"utf-16"` unless you say otherwise), whether the input was a string or encoded bytes. With the document's `uri`, context labels become `relatedInformation`. `Syntax.lspDiagnostics(tree, options)` converts every error of a [syntax tree](#syntax-trees-and-incremental-parsing).
+
 ### Errors across boundaries
 
 A `ParseError` is a schema, so it can be encoded to cross a worker or RPC boundary and decoded on the other side. The encoded form has the fields, the `position` and the rendered `message`, and the `cause` as a defect; the input stays behind, so a decoded error's `input` is `undefined`:
@@ -732,7 +761,7 @@ tree.value // Option.some([["width", 80], ["height", 24]])
 
 Each node's `value` is its parser's output, so a tree carries the parsed values as well as the structure. `Syntax.token` marks _anonymous_ nodes (punctuation, keywords), which are left out of `namedChildren` and of the printed tree, and `Syntax.field` names a child in its parent. Nodes have `children`, `namedChildren`, `parent`, `nextSibling`, `previousSibling`, `childAt(offset)`, `descendantAt(start, end?)` and `descendants()`; `tree.walk()` returns a `TreeCursor` with Tree-sitter's `gotoFirstChild`, `gotoNextSibling`, `gotoParent`, `gotoFirstChildForOffset`, and so on.
 
-**Errors.** A syntax parse always returns a tree. Failures recovered with `Parser.resumeAfter` or `Parser.retryAfter` (recovery is always on here) become `ERROR` nodes over the input that was skipped, and so does any input left after a fatal failure. `tree.errors` lists them as `ParseError`s.
+**Errors.** A syntax parse always returns a tree. Failures recovered with `Parser.resumeAfter` or `Parser.retryAfter` (recovery is always on here) become `ERROR` nodes over the input that was skipped, and so does any input left after a fatal failure. `tree.errors` lists them as `ParseError`s, and `Syntax.lspDiagnostics(tree)` as diagnostics for a language server.
 
 **Incremental parsing.** After an edit, `Syntax.reparse(tree, newInput, edits?)` parses the new input reusing the nodes of the old tree that the edit leaves unchanged; `Syntax.replace(tree, start, end, text)` does the edit too. The result is exactly the tree a fresh parse gives (the test suite checks this on random edits), but only the nodes around the edit are parsed again:
 
@@ -779,7 +808,7 @@ On a 0.58 M-character JSON document (`vp run bench:syntax`), building the tree t
 | `Expression` | Pratt parser with prefix, postfix and infix operators | `combinator::expression` / `nom-language::precedence` |
 | `Compiler` | `jit`, `closure`: [compiled parsers](#compiled-parsers) | — |
 | `Grammar` | `describe`, `toEbnf`, `toRailroad`, `lint`: [grammars as data, EBNF and diagrams](#describing-and-checking-grammars) | — |
-| `ParseError` | the error type, `lineColumn`, `formatExpected` | `error` |
+| `ParseError` | the error type, reports, LSP diagnostics, `lineColumn`, `formatExpected` | `error` |
 | `ParserStream` | `parseMany`, `parseAll` over Effect `Stream`s | `Partial` / `streaming` |
 | `ParserSchema` | `make`: a `Schema` from a parser; `toParser`, `toPrinter`, `fromSchema`, `annotate`: a parser and printer from an annotated `Schema` | — |
 | `Syntax` | syntax trees: `node`, `token`, `field`, `parse`, incremental `reparse` and `replace`, `query`, `matches` and `captures`, `Tree`, `SyntaxNode`, `TreeCursor` | — (Tree-sitter) |

@@ -17,7 +17,7 @@ import * as Arr from "effect/Array"
 import * as P from "effect/Predicate"
 import * as Context from "effect/Context"
 import type { Encoding } from "./Encoding.js"
-import type { ErrorKind } from "./ParseError.js"
+import type { ContextFrame, ErrorKind } from "./ParseError.js"
 import type { Checkpoints } from "./internal/resume.js"
 import type { Frame } from "./internal/recursion.js"
 import type { Builder as SyntaxBuilder } from "./internal/syntax.js"
@@ -179,7 +179,8 @@ export class Failure {
     hasCause: boolean,
     cause: unknown,
     message: string | undefined,
-    needed: number
+    needed: number,
+    contextFrames: ReadonlyArray<ContextFrame> = noFrames
   ) {
     this.offset = offset
     this.kind = kind
@@ -187,11 +188,19 @@ export class Failure {
     this.details =
       context === empty && !hasCause && message === undefined && needed === 0
         ? noDetails
-        : { context, hasCause, cause, message, needed }
+        : { context, contextFrames, hasCause, cause, message, needed }
   }
   /** Context labels added by `Parser.context`, innermost first. */
   get context(): ReadonlyArray<string> {
     return this.details.context
+  }
+  /**
+   * The labels of {@link context} with the offset where each began. Pass
+   * them on when building a failure from another one; without them the
+   * labels have no known position.
+   */
+  get contextFrames(): ReadonlyArray<ContextFrame> {
+    return this.details.contextFrames
   }
   /** Whether a user supplied cause is present. */
   get hasCause(): boolean {
@@ -213,6 +222,7 @@ export class Failure {
 
 interface FailureDetails {
   readonly context: ReadonlyArray<string>
+  readonly contextFrames: ReadonlyArray<ContextFrame>
   readonly hasCause: boolean
   readonly cause: unknown
   readonly message: string | undefined
@@ -221,7 +231,16 @@ interface FailureDetails {
 
 const empty: ReadonlyArray<string> = []
 
-const noDetails: FailureDetails = { context: empty, hasCause: false, cause: undefined, message: undefined, needed: 0 }
+const noFrames: ReadonlyArray<ContextFrame> = []
+
+const noDetails: FailureDetails = {
+  context: empty,
+  contextFrames: noFrames,
+  hasCause: false,
+  cause: undefined,
+  message: undefined,
+  needed: 0
+}
 
 /** The failure a {@link State} starts with, before any step has failed. */
 const initialFailure = /*#__PURE__*/ new Failure(0, "Fail", empty, empty, false, undefined, undefined, 0)
@@ -706,10 +725,15 @@ export class State<I extends Input = Input> {
     ) {
       return f
     }
-    const context = Arr.isReadonlyArrayEmpty(d.context)
-      ? f.context
-      : [...d.context, ...f.context.filter((l) => !d.context.includes(l))]
-    return new Failure(d.offset, d.kind, d.expected, context, d.hasCause, d.cause, d.message, d.needed)
+    const bare = Arr.isReadonlyArrayEmpty(d.context)
+    const context = bare ? f.context : [...d.context, ...f.context.filter((l) => !d.context.includes(l))]
+    const frames = bare
+      ? f.contextFrames
+      : [
+          ...d.contextFrames,
+          ...f.contextFrames.filter((c) => !d.contextFrames.some((e) => e.label === c.label && e.start === c.start))
+        ]
+    return new Failure(d.offset, d.kind, d.expected, context, d.hasCause, d.cause, d.message, d.needed, frames)
   }
 
   /**
@@ -784,14 +808,16 @@ export const mergeFailures = (a: Failure, b: Failure): Failure => {
  */
 export const mergeTiedFailures = (a: Failure, b: Failure, expected: ReadonlyArray<string>): Failure => {
   if (expected === b.expected) return b
+  const labelled = Arr.isReadonlyArrayNonEmpty(b.context) ? b : a
   return new Failure(
     b.offset,
     b.kind,
     expected,
-    Arr.isReadonlyArrayNonEmpty(b.context) ? b.context : a.context,
+    labelled.context,
     b.hasCause || a.hasCause,
     b.hasCause ? b.cause : a.cause,
     b.message ?? a.message,
-    b.needed
+    b.needed,
+    labelled.contextFrames
   )
 }

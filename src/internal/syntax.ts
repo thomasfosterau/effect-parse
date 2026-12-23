@@ -102,7 +102,17 @@ class Child {
 export const errorKind = "ERROR"
 
 const rebase = (f: Failure, start: number): Failure =>
-  new Failure(f.offset - start, f.kind, f.expected, f.context, f.hasCause, f.cause, f.message, f.needed)
+  new Failure(
+    f.offset - start,
+    f.kind,
+    f.expected,
+    f.context,
+    f.hasCause,
+    f.cause,
+    f.message,
+    f.needed,
+    f.contextFrames.map((c) => ({ label: c.label, start: c.start - start }))
+  )
 
 /** Moves a failure stored relative to a node back to absolute offsets. */
 export const absolute = (f: Failure, start: number): Failure => rebase(f, -start)
