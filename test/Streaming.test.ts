@@ -413,7 +413,7 @@ describe("streaming parses", () => {
   // rather than an expect: expects belong to test blocks.
   class SplitsCollapsed extends Schema.TaggedError<SplitsCollapsed, { readonly SplitsCollapsed: unique symbol }>()(
     "SplitsCollapsed",
-    { checked: Schema.Number }
+    { checked: Schema.Int }
   ) {
     override get message(): string {
       return `only ${this.checked} splits checked; the split-point coverage collapsed`
