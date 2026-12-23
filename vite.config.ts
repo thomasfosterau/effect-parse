@@ -402,10 +402,11 @@ export default defineConfig({
           "effecttsgo/unstable-api-usage": "off"
         }
       },
-      // The suite derives parsers from `Schema.Number` itself: which numbers
-      // that grammar accepts (signs, exponents) is the behaviour under test.
+      // These suites need `Schema.Number` itself: which numbers its grammar
+      // accepts (signs, exponents) is what ParserSchema tests, and IEEE floats
+      // have to round-trip `NaN` and the infinities in BinaryCodec.
       {
-        files: ["test/ParserSchema.test.ts"],
+        files: ["test/ParserSchema.test.ts", "test/BinaryCodec.test.ts"],
         rules: {
           "effecttsgo/schema-number": "off"
         }
