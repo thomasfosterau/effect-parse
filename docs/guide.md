@@ -39,6 +39,7 @@ Every module is available from the root entry as a namespace, and also on its ow
 - [Streaming and partial input](#streaming-and-partial-input)
 - [Services](#services)
 - [Parsers from schemas](#parsers-from-schemas)
+- [Binary codecs](#binary-codecs)
 - [Unicode text and encodings](#unicode-text-and-encodings)
 - [Syntax trees and incremental parsing](#syntax-trees-and-incremental-parsing)
 - [Modules](#modules)
@@ -542,6 +543,49 @@ Schema.is(Typed)(42) // false
 
 Without `type` the decoded side is an unchecked declaration: `Schema.is` accepts every value, and encoding hands whatever it is given to `encode`.
 
+## Binary codecs
+
+A `BinaryCodec` describes a binary format once, to read and to write it. There is a codec for every number in `Binary`, under the same name, and combinators for the rest:
+
+```ts
+import { BinaryCodec as C, Parser } from "@thomasfosterau/effect-parse"
+
+const Header = C.struct({
+  magic: C.literal(new Uint8Array([0xca, 0xfe])),
+  flags: C.bits({ version: 4, compressed: "bool", priority: 3 }),
+  name: C.lengthPrefixed(C.beU16, C.utf8),
+  offsets: C.array(C.u8, C.leU32) // a u8 count, then the items
+})
+
+const header = {
+  magic: new Uint8Array([0xca, 0xfe]),
+  flags: { version: 1, compressed: true, priority: 2 },
+  name: "hi",
+  offsets: [7]
+}
+
+C.encode(Header, header)
+// Result.succeed(Uint8Array [0xca, 0xfe, 0x1a, 0, 2, 0x68, 0x69, 1, 7, 0, 0, 0])
+Parser.parse(C.decoder(Header), bytes) // Result.succeed(header)
+
+C.encode(Header, { ...header, offsets: [7, -1] })
+// Result.fail(EncodeError): offsets[1]: expected an integer from 0 to 4294967295, got -1
+```
+
+- **Reading.** `C.decoder` returns an ordinary parser, built from `Binary` and `Bits`: it streams, compiles and combines like any other. Bytes in its values are views of the input.
+- **Writing.** `C.encode` returns a new `Uint8Array`. `C.encodeInto(codec, value, target, { offset })` writes into a buffer of yours and returns the number of bytes written, and `C.size(codec, value)` says how many that will be. A value that doesn't fit its field is an `EncodeError` with the `path` to it, never truncated. The one exception is an `f32`, which rounds to the nearest 32-bit float.
+- **The rest of the data.** `C.utf8` and `C.rest` read to the end of the input, or of the `C.lengthPrefixed` data around them, so they come last; anything after them throws when the codec is built. `C.lengthPrefixed` data must fill its length exactly.
+- **Schemas.** `C.toSchema(codec)` is a `Schema` from `Uint8Array`.
+
+`C.transform` maps a codec to another type with a pair of functions. That is also how to write a length that is a `bigint`, or that counts more or less than the data:
+
+```ts
+// A 64-bit length that includes its own eight bytes
+const messageLength = C.beU64.pipe(C.transform({ decode: (n) => Number(n) - 8, encode: (n: number) => BigInt(n + 8) }))
+C.encode(C.lengthPrefixed(messageLength, C.utf8), "hi")
+// Result.succeed(Uint8Array [0, 0, 0, 0, 0, 0, 0, 10, 0x68, 0x69])
+```
+
 ## Unicode text and encodings
 
 `Token` reads strings by code point, but the `Ascii` character classes and numbers only cover ASCII, and they treat bytes as ASCII. The `Text` module adds Unicode parsers that work with any encoding. `Text.make(encoding)` builds a set of parsers (`Text.TextParsers<I>`), and sets are provided for the common encodings:
@@ -643,6 +687,7 @@ On a 0.58 M-character JSON document (`vp run bench:syntax`), building the tree t
 | `Encoding` | text encodings for `Text`, `sniff` | — |
 | `Ascii` | character classes, `lineEnding`, `decInt`, `decUint`, `hexUint`, `float`, `caseless`, `takeEscaped`, `escaped`, `Ascii.bytes.*` | `ascii` / `character`, `number` |
 | `Binary` | `u8`, `beU16` … `leI128`, floats, `lengthTake`, `lengthRepeat`, `lengthAndThen` | `binary` / `number`, `multi::length_*` |
+| `BinaryCodec` | [codecs](#binary-codecs) that read and write: the numbers of `Binary`, `bytes`, `literal`, `utf8`, `struct`, `tuple`, `array`, `lengthPrefixed`, `bits`; `encode`, `encodeInto`, `decoder`, `toSchema` | — |
 | `Bits` | `bits`, `bytes`, `take`, `takeBig`, `pattern`, `bool` | `binary::bits` / `bits` |
 | `Expression` | Pratt parser with prefix, postfix and infix operators | `combinator::expression` / `nom-language::precedence` |
 | `Compiler` | `jit`, `closure`: [compiled parsers](#compiled-parsers) | — |
@@ -709,6 +754,7 @@ The `Nom` module provides the nom names directly, with nom's argument orders, fo
 - [`arithmetic.ts`](../examples/arithmetic.ts): direct evaluation, an AST via the Pratt parser, and a lexer plus a parser over the token array
 - [`ini.ts`](../examples/ini.ts): INI files with a generator-style parser
 - [`http.ts`](../examples/http.ts): HTTP requests over bytes, complete and streamed
+- [`png.ts`](../examples/png.ts): the chunks of a PNG file, read and written with one `BinaryCodec`
 - [`sexpr.ts`](../examples/sexpr.ts): s-expressions with typed evaluation errors
 - [`jq.ts`](../examples/jq.ts): a subset of [jq](https://jqlang.org): its filter language with the Pratt parser and its JSON input with the compiled `json-fast.ts` grammar, behind an `effect/cli` command in [`jq-cli.ts`](../examples/jq-cli.ts); `vp run bench:jq` races it against the real `jq`
 - [`json-syntax.ts`](../examples/json-syntax.ts): JSON as a syntax tree for editors, with fields, `ERROR` nodes for malformed elements, and incremental reparsing (tested in [`test/Syntax.test.ts`](../test/Syntax.test.ts))

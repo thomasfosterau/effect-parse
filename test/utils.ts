@@ -37,6 +37,10 @@ export const defined = <A>(value: A | undefined): A => {
   return value
 }
 
+/** The value of `result`, failing the test when it is a failure. */
+export const succeeded = <A, E>(result: Result.Result<A, E>): A =>
+  Result.match(result, { onFailure: (e) => assert.fail(`expected success, got: ${String(e)}`), onSuccess: (a) => a })
+
 /** The value of `option`, failing the test when it is `None`. */
 export const some = <A>(option: Option.Option<A>): A =>
   Option.match(option, { onNone: () => assert.fail("expected Some, got None"), onSome: (a) => a })

@@ -12,6 +12,7 @@
     "src/Text.ts",
     "src/Encoding.ts",
     "src/Binary.ts",
+    "src/BinaryCodec.ts",
     "src/Bits.ts",
     "src/Expression.ts",
     "src/Nom.ts",

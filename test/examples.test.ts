@@ -12,9 +12,10 @@ import * as Json from "../examples/json.js"
 import * as JsonFast from "../examples/json-fast.js"
 import * as JsonTape from "../examples/json-tape.js"
 import { jsonGrammar } from "../examples/json-text.js"
+import * as Png from "../examples/png.js"
 import * as Sexpr from "../examples/sexpr.js"
-import { Compiler, Encoding, type ParseError, Parser, ParserStream, Text } from "../src/index.js"
-import { expectFailure, expectSuccess, some } from "./utils.js"
+import { BinaryCodec, Compiler, Encoding, type ParseError, Parser, ParserStream, Text } from "../src/index.js"
+import { expectFailure, expectSuccess, some, succeeded } from "./utils.js"
 
 describe("examples/json", () => {
   it("parses documents", () => {
@@ -450,4 +451,37 @@ describe("examples/json-tape", () => {
       expect(arena.used).toBe(0)
     })
   )
+})
+
+describe("examples/png", () => {
+  // A 1x1 image
+  const file = Uint8Array.from(
+    atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="),
+    (c) => c.charCodeAt(0)
+  )
+
+  it("reads a file, and writes the same bytes back", () => {
+    const chunks = succeeded(Parser.parse(Png.png, file))
+    expect(chunks.map(({ data, type }) => [type, data.length])).toEqual([
+      ["IHDR", 13],
+      ["IDAT", 13],
+      ["IEND", 0]
+    ])
+    expectSuccess(BinaryCodec.decoder(Png.Header), chunks[0]?.data ?? new Uint8Array(), {
+      width: 1,
+      height: 1,
+      bitDepth: 8,
+      colourType: 6,
+      compression: 0,
+      filter: 0,
+      interlace: 0
+    })
+    expect(Png.encodePng(chunks)).toEqual(Result.succeed(file))
+  })
+
+  it("rejects a damaged chunk", () => {
+    const damaged = file.slice()
+    damaged[20] = 7
+    expect(expectFailure(Png.png, damaged).expected).toEqual(["chunk with a valid checksum"])
+  })
 })

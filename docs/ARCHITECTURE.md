@@ -21,6 +21,7 @@ Parsers are Effect values: pipeable with dual APIs (`Parser.map(p, f)` and `p.pi
 | `Parser` | The type, combinators and runners |
 | `Input`, `ParseError` | The cursor and the `Fail` protocol; the error and its rendering |
 | `Token`, `Ascii`, `Binary`, `Bits` | Token, ASCII, binary and bit-level parsers (winnow's `token`, `ascii`, `binary`) |
+| `BinaryCodec` | Binary formats described once: a parser from `Binary` and `Bits`, paired with its encoder |
 | `Text`, `Encoding` | Unicode text in any encoding |
 | `Expression` | Pratt / precedence-climbing parsing (nom-language's `precedence`) |
 | `Compiler` | Opt-in compilation: `jit`, `closure` and `wasm` |

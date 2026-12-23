@@ -10,6 +10,7 @@ import * as Stream from "effect/Stream"
 import { expect, it } from "@effect/vitest"
 import {
   Ascii,
+  BinaryCodec as C,
   Compiler,
   Encoding,
   Input,
@@ -352,3 +353,37 @@ it.effect("Syntax examples behave as documented", () =>
     expect(ParserStream.defaultMaxBufferSize).toBe(64 * 1024 * 1024)
   })
 )
+
+it("BinaryCodec examples behave as documented", () => {
+  const Header = C.struct({
+    magic: C.literal(new Uint8Array([0xca, 0xfe])),
+    flags: C.bits({ version: 4, compressed: "bool", priority: 3 }),
+    name: C.lengthPrefixed(C.beU16, C.utf8),
+    offsets: C.array(C.u8, C.leU32)
+  })
+  const header = {
+    magic: new Uint8Array([0xca, 0xfe]),
+    flags: { version: 1, compressed: true, priority: 2 },
+    name: "hi",
+    offsets: [7]
+  }
+  const bytes = new Uint8Array([0xca, 0xfe, 0x1a, 0, 2, 0x68, 0x69, 1, 7, 0, 0, 0])
+  expect(C.encode(Header, header)).toEqual(Result.succeed(bytes))
+  expect(Parser.parse(C.decoder(Header), bytes)).toEqual(Result.succeed(header))
+  const wrong = C.encode(Header, { ...header, offsets: [7, -1] })
+  expect(Result.isFailure(wrong) && wrong.failure.message).toBe(
+    "offsets[1]: expected an integer from 0 to 4294967295, got -1"
+  )
+  expect(C.size(Header, header)).toBe(12)
+  const buffer = new Uint8Array(1024)
+  expect(C.encodeInto(Header, header, buffer, { offset: 4 })).toEqual(Result.succeed(12))
+  expect(buffer.subarray(4, 16)).toEqual(bytes)
+  expect(Schema.encodeSync(C.toSchema(Header))(header)).toEqual(bytes)
+
+  const messageLength = C.beU64.pipe(
+    C.transform({ decode: (n) => Number(n) - 8, encode: (n: number) => BigInt(n + 8) })
+  )
+  expect(C.encode(C.lengthPrefixed(messageLength, C.utf8), "hi")).toEqual(
+    Result.succeed(new Uint8Array([0, 0, 0, 0, 0, 0, 0, 10, 0x68, 0x69]))
+  )
+})

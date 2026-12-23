@@ -70,6 +70,10 @@
       "types": "./dist/Binary.d.ts",
       "default": "./dist/Binary.js"
     },
+    "./BinaryCodec": {
+      "types": "./dist/BinaryCodec.d.ts",
+      "default": "./dist/BinaryCodec.js"
+    },
     "./Bits": {
       "types": "./dist/Bits.d.ts",
       "default": "./dist/Bits.js"

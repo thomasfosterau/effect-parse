@@ -24,6 +24,7 @@ import * as Parser from "./Parser.js"
 import * as Token from "./Token.js"
 
 import { byteAt } from "./internal/array.js"
+import { byEndian } from "./internal/endian.js"
 export {
   /**
    * Runs a bit-level parser on byte input. See the `Bits` module.
@@ -41,8 +42,6 @@ export {
  * @category models
  */
 export type Endianness = "big" | "little" | "native"
-
-const nativeLittle = /*#__PURE__*/ new Uint8Array(/*#__PURE__*/ new Uint16Array([1]).buffer)[0] === 1
 
 /** Reads a number at an offset of a state's bytes. */
 type Read<A> = (bytes: Uint8Array, offset: number, state: State<Uint8Array>) => A
@@ -268,11 +267,6 @@ export const leF64: Parser.Parser<number, never, never, Uint8Array> = /*#__PURE_
   "leF64",
   /*#__PURE__*/ viewed((v, o) => v.getFloat64(o, true))
 )
-
-const byEndian =
-  <A>(big: A, little: A) =>
-  (endian: Endianness): A =>
-    endian === "big" ? big : endian === "little" ? little : nativeLittle ? little : big
 
 /**
  * An unsigned 16-bit integer in the given byte order (winnow's `u16`).
