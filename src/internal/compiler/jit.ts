@@ -1221,8 +1221,7 @@ class Emitter {
 
   /** An expression: is the unit `c`, known to be below `size` (at most `TableSize`), accepted? */
   private member(accept: Uint8Array, c: string, size: number = TableSize): string {
-    const members = new Set(Array.from(accept.keys()).filter((unit) => accept[unit] === 1 && unit < size))
-    return `${this.const(members)}.has(${c})===true`
+    return tableTest(accept, c, size) ?? `${this.const(accept)}[${c}]===1`
   }
 
   /** An expression: is the code point `c` (at least `TableSize`) accepted? */
