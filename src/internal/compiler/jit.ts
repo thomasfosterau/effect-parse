@@ -224,6 +224,9 @@ class Emitter {
   readonly constants: Array<unknown> = []
   private readonly constantIndex = new Map<unknown, number>()
   readonly functions: Array<string> = []
+  /** Declarations of the steps of `combinator` parsers, which run once the module's variables exist. */
+  readonly steps: Array<string> = []
+  private readonly combinators = new Map<Node, string>()
   private readonly rules: readonly [Map<ParserLike, string>, Map<ParserLike, string>] = [new Map(), new Map()]
   private readonly refs: WeakMap<ParserLike, number>
   /** How many parsers have been inlined (see `countInlined`). */
@@ -251,7 +254,7 @@ class Emitter {
       this.constants.push(value)
       this.constantIndex.set(value, i)
     }
-    return `C[${i}]`
+    return `c${i}`
   }
 
   /** The text of `[start, p)` in `enc`: UTF-8 decodes through the state's ASCII run (see `utf8Text`). */
@@ -675,6 +678,24 @@ class Emitter {
       }
       case "Separated":
         return this.separated(node, used, out, fail, fn, d)
+      case "SeparatedFold":
+        return this.separatedFold(node, used, out, fail, fn, d)
+      case "RepeatTill":
+        return this.repeatTill(node, used, out, fail, fn, d)
+      case "Combinator": {
+        const t = out ?? this.v(fn)
+        return `$S.pos=p;${t}=${this.combinator(node)}($S);if(${t}===F){${fail}}p=$S.pos;`
+      }
+      case "Take":
+        // In a resumable build, the closure compiler's step reports how much more is needed
+        if (this.resumable || node.encoding !== undefined || this.kind === 2)
+          return this.delegate(p, used, out, fail, fn)
+        return this.take(node, out, fail, fn)
+      case "TillLineEnding":
+        // A streaming scan keeps its checkpoints in the parser's own step
+        if (this.resumable || node.encoding !== undefined || this.kind === 2)
+          return this.delegate(p, used, out, fail, fn)
+        return this.tillLineEnding(out, fail, fn)
       case "Fixed": {
         // On bytes, read inline; at the end of the input, the step reports it
         if (this.kind !== 1) return this.delegate(p, used, out, fail, fn)
@@ -1027,6 +1048,107 @@ class Emitter {
     )
   }
 
+  /** `separatedFoldl1` and `separatedFoldr1`. */
+  private separatedFold(
+    node: NodeOf<"SeparatedFold">,
+    used: boolean,
+    out: string | null,
+    fail: string,
+    fn: Fn,
+    d: number
+  ): string {
+    const { op, right, self, separator } = node
+    if (out === null || !used) {
+      // Without its value, it matches what `separated` does
+      return this.separated({ _tag: "Separated", self, separator, min: 1, max: Infinity }, false, null, fail, fn, d)
+    }
+    const st = this.v(fn)
+    const x = this.v(fn)
+    const a = this.v(fn)
+    const done = this.label()
+    // A right fold waits for the last element; only a left fold keeps checkpoints
+    const values = right ? this.v(fn) : ""
+    const seps = right ? this.v(fn) : ""
+    const r = this.resumable && !right ? this.resumePoint(fn) : undefined
+    const save =
+      r === undefined
+        ? ""
+        : `if($S.mode==="Incomplete"&&$S.resume!==void 0)R.save($S,${r.key},${r.entry},{acc:${out},pos:${st}});`
+    // Runs `q`; on its failure, ends the fold before the separator
+    const attempt = (q: ParserLike, value: string) => {
+      const ok = this.label()
+      const bad = this.label()
+      return (
+        `${ok}:{${bad}:{${this.gen(q, true, value, `break ${bad};`, fn, d)}break ${ok};}` +
+        `${save}if($S.mode!=="Backtrack"){${fail}}p=${st};break ${done};}`
+      )
+    }
+    const first = this.gen(self, true, out, fail, fn, d) + (right ? `${values}=[${out}];${seps}=[];` : "")
+    const add = right ? `${seps}.push(${x});${values}.push(${a});` : `${out}=${this.const(op)}(${out},${x},${a});`
+    const loop =
+      `${done}:for(;;){${st}=p;${attempt(separator, x)}` +
+      `if(p===${st}){$S.mode="Cut";${fail}}${attempt(self, a)}${add}}`
+    if (right) {
+      return (
+        `${first}${loop}${out}=${values}[${values}.length-1];` +
+        `for(let i=${seps}.length-1;i>=0;i--)${out}=${this.const(op)}(${values}[i],${seps}[i],${out});`
+      )
+    }
+    return r === undefined ? first + loop : r.wrap(out, `${out}=cp.acc;p=cp.pos;`, first, loop)
+  }
+
+  private repeatTill(
+    node: NodeOf<"RepeatTill">,
+    used: boolean,
+    out: string | null,
+    fail: string,
+    fn: Fn,
+    d: number
+  ): string {
+    const { end, max, min, self } = node
+    const keep = out !== null && used
+    const st = this.v(fn)
+    const n = this.v(fn)
+    const acc = keep ? this.v(fn) : null
+    const x = keep ? this.v(fn) : null
+    const b = keep ? this.v(fn) : null
+    const loop = this.label()
+    const bad = this.label()
+    const atEnd =
+      `${bad}:{${this.gen(end, keep, b, `break ${bad};`, fn, d)}${keep ? `${out}=[${acc},${b}];` : ""}break ${loop};}` +
+      `if($S.mode!=="Backtrack"){${fail}}p=${st};` +
+      (max === Infinity ? "" : `if(${n}>=${this.num(max)}){${fail}}`)
+    return (
+      `${keep ? `${acc}=[];` : ""}${n}=0;${loop}:for(;;){${st}=p;` +
+      `${min > 0 ? `if(${n}>=${this.num(min)}){${atEnd}}` : atEnd}` +
+      `${this.gen(self, keep, x, fail, fn, d)}if(p===${st}){$S.mode="Cut";${fail}}` +
+      `${keep ? `${acc}.push(${x});` : ""}${n}++;}`
+    )
+  }
+
+  /**
+   * The step of a `combinator`, built once with the generated module from
+   * steps over its parsers' rules. A rule reads the input and end of the
+   * running parse, so a combinator that narrows `state.end` while it runs a
+   * step gets the closure compiler's step instead, built on first use.
+   */
+  private combinator(node: NodeOf<"Combinator">): string {
+    let name = this.combinators.get(node)
+    if (name !== undefined) return name
+    name = `k${this.next++}`
+    this.combinators.set(node, name)
+    const { kind, resumable } = this
+    const steps = node.parsers.map((q) => {
+      let closure: Step | undefined
+      const short = this.const((state: State<any>) =>
+        (closure ??= createClosureCompiler(kind, resumable).compile(q, true))(state)
+      )
+      return `s=>{if(s!==$S||s.end!==$E)return ${short}(s);const v=${this.rule(q, true)}(s.pos);if(v!==F)s.pos=P;return v}`
+    })
+    this.steps.push(`const ${name}=${this.const(node.build)}([${steps.join(",")}]);`)
+    return name
+  }
+
   /**
    * `map(self, Object.fromEntries)`, where `buildsEntries(self)`: builds the
    * object directly, assigning each entry as it is parsed (see
@@ -1225,6 +1347,34 @@ class Emitter {
     }
   }
 
+  /** `Token.take`: so many bytes, or code points of a string (with lenient surrogates). */
+  private take(node: NodeOf<"Take">, out: string | null, fail: string, fn: Fn): string {
+    const count = this.num(node.count)
+    const st = this.v(fn)
+    if (this.kind === 1) {
+      return `if(E-p<${count}){${BT}${fail}}${out === null ? "" : `${out}=I.subarray(p,p+${count});`}p+=${count};`
+    }
+    const n = this.v(fn)
+    return (
+      `${st}=p;for(${n}=0;${n}<${count}&&p<E;${n}++)` +
+      `p+=(I.charCodeAt(p)&64512)===55296&&p+1<I.length&&(I.charCodeAt(p+1)&64512)===56320?2:1;` +
+      `if(${n}<${count}){${BT}${fail}}${out === null ? "" : `${out}=I.slice(${st},p);`}`
+    )
+  }
+
+  /** `Ascii.tillLineEnding`: up to `\n` or `\r\n`; a `\r` alone fails. */
+  private tillLineEnding(out: string | null, fail: string, fn: Fn): string {
+    const st = this.v(fn)
+    const c = this.v(fn)
+    const slice = this.kind === 0 ? `I.slice(${st},p)` : `I.subarray(${st},p)`
+    const scan =
+      this.kind === 0 ? this.stopSearch([10, 13], st, c, "", fn) : `${st}=p;while(p<E&&(${c}=I[p])!==10&&${c}!==13)p++;`
+    return (
+      `${scan}if(p<E&&${this.unit("p")}===13&&(p+1>=E||${this.unit("p+1")}!==10)){${BT}${fail}}` +
+      (out === null ? "" : `${out}=${slice};`)
+    )
+  }
+
   /** Matches literal units at `p`, advancing past them. */
   private literalUnits(codes: ReadonlyArray<number>, caseless: boolean, fail: string): string {
     const len = codes.length
@@ -1235,8 +1385,9 @@ class Emitter {
       return `${at}===${c}`
     }
     if (len <= 8) {
-      // Reading past the end gives NaN or undefined, which matches nothing
-      return `if(!(${codes.map(test).join("&&")})){${BT}${fail}}p+=${len};`
+      // Bounded, though a read past the end would match nothing: one such read makes V8 compile every
+      // read of the site for a result that may be NaN or undefined, a third slower
+      return `if(!(${len === 1 ? "p<E" : `p+${len}<=E`}&&${codes.map(test).join("&&")})){${BT}${fail}}p+=${len};`
     }
     if (this.kind === 0 && !caseless) {
       const str = String.fromCharCode(...codes)
@@ -1411,6 +1562,14 @@ interface Generated {
   readonly fallbacks: ReadonlyArray<Fallback>
 }
 
+/**
+ * Declares each of the values in `C` as a constant of its own, `c0`, `c1`, …:
+ * V8 folds an immutable variable of the enclosing function into optimized
+ * code, where an element of an array is loaded and checked on every use.
+ */
+const hoistConstants = (n: number): string =>
+  n === 0 ? "" : `const ${Array.from({ length: n }, (_, i) => `c${i}=C[${i}]`).join(",")};`
+
 /** Generates the source of a compiled parser, without building it. */
 const generate = (root: ParserLike, kind: 0 | 1 | 2, resumable = false): Generated => {
   const e = new Emitter(root, kind, resumable)
@@ -1426,7 +1585,7 @@ const generate = (root: ParserLike, kind: 0 | 1 | 2, resumable = false): Generat
   // `Checkpoints.last`): one the run saves itself is missed, which only
   // costs a scan that runs again rather than resuming
   const source =
-    `"use strict";let $I,$E,$S,$L,P;${e.functions.join("\n")}\n` +
+    `"use strict";${hoistConstants(e.constants.length)}let $I,$E,$S,$L,P;${e.functions.join("\n")}\n${e.steps.join("")}` +
     `return function run(state){if(state.end!==state.input.length)return ${short}(state);` +
     `const sI=$I,sE=$E,sS=$S,sL=$L,sP=P;$I=state.input;$E=state.end;$S=state;` +
     `$L=state.resume===void 0?-1:state.resume.last;` +

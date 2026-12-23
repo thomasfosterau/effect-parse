@@ -225,13 +225,26 @@ const variance: Parser.Variance<never, never, never, unknown> = {
   _I: (_) => {}
 }
 
+/**
+ * Yields its parser once, then returns the value sent back. It is its own
+ * iterator result, updated in place: `yield*` reads each result before asking
+ * for the next, and one object per `yield*` rather than three halves what a
+ * `Parser.gen` body allocates.
+ */
 class SingleShotGen<T> {
-  private called = false
+  value: any = undefined
+  done: boolean | undefined = undefined
   constructor(readonly self: T) {}
   next(a: any): IteratorResult<T, any> {
-    if (this.called) return { value: a, done: true }
-    this.called = true
-    return { value: this.self, done: false }
+    if (this.done === undefined) {
+      this.value = this.self
+      this.done = false
+    } else {
+      this.value = a
+      this.done = true
+    }
+    // SAFETY: `value` is the parser while `done` is false, and the completion value once it is true
+    return this as IteratorResult<T, any>
   }
   return(a: any): IteratorResult<T, any> {
     return { value: a, done: true }
@@ -3474,6 +3487,8 @@ export const parseSync: ParseSyncFn = <A, E, R, I extends Input>(
 ): A => {
   const result = parseComplete(self, input, options)
   if (Result.isSuccess(result)) return result.success
+  // A returned error carries no stack; a thrown one points at the caller
+  if (P.hasProperty(Error, "captureStackTrace")) Error.captureStackTrace(result.failure, parseSync)
   throw result.failure
 }
 

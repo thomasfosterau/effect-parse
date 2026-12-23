@@ -22,7 +22,6 @@
  * @since 0.1.0
  */
 import * as P from "effect/Predicate"
-import * as Result from "effect/Result"
 import type { Encoding } from "./Encoding.js"
 import type { Input, Slice, State } from "./Input.js"
 import { Fail } from "./Input.js"
@@ -410,8 +409,10 @@ export const tillLineEnding: Parser.Parser<string> = /*#__PURE__*/ Parser.descri
 // -----------------------------------------------------------------------------
 
 /** @internal */
-export const overflow = (value: number): Result.Result<number, string> =>
-  Number.isSafeInteger(value) ? Result.succeed(value) : Result.fail("integer overflow")
+export const safeInteger = (value: number): number | Fail => (Number.isSafeInteger(value) ? value : Fail)
+
+/** @internal */
+export const overflow = (): string => "integer overflow"
 
 /**
  * An unsigned decimal integer: one or more digits (winnow's `dec_uint`,
@@ -421,7 +422,7 @@ export const overflow = (value: number): Result.Result<number, string> =>
  * @category numbers
  */
 export const decUint: Parser.Parser<number, string> = /*#__PURE__*/ digit1.pipe(
-  /*#__PURE__*/ Parser.tryMap((s) => overflow(Number(numbers.toText(s)))),
+  /*#__PURE__*/ Parser.mapOrFail((s) => safeInteger(Number(numbers.toText(s))), overflow),
   /*#__PURE__*/ Parser.named("decUint")
 )
 
@@ -436,7 +437,7 @@ export const decUint: Parser.Parser<number, string> = /*#__PURE__*/ digit1.pipe(
 export const decInt: Parser.Parser<number, string> = /*#__PURE__*/ Parser.taken(
   /*#__PURE__*/ Parser.seq(/*#__PURE__*/ Parser.opt(/*#__PURE__*/ Token.oneOf("+-")), digit1)
 ).pipe(
-  /*#__PURE__*/ Parser.tryMap((s) => overflow(Number(numbers.toText(s)))),
+  /*#__PURE__*/ Parser.mapOrFail((s) => safeInteger(Number(numbers.toText(s))), overflow),
   /*#__PURE__*/ Parser.named("decInt")
 )
 
@@ -473,7 +474,7 @@ export const decBigInt: Parser.Parser<bigint> = /*#__PURE__*/ Parser.taken(
  * @category numbers
  */
 export const hexUint: Parser.Parser<number, string> = /*#__PURE__*/ hexDigit1.pipe(
-  /*#__PURE__*/ Parser.tryMap((s) => overflow(parseInt(numbers.toText(s), 16))),
+  /*#__PURE__*/ Parser.mapOrFail((s) => safeInteger(parseInt(numbers.toText(s), 16)), overflow),
   /*#__PURE__*/ Parser.named("hexUint")
 )
 

@@ -271,6 +271,17 @@ describe("Parser", () => {
       expectFailure(p, "b")
     })
 
+    it("gen passes undefined outputs on", () => {
+      const nothing = Parser.succeed(undefined)
+      const p = Parser.gen(function* () {
+        const x = yield* nothing
+        const y = yield* a
+        const z = yield* nothing
+        return [x, y, z]
+      })
+      expectSuccess(p, "a", [undefined, "a", undefined])
+    })
+
     it("gen runs finally blocks on failure", () => {
       let cleaned = false
       const p = Parser.gen(function* () {

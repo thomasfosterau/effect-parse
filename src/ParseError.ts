@@ -173,6 +173,9 @@ const decodedPosition: unique symbol = /*#__PURE__*/ Symbol("effect-parse/ParseE
  * encoded form carries the `position` and the rendered `message`, and the
  * `cause` as a defect (`Schema.Defect`); a decoded error has no `input`.
  *
+ * A failed parse is an ordinary result, so its error has no stack trace;
+ * `Parser.parseSync` adds one, of its caller, before throwing it.
+ *
  * The error keeps the whole input alive for as long as it is retained
  * (`input`), but does not serialise it: `input` and `encoding` are
  * accessors, not own properties, `toJSON` (which `JSON.stringify`,
@@ -324,6 +327,23 @@ export class ParseError<out E = never>
 export const isParseError = (u: unknown): u is ParseError<unknown> => P.isObjectOrArray(u) && TypeId in u
 
 /**
+ * Runs `build` with stack capture off, as Effect does for its own
+ * `SchemaError`: a failed parse is a result, whose stack would show this
+ * package's internals, and capturing it took most of a small failing
+ * parse's time.
+ */
+const withoutStack = <A>(build: () => A): A => {
+  const limit = Error.stackTraceLimit
+  // Read-only where `Error` is frozen (hardened JavaScript)
+  if (!Reflect.set(Error, "stackTraceLimit", 0)) return build()
+  try {
+    return build()
+  } finally {
+    Error.stackTraceLimit = limit
+  }
+}
+
+/**
  * Builds a `ParseError` from the failure details recorded while parsing.
  *
  * @since 0.1.0
@@ -344,7 +364,7 @@ export const fromFailure = <E = never>(
     cause: failure.hasCause ? Option.some(failure.cause) : Option.none(),
     description: Option.fromUndefinedOr(failure.message)
   }
-  const error: ParseError<E> = new ParseError(fields)
+  const error: ParseError<E> = withoutStack(() => new ParseError(fields))
   sources.set(error, { input, encoding: input instanceof Uint8Array ? encoding : undefined })
   return error
 }

@@ -218,6 +218,8 @@ export class SyntaxBuilder implements Builder {
   /** Where {@link find} found the last node it found. */
   lastParent: Green | undefined = undefined
   lastParentStart = 0
+  /** Its index in that parent. */
+  lastIndex = 0
 
   constructor(
     readonly state: State<any>,
@@ -256,11 +258,7 @@ export class SyntaxBuilder implements Builder {
         state.pos = end
         const looked = start + green.lookahead
         if (looked > this.highWater) this.highWater = looked
-        const d = green.diagnostics
-        if (d !== undefined) {
-          if (d.deepest !== undefined) this.deepen(start === d.base ? d.deepest : rebase(d.deepest, d.base - start))
-          if (d.hintExpected !== undefined) this.state.setHint(start + d.hintOffset, d.hintExpected)
-        }
+        if (green.diagnostics !== undefined) this.replay(green.diagnostics, start)
         stack.push(new Child(green, start, end, undefined))
         // SAFETY: `reusable` returns only a node built under this `key`, by this parser's `step`, whose value it holds
         return green.value as A
@@ -301,6 +299,19 @@ export class SyntaxBuilder implements Builder {
     stack.length = mark
     stack.push(new Child(green, start, end, undefined))
     return a
+  }
+
+  /** Records what the parse of a node reused at `start` left behind. */
+  private replay({ base, deepest, hintExpected, hintOffset }: Diagnostics, start: number): void {
+    if (deepest !== undefined) {
+      const moved = start - base
+      const furthest = this.state.deepest
+      // Moving a failure allocates, so only if it is kept
+      if (furthest === undefined || deepest.offset + moved >= furthest.offset) {
+        this.state.deepest = moved === 0 ? deepest : absolute(deepest, moved)
+      }
+    }
+    if (hintExpected !== undefined) this.state.setHint(start + hintOffset, hintExpected)
   }
 
   read(end: number): void {
@@ -358,15 +369,19 @@ export class SyntaxBuilder implements Builder {
    * The outermost node of the previous tree built by `key` that starts at
    * `offset`. Reused nodes are mostly siblings, found one after the other,
    * so the search starts from the parent of the last one found when
-   * `offset` lies inside it: no ancestor of that parent can start there.
+   * `offset` lies inside it: no ancestor of that parent can start there. It
+   * tries the next few siblings first, which are nearly always the answer,
+   * before a binary search that misses the cache in a long list.
    */
   private find(root: Green, offset: number, key: Key): Green | undefined {
     let node = root
     let start = 0
+    let hint = -1
     const last = this.lastParent
     if (last !== undefined && offset > this.lastParentStart && offset < this.lastParentStart + last.width) {
       node = last
       start = this.lastParentStart
+      hint = this.lastIndex
     }
     while (true) {
       const offsets = node.offsets
@@ -374,6 +389,18 @@ export class SyntaxBuilder implements Builder {
       let lo = 0
       let hi = offsets.length - 1
       let found = -1
+      if (hint >= 0 && start + numberAt(offsets, hint) <= offset) {
+        lo = hint + 1
+        found = hint
+        for (const near = Math.min(hi, hint + 4); lo <= near; lo++) {
+          if (start + numberAt(offsets, lo) > offset) {
+            hi = lo - 1
+            break
+          }
+          found = lo
+        }
+      }
+      hint = -1
       while (lo <= hi) {
         const mid = (lo + hi) >> 1
         if (start + numberAt(offsets, mid) <= offset) {
@@ -390,6 +417,7 @@ export class SyntaxBuilder implements Builder {
       if (childStart === offset && child.key === key) {
         this.lastParent = node
         this.lastParentStart = start
+        this.lastIndex = found
         return child
       }
       node = child

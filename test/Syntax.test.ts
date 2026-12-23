@@ -344,6 +344,23 @@ describe("Syntax", () => {
       expect(snapshot(edited)).toEqual(snapshot(Syntax.parse(list, "[0,1,2,3,4]")))
     })
 
+    it("finds nodes near and far from the last one reused in a long list", () => {
+      const text = `[${Array.from({ length: 60 }, (_, i) => i).join(",")}]`
+      const tree = Syntax.parse(list, text)
+      const at = (n: number) => text.indexOf(`,${n},`) + 1
+      const edits = [
+        // Drops elements, so the next node reused is far along the list
+        { start: at(10), oldEnd: at(40), newEnd: at(10) },
+        { start: 1, oldEnd: 1, newEnd: 3 }
+      ]
+      const edited = `[7,${text.slice(1, at(10))}${text.slice(at(40))}`
+      const reparsed = Syntax.reparse(tree, edited, edits)
+      const fresh = Syntax.parse(list, edited)
+      expect(reparsed.root.value).toEqual(fresh.root.value)
+      expect(reparsed.root.toString()).toBe(fresh.root.toString())
+      expect(reparsed.reused).toBeGreaterThan(50)
+    })
+
     it("finds the edit by comparing inputs", () => {
       expect(Syntax.diff("abcdef", "abXYef")).toEqual(Option.some({ start: 2, oldEnd: 4, newEnd: 4 }))
       expect(Syntax.diff("aaa", "aaaa")).toEqual(Option.some({ start: 3, oldEnd: 3, newEnd: 4 }))

@@ -41,7 +41,7 @@ import type { Encoding } from "./Encoding.js"
 import * as Encodings from "./Encoding.js"
 import type { State } from "./Input.js"
 import { Fail } from "./Input.js"
-import { escapedImpl, overflow, takeEscapedImpl, toFloat } from "./Ascii.js"
+import { escapedImpl, overflow, safeInteger, takeEscapedImpl, toFloat } from "./Ascii.js"
 import { codePointPredicate, compile, indexOf, matchLiteral } from "./internal/tokens.js"
 import { floatText as markFloatText } from "./internal/numbers.js"
 import * as internal from "./internal/text.js"
@@ -833,17 +833,17 @@ export const make = <I extends string | Uint8Array>(encoding: Encoding<I>): Text
     lineEnding: Parser.alt(newline, crlf).pipe(Parser.expected("line ending")),
     tillLineEnding,
     decUint: asciiDigits.pipe(
-      Parser.tryMap((s) => overflow(Number(s))),
+      Parser.mapOrFail((s) => safeInteger(Number(s)), overflow),
       Parser.named("decUint")
     ),
     decInt: signed.pipe(
-      Parser.tryMap((s) => overflow(Number(s))),
+      Parser.mapOrFail((s) => safeInteger(Number(s)), overflow),
       Parser.named("decInt")
     ),
     decBigUint: asciiDigits.pipe(Parser.map((s) => BigInt(s))),
     decBigInt: signed.pipe(Parser.map((s) => BigInt(s.startsWith("+") ? s.slice(1) : s))),
     hexUint: hexDigits.pipe(
-      Parser.tryMap((s) => overflow(parseInt(s, 16))),
+      Parser.mapOrFail((s) => safeInteger(parseInt(s, 16)), overflow),
       Parser.named("hexUint")
     ),
     float: floatText.pipe(Parser.map(toFloat), Parser.named("float")),
