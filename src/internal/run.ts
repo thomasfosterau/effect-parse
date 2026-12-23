@@ -25,10 +25,10 @@ export const runOn = <A>(
   diagnostics: boolean = true
 ): A | Fail => {
   if (state.tracer !== undefined || state.recovered !== undefined || state.syntax !== undefined) {
-    return Stack.run(step, state)
+    return Stack.run(step, state, p)
   }
   const compiled = Registry.compiled(p, state.inputKind, state.partial || state.resume !== undefined)
-  return compiled === undefined ? Stack.run(step, state) : attempt(compiled, step, state, diagnostics)
+  return compiled === undefined ? Stack.run(step, state, p) : attempt(p, compiled, step, state, diagnostics)
 }
 
 /**
@@ -46,13 +46,14 @@ export const runCompiled = <A>(step: (state: State<any>) => A, guarded: boolean,
  * parser's step to record the failure.
  */
 const attempt = <A>(
+  p: ParserLike,
   compiled: Registry.Compiled,
   step: (state: State<any>) => A | Fail,
   state: State<any>,
   diagnostics: boolean
 ): A | Fail => {
   const c = compiled.step
-  if (c === undefined) return Stack.run(step, state)
+  if (c === undefined) return Stack.run(step, state, p)
   const start = state.pos
   const a = runCompiled(c, compiled.guarded, state)
   if (a !== Fail) {
@@ -60,7 +61,7 @@ const attempt = <A>(
     return a as A
   }
   state.rewind(start)
-  return diagnostics ? Stack.run(step, state) : Fail
+  return diagnostics ? Stack.run(step, state, p) : Fail
 }
 
 /** What `prepare` holds before its first run: nothing compiled. */
@@ -89,7 +90,7 @@ export const prepare = <A>(
   let compiled = uncompiled
   return (state) => {
     if (state.tracer !== undefined || state.recovered !== undefined || state.syntax !== undefined) {
-      return Stack.run(step, state)
+      return Stack.run(step, state, p)
     }
     const r = state.partial || state.resume !== undefined
     if (state.inputKind !== kind || r !== resumable) {
@@ -97,6 +98,6 @@ export const prepare = <A>(
       kind = state.inputKind
       resumable = r
     }
-    return attempt(compiled, step, state, diagnostics)
+    return attempt(p, compiled, step, state, diagnostics)
   }
 }

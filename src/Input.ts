@@ -19,6 +19,7 @@ import * as Context from "effect/Context"
 import type { Encoding } from "./Encoding.js"
 import type { ErrorKind } from "./ParseError.js"
 import type { Checkpoints } from "./internal/resume.js"
+import type { Frame } from "./internal/recursion.js"
 import type { Builder as SyntaxBuilder } from "./internal/syntax.js"
 import type { AsciiRun } from "./internal/text.js"
 
@@ -367,6 +368,13 @@ export class State<I extends Input = Input> {
    */
   syntax: SyntaxBuilder | undefined = undefined
   /**
+   * The left-recursive rules that are running, innermost first (see
+   * `internal/recursion.ts`).
+   *
+   * @internal
+   */
+  frames: Frame | undefined = undefined
+  /**
    * Where the stop characters of compiled `takeTill`s next occur in this
    * state's input, by search site; created on first use. It lives as long
    * as the state. `reset` keeps it for string input (a string never
@@ -499,6 +507,7 @@ export class State<I extends Input = Input> {
     this.depth = 0
     this.encoding = undefined
     this.resume = undefined
+    this.frames = undefined
     // For a string, `searches` is kept: it remembers where stop characters
     // and literals occur by absolute position, and a string never changes,
     // so it holds at any offset. A lexer that resets before each token

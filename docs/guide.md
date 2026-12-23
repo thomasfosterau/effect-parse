@@ -139,6 +139,31 @@ const tree: Parser.Parser<Tree> = Parser.delimited(
 
 Each level of nesting uses some of the JavaScript call stack, so input nested a few thousand levels deep exhausts it. The runners catch the overflow and fail with a `ParseError` of kind `"TooDeep"` at the offset reached, so untrusted input can't make them throw. Grammars that must accept deeper nesting need a non-recursive formulation.
 
+**Left recursion.** A grammar often defines a left-associative operator or a chain of postfixes by a rule that starts with itself, as in `expr = expr "-" term | term`. Written with `Parser.suspend`, that recurses without reading anything, and fails with a `ParseError` of kind `"LeftRecursion"` that names the parsers in the loop. `Parser.rule` parses it as written:
+
+```ts
+type Access = string | { readonly object: Access; readonly key: Access }
+const access: Parser.Parser<Access> = Parser.rule("access", () =>
+  Parser.alt(
+    Parser.separatedPair(access, Token.literal("."), Ascii.alpha1).pipe(
+      Parser.map(([object, key]) => ({ object, key }))
+    ),
+    Parser.seq(access, Parser.delimited(Token.literal("["), access, Token.literal("]"))).pipe(
+      Parser.map(([object, key]) => ({ object, key }))
+    ),
+    Ascii.alpha1
+  )
+)
+
+Parser.parseSync(access, "a.b[c]") // { object: { object: "a", key: "b" }, key: "c" }
+```
+
+The rule matches once without its left-recursive alternatives, then again with that match in place of the reference to itself, for as long as the match gets longer. Rules can be left-recursive through each other, too. Put the left-recursive alternatives first, and use a tighter rule for the right operand: in `expr = expr "-" expr | digit` the `expr` on the right takes everything that follows, so `1-2-3` groups to the right.
+
+A rule that isn't left-recursive runs exactly as with `suspend`, so a whole grammar can use `Parser.rule`. `Parser.leftRecursion(grammar)` lists the left-recursive rules, with the path each takes back to itself, for a test to check. In [compiled parsers](#compiled-parsers), a left-recursive rule and what it contains run as closures, not as generated code.
+
+`Expression.make` is still the better tool for a table of operators: it gives each one a precedence and an associativity without a rule per level, and reads each operand once, where a rule reads the right of its last match again to find that it can't grow. Use `Parser.rule` for the rest: postfix chains with arguments of their own, rules that are left-recursive through others, and grammars kept close to a specification.
+
 Low-level parsers can be written directly against the cursor with `Parser.make`, in the same way that any function can be a parser in winnow:
 
 ```ts
@@ -184,7 +209,7 @@ const token = (offset: number) => {
 
 | Category | Combinators |
 | --- | --- |
-| Constructors | `succeed`, `sync`, `empty`, `fail`, `failAt`, `failMessage`, `reject`, `todo`, `suspend`, `make`, `location`, `eof` |
+| Constructors | `succeed`, `sync`, `empty`, `fail`, `failAt`, `failMessage`, `reject`, `todo`, `suspend`, `rule`, `make`, `location`, `eof` |
 | Mapping | `map`, `as`, `asVoid`, `asSome`, `tap`, `tryMap`, `tryMapUnknown`, `mapOrFail`, `filterMap`, `filter`, `filterOrFail`, `mapParser`, `fromEntries` |
 | Sequencing | `seq`, `seqWith`, `struct`, `zip`, `zipWith`, `zipLeft`, `zipRight`, `preceded`, `terminated`, `delimited`, `separatedPair`, `flatMap`, `gen`, `Do`/`bind`/`bindTo`/`let` |
 | Choice | `alt`, `orElse`, `orElseSucceed`, `dispatch`, `permutation` |
@@ -194,7 +219,7 @@ const token = (offset: number) => {
 | Errors | `cut`, `backtrack`, `complete`, `context`, `expected`, `quiet`, `mapError`, `orFail` |
 | Services | `service`, `provideService`, `provide` |
 | Recovery | `resumeAfter`, `retryAfter` |
-| Debugging | `trace`, `named` |
+| Debugging | `trace`, `named`, `leftRecursion` |
 
 Repetition ranges follow winnow: `Parser.repeat(p)` matches zero or more times, `Parser.repeat(p, 3)` exactly three times, and `Parser.repeat(p, { min: 1, max: 4 })` between one and four times. When `min` is a positive literal, the result is typed as a non-empty array.
 

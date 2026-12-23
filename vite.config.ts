@@ -167,14 +167,15 @@ export default defineConfig({
       },
       // The step functions switch on `state.inputKind` once per input
       // position: `Match.value` there took 100.6 ms per million positions
-      // against 4.84 ms for the `switch` (21x; Node 22). The compilers and
-      // `children` dispatch exhaustively over the ~55-member `Node` union,
+      // against 4.84 ms for the `switch` (21x; Node 22). The compilers,
+      // `children` and the left-recursion search dispatch exhaustively over the ~55-member `Node` union,
       // which tsc checks for exhaustiveness; the hand-fused benchmark parser
       // is the plain-JavaScript reference the compilers are measured against.
       {
         files: [
           "src/internal/compiler/**",
           "src/internal/node.ts",
+          "src/internal/leftmost.ts",
           "src/internal/tokens.ts",
           "src/Input.ts",
           "src/Token.ts",
@@ -188,12 +189,13 @@ export default defineConfig({
       // `Result.try` measured 3x to 12x slower than an inline `try` on the parse
       // path: `tryMapUnknown` (per call of `f`) and `Stack.run` (per run).
       // `provideService` / `provide`, `Stack.runCompiled`,
-      // `ParseError.fromFailure` and two tests use `try`/`finally` to restore
+      // `Recursion.probe`, `ParseError.fromFailure` and two tests use `try`/`finally` to restore
       // state, which `Result.try` cannot express.
       {
         files: [
           "src/Parser.ts",
           "src/ParseError.ts",
+          "src/internal/recursion.ts",
           "src/internal/stack.ts",
           "test/Parser.test.ts",
           "test/Compiler.test.ts"

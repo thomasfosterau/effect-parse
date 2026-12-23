@@ -171,6 +171,19 @@ it.effect("guide examples behave as documented", () =>
       Token.literal("]")
     )
     expect(Parser.parseSync(tree, "[[],[[]]]")).toEqual([[], [[]]])
+    type Access = string | { readonly object: Access; readonly key: Access }
+    const access: Parser.Parser<Access> = Parser.rule("access", () =>
+      Parser.alt(
+        Parser.separatedPair(access, Token.literal("."), Ascii.alpha1).pipe(
+          Parser.map(([object, key]) => ({ object, key }))
+        ),
+        Parser.seq(access, Parser.delimited(Token.literal("["), access, Token.literal("]"))).pipe(
+          Parser.map(([object, key]) => ({ object, key }))
+        ),
+        Ascii.alpha1
+      )
+    )
+    expect(Parser.parseSync(access, "a.b[c]")).toEqual({ object: { object: "a", key: "b" }, key: "c" })
     const upper = Parser.make<string>((state) => {
       const c = state.input.charCodeAt(state.pos)
       if (c >= 65 && c <= 90) {
