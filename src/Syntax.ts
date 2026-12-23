@@ -20,6 +20,9 @@
  * nodes that enclose the edit, or looked at the edited input, are parsed
  * again, and each reused node is stepped over whole.
  *
+ * To find nodes by their structure, write a {@link query} in Tree-sitter's
+ * query language and run it with {@link matches} or {@link captures}.
+ *
  * @example
  * ```ts
  * import { Ascii, Parser, Syntax, Token } from "@thomasfosterau/effect-parse"
@@ -47,17 +50,23 @@
  *
  * @since 0.2.0
  */
+import * as Arr from "effect/Array"
+import * as Order from "effect/Order"
 import * as Str from "effect/String"
 import * as P from "effect/Predicate"
 import * as Context from "effect/Context"
 import { dual } from "effect/Function"
 import * as Option from "effect/Option"
+import * as Result from "effect/Result"
+import * as Schema from "effect/Schema"
 import type { Input, Slice, Source } from "./Input.js"
 import { Fail, fromSource, State } from "./Input.js"
 import type { Encoding } from "./Encoding.js"
+import { utf8 } from "./Encoding.js"
 import * as ParseError from "./ParseError.js"
 import { checkCount, labelOf, nodeOf } from "./internal/node.js"
 import { Key } from "./internal/key.js"
+import * as Q from "./internal/query.js"
 import * as Stack from "./internal/stack.js"
 import type { ErrorInfo, Green, Previous, Segment } from "./internal/syntax.js"
 import { absolute, errorKind, SyntaxBuilder } from "./internal/syntax.js"
@@ -643,6 +652,15 @@ export class SyntaxNode<I extends Input = string> {
     return { kind: this.kind, start: this.start, end: this.end }
   }
 
+  /**
+   * The child at `i`, without building its siblings.
+   *
+   * @internal
+   */
+  childView(i: number): SyntaxNode<I> {
+    return this.childList?.[i] ?? this.makeChild(i)
+  }
+
   private makeChild(i: number): SyntaxNode<I> {
     const green = this.green
     return new SyntaxNode(this.tree, arrayAt(green.children, i), this.start + numberAt(green.offsets, i), this, i)
@@ -963,3 +981,270 @@ const segmentsOf = (oldLength: number, newLength: number, edits: ReadonlyArray<E
   }
   return segments
 }
+
+// -----------------------------------------------------------------------------
+// Queries
+// -----------------------------------------------------------------------------
+
+/**
+ * What is wrong with a query, and where in its source.
+ *
+ * @since 0.9.0
+ * @category errors
+ */
+export class QueryError
+  extends /*#__PURE__*/ Schema.TaggedError<QueryError, { readonly QueryError: unique symbol }>()("QueryError", {
+    /** The offset of the error in the query. */
+    offset: Schema.Int,
+    /** The 1-based line and column of the error. */
+    position: ParseError.LineColumn,
+    /** Shows the error in the query, as a `ParseError`'s message does. */
+    message: Schema.String
+  }) {}
+
+type NameChar =
+  | ("a" | "b" | "c" | "d" | "e" | "f" | "g" | "h" | "i" | "j" | "k" | "l" | "m")
+  | ("n" | "o" | "p" | "q" | "r" | "s" | "t" | "u" | "v" | "w" | "x" | "y" | "z")
+  | ("0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "_" | "." | "-")
+
+/** The name at the start of `S`. */
+type NameOf<S extends string, Name extends string = ""> = S extends `${infer C}${infer Rest}`
+  ? Lowercase<C> extends NameChar
+    ? NameOf<Rest, `${Name}${C}`>
+    : Name
+  : Name
+
+/** The names after each `@` of `S`, which has no strings or comments. */
+type NamesIn<S extends string, Names extends string = never> = S extends `${string}@${infer Rest}`
+  ? NamesIn<Rest, Names | NameOf<Rest>>
+  : Names
+
+/** Whether `S` ends with a backslash that is not itself escaped. */
+type EndsEscaped<S extends string> = S extends `${infer Rest}\\\\`
+  ? EndsEscaped<Rest>
+  : S extends `${string}\\`
+    ? true
+    : false
+
+/** `S` from after the end of the string it starts inside. */
+type AfterString<S extends string> = S extends `${infer Text}"${infer Rest}`
+  ? EndsEscaped<Text> extends true
+    ? AfterString<Rest>
+    : Rest
+  : ""
+
+type AfterLine<S extends string> = S extends `${string}\n${infer Rest}` ? Rest : ""
+
+type NamesOf<S extends string, Names extends string = never> = S extends `${infer Before}"${infer Rest}`
+  ? Before extends `${infer Code};${string}`
+    ? S extends `${Code};${infer Comment}`
+      ? NamesOf<AfterLine<Comment>, Names | NamesIn<Code>>
+      : never
+    : NamesOf<AfterString<Rest>, Names | NamesIn<Before>>
+  : S extends `${infer Code};${infer Comment}`
+    ? NamesOf<AfterLine<Comment>, Names | NamesIn<Code>>
+    : Names | NamesIn<S>
+
+/**
+ * The capture names of a query, from its source: a union of string literals
+ * when the source is a literal, else `string`.
+ *
+ * @since 0.9.0
+ * @category models
+ */
+export type CaptureNames<Source extends string> = string extends Source ? string : NamesOf<Source>
+
+/**
+ * A query over syntax trees, made by {@link query}. It can be run any
+ * number of times, on trees of any grammar.
+ *
+ * @since 0.9.0
+ * @category models
+ */
+export class Query<out Name extends string = string> {
+  /** @internal */
+  constructor(
+    /** The query as it was written. */
+    readonly source: string,
+    /** The names of its captures, in the order they first appear. */
+    readonly captureNames: ReadonlyArray<Name>,
+    /** @internal */
+    readonly compiled: Q.Compiled
+  ) {}
+}
+
+/**
+ * A node captured by a query, and the name it was captured under.
+ *
+ * @since 0.9.0
+ * @category models
+ */
+export interface QueryCapture<out Name extends string = string, I extends Input = string> {
+  readonly name: Name
+  readonly node: SyntaxNode<I>
+}
+
+/**
+ * A match of one of a query's patterns.
+ *
+ * @since 0.9.0
+ * @category models
+ */
+export interface QueryMatch<out Name extends string = string, I extends Input = string> {
+  /** The index of the pattern among the query's top-level patterns. */
+  readonly pattern: number
+  /** The captured nodes, in document order. A name under a `*` or `+` can appear several times, or not at all. */
+  readonly captures: ReadonlyArray<QueryCapture<Name, I>>
+}
+
+/**
+ * Options for {@link matches} and {@link captures}.
+ *
+ * @since 0.9.0
+ * @category models
+ */
+export interface QueryOptions {
+  /**
+   * Only finds the matches whose outermost node overlaps the input
+   * `[start, end)`, without visiting nodes outside it. The captured nodes may
+   * lie outside. An empty range overlaps the nodes it touches.
+   */
+  readonly range?: readonly [start: number, end: number]
+  /**
+   * How predicates read the text of a byte input. Defaults to the encoding
+   * the tree's errors are shown in, else UTF-8.
+   */
+  readonly encoding?: Encoding<Uint8Array>
+}
+
+/**
+ * Compiles a query: patterns for nodes, in a subset of Tree-sitter's
+ * [query language](https://tree-sitter.github.io/tree-sitter/using-parsers/queries/index.html).
+ *
+ * - `(pair)` matches a named node of that kind, `"="` an anonymous one,
+ *   `(_)` any named node, `_` any node, and `(ERROR)` input that did not parse.
+ * - `(pair key: (name) (number))` matches a `pair` with those children, in
+ *   that order; other children may come before, between and after them.
+ *   `key:` requires the child's field.
+ * - `[(name) (number)]` matches what the first alternative that fits does.
+ * - `?`, `*` and `+` after a child pattern make it optional or repeated. It
+ *   takes as many of the children as it can before the one that the next
+ *   unquantified pattern matches, each in the first way it matches.
+ * - `@name` after a pattern captures its node.
+ * - `(#eq? @a "text")`, `(#eq? @a @b)`, `(#match? @a "regular expression")`,
+ *   `#not-eq?`, `#not-match?` and `(#any-of? @a "one" "two")` keep the matches
+ *   whose captured text passes, and go inside a pattern's parentheses or beside
+ *   it in a group: `((name) @n (#eq? @n "x"))`. When a name captured several
+ *   nodes, all must pass; when none, the predicate holds.
+ * - `;` starts a comment.
+ *
+ * There is one match for each way the patterns without a quantifier can be
+ * matched that captures different nodes. Anchors (`.`), negated fields
+ * (`!field`), sequences of siblings in a group, quantifiers outside a node and
+ * directives (`#set!`) are not supported, and are errors.
+ *
+ * @example
+ * ```ts
+ * import { Ascii, Parser, Syntax, Token } from "@thomasfosterau/effect-parse"
+ * import * as Result from "effect/Result"
+ *
+ * const name = Syntax.node(Ascii.alpha1, "name")
+ * const number = Syntax.node(Ascii.decInt, "number")
+ * const pair = Syntax.node(Parser.separatedPair(name, Token.literal("="), number), "pair")
+ * const tree = Syntax.parse(Parser.separated(pair, Token.literal(",")), "x=1,y=2")
+ *
+ * const query = Result.getOrThrow(Syntax.query(`(pair (name) @key (number) @value (#eq? @key "y"))`))
+ * Array.from(Syntax.matches(query, tree), (m) => m.captures.map((c) => [c.name, c.node.text]))
+ * // [[["key", "y"], ["value", "2"]]]
+ * ```
+ *
+ * @since 0.9.0
+ * @category queries
+ */
+export const query = <Source extends string>(source: Source): Result.Result<Query<CaptureNames<Source>>, QueryError> =>
+  Q.compile(source).pipe(
+    Result.map(
+      (compiled) =>
+        // SAFETY: `CaptureNames` finds the names after each `@` outside strings and comments, which are those parsed
+        new Query(source, compiled.names as ReadonlyArray<CaptureNames<Source>>, compiled)
+    ),
+    Result.mapError(({ message, offset, position }) => new QueryError({ offset, position, message }))
+  )
+
+/**
+ * Finds the matches of a query in a tree, lazily: in document order of the
+ * outermost node matched, then in the order of the query's patterns.
+ *
+ * After an edit, pass the range of the new text to look only at the nodes
+ * around it. Throws a `RangeError` if the range is not two offsets in order.
+ *
+ * @example
+ * ```ts
+ * import { Ascii, Parser, Syntax, Token } from "@thomasfosterau/effect-parse"
+ * import * as Result from "effect/Result"
+ *
+ * const number = Syntax.node(Ascii.decInt, "number")
+ * const tree = Syntax.parse(Parser.separated(number, Token.literal(",")), "1,2,3")
+ * const query = Result.getOrThrow(Syntax.query("(number) @n"))
+ *
+ * const edited = Syntax.replace(tree, 2, 3, "20") // "1,20,3"
+ * Array.from(Syntax.matches(query, edited, { range: [2, 4] })).length // 1
+ * ```
+ *
+ * @since 0.9.0
+ * @category queries
+ */
+export const matches = <Name extends string, I extends Input>(
+  query: Query<Name>,
+  tree: Tree<unknown, unknown, I>,
+  options?: QueryOptions
+): Generator<QueryMatch<Name, I>, void, undefined> => {
+  const [start, end] = options?.range ?? [0, tree.input.length]
+  checkCount(start, "range: start")
+  checkCount(end, "range: end")
+  if (end < start) throw new RangeError(`invalid range [${start}, ${end})`)
+  const encoding = options?.encoding ?? tree.encoding ?? utf8
+  // SAFETY: a query's captures have the names in its source, which are `Name`
+  return Q.run(query.compiled, tree.root, start, end, encoding) as Generator<QueryMatch<Name, I>, void, undefined>
+}
+
+/**
+ * The captures of every match of a query (see {@link matches}), in document
+ * order: by where the nodes start, a node before those inside it. A node
+ * captured by several matches appears once for each.
+ *
+ * @example
+ * ```ts
+ * import { Ascii, Parser, Syntax, Token } from "@thomasfosterau/effect-parse"
+ * import * as Result from "effect/Result"
+ *
+ * const word = Syntax.node(Ascii.alpha1, "word")
+ * const number = Syntax.node(Ascii.decInt, "number")
+ * const tree = Syntax.parse(Parser.separated(Parser.alt(word, number), Token.literal(" ")), "a 1 b")
+ *
+ * const query = Result.getOrThrow(Syntax.query("(number) @constant (word) @variable"))
+ * Syntax.captures(query, tree).map((c) => c.name) // ["variable", "constant", "variable"]
+ * ```
+ *
+ * @since 0.9.0
+ * @category queries
+ */
+export const captures = <Name extends string, I extends Input>(
+  query: Query<Name>,
+  tree: Tree<unknown, unknown, I>,
+  options?: QueryOptions
+): ReadonlyArray<QueryCapture<Name, I>> =>
+  Arr.sort(
+    Array.from(matches(query, tree, options)).flatMap((match) => match.captures),
+    documentOrder
+  )
+
+const depthOf = (node: SyntaxNode<any>): number => {
+  let depth = 0
+  for (let parent = node.parentNode; parent !== undefined; parent = parent.parentNode) depth++
+  return depth
+}
+
+/** By where the node starts, a node before those inside it: only nodes with one span need their depths compared. */
+const documentOrder: Order.Order<QueryCapture<string, any>> = ({ node: a }, { node: b }) =>
+  Order.Number(a.start, b.start) || Order.Number(b.end, a.end) || Order.Number(depthOf(a), depthOf(b))

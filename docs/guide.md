@@ -631,6 +631,24 @@ edited.reused // 2: "width", and the second pair as a whole
 
 The edits are Tree-sitter's `{ start, oldEnd, newEnd }`, applied in order; without them the edit is found by comparing the two inputs. A node is reused when it was built by the same `Syntax.node` and the input its parse _looked at_ is unchanged. That includes lookahead: a node is parsed again when an edit lands just after it, if its parse read that far (to see that a number ended, say). Built-in parsers record how far they read; custom ones may need the `lookahead` option. Values are reused as they are, so a node's value should depend only on its input: not on services, closure state or absolute offsets (`Parser.span`, `Parser.location`); use the node's `start` and `end` instead.
 
+**Queries.** `Syntax.query` compiles patterns written in a subset of Tree-sitter's [query language](https://tree-sitter.github.io/tree-sitter/using-parsers/queries/index.html), and `Syntax.matches` runs them on a tree. A malformed query is a `QueryError` with its position. When the query is a literal, the types know its capture names:
+
+```ts
+const query = Result.getOrThrow(
+  Syntax.query(`
+    (pair key: (name) @key value: (number) @value)
+    ((name) @builtin (#any-of? @builtin "width" "height"))
+  `)
+)
+for (const match of Syntax.matches(query, tree)) {
+  match.pattern // 0 for the first pattern, 1 for the second
+  match.captures.map((c) => [c.name, c.node.text]) // [["key", "width"], ["value", "80"]], then [["builtin", "width"]], …
+}
+Syntax.captures(query, tree) // the captures of every match, in document order
+```
+
+Patterns can use kinds, fields, anonymous nodes (`"="`), the wildcards `(_)` and `_`, `(ERROR)`, alternatives (`[…]`), the quantifiers `?`, `*` and `+` on child patterns, and the predicates `#eq?`, `#not-eq?`, `#match?`, `#not-match?` and `#any-of?`. Children are matched in order, with any others between them. A quantified pattern takes as many children as it can before the one the next unquantified pattern matches. Anchors, negated fields, sibling sequences and directives are errors. To search only around an edit, pass the range of the new text, `{ range: [start, end] }`: the matches whose outermost node overlaps it are found without visiting the rest of the tree.
+
 On a 0.58 M-character JSON document (`vp run bench:syntax`), building the tree takes about twice as long as parsing the value interpreted, and reparsing after a one-character edit takes about 2 ms, against 80 ms for the full parse. Most of that is stepping over the 2000 reused elements of the top-level array; the tree is not rebalanced as Tree-sitter's is.
 
 ## Modules
@@ -649,7 +667,7 @@ On a 0.58 M-character JSON document (`vp run bench:syntax`), building the tree t
 | `ParseError` | the error type, `lineColumn`, `formatExpected` | `error` |
 | `ParserStream` | `parseMany`, `parseAll` over Effect `Stream`s | `Partial` / `streaming` |
 | `ParserSchema` | `make`: a `Schema` from a parser; `toParser`, `toPrinter`, `fromSchema`, `annotate`: a parser and printer from an annotated `Schema` | — |
-| `Syntax` | syntax trees: `node`, `token`, `field`, `parse`, incremental `reparse` and `replace`, `Tree`, `SyntaxNode`, `TreeCursor` | — (Tree-sitter) |
+| `Syntax` | syntax trees: `node`, `token`, `field`, `parse`, incremental `reparse` and `replace`, `query`, `matches` and `captures`, `Tree`, `SyntaxNode`, `TreeCursor` | — (Tree-sitter) |
 | `Nom` | nom names and argument orders (`tag`, `many0`, `separatedList1`, `mapRes`, …) | nom |
 | `Input` | input types and the `State` cursor for `Parser.make` | `stream` |
 

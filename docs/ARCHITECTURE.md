@@ -57,6 +57,8 @@ In partial mode a parser only succeeds on what it has seen: anything that would 
 
 `Syntax` gives grammars a mode like [Tree-sitter](https://tree-sitter.github.io)'s. `Syntax.node`, `token` and `field` annotate an existing grammar; every compiler treats them as identities, so one grammar serves `Parser.parse` and `Syntax.parse`. Trees are stored as _green_ nodes (relative offsets, no parent), as in Roslyn and rust-analyzer, so unchanged subtrees are shared between versions; `SyntaxNode` is the _red_ view built while navigating. Nodes built by an abandoned attempt are dropped when the cursor rewinds past them (`internal/syntax.ts`). `Syntax.reparse` is incremental packrat parsing (Dubroy and Warth, 2017) on the annotated rules: a node is reused when the input its parse looked at, which the builder records, is unchanged. A reparse returns the same tree, values and errors as a fresh parse.
 
+`Syntax.query` parses Tree-sitter's query syntax with this package's own combinators into patterns, and `Syntax.matches` walks the green tree in document order, testing kinds and fields there and building red nodes only for what may match (`internal/query.ts`). A range prunes the walk to the nodes that overlap it.
+
 ## Parsers from schemas
 
 `ParserSchema.toParser` and `toPrinter` derive a parser and its printer from an Effect `Schema`, as `Schema.toEquivalence` derives an equivalence: a walk over the AST that reads a node's annotation first, then falls back on its tag. The parser returns the schema's type with its checks and transformations applied, decoding each transformation once on its own node. Derived parsers are built from public combinators, so they compile.
