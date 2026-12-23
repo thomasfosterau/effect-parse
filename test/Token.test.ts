@@ -13,6 +13,27 @@ const done = <A>(value: A, offset: number) => ({ _tag: "Done", value, offset })
 const bytes = (...xs: Array<number>) => new Uint8Array(xs)
 
 describe("Token", () => {
+  // A set seen on many tokens answers from a table
+  it.each([
+    ["ranges", [Token.range("a", "z"), Token.range("é", "ü")], "ézaü", "A"],
+    ["a string", "aé\u0100😀", "aé\u0100😀", "b"],
+    ["a string and a predicate", ["a", (c: string) => c === "b" || c === "\u0100"], "ab\u0100", "c"]
+  ] as const)("scans long runs of %s as it does short ones", (_, set, members, other) => {
+    const inside = Token.takeWhile(set)
+    const outside = Token.takeTill(set)
+    const one = Token.oneOf(set)
+    ;[1, 300, 1, 300].forEach((times) => {
+      const run = members.repeat(times)
+      expect(peek(inside, run + other)).toEqual(Result.succeed([other, run]))
+      expect(peek(outside, other.repeat(times) + run)).toEqual(Result.succeed([run, other.repeat(times)]))
+      expect(peek(Token.takeWhile(set, { max: 3 }), run)).toEqual(
+        Result.succeed([Array.from(run).slice(3).join(""), Array.from(run).slice(0, 3).join("")])
+      )
+      expect(peek(one, run)).toEqual(Result.succeed([Array.from(run).slice(1).join(""), Array.from(run)[0]]))
+      expectFailure(one, other)
+    })
+  })
+
   describe("any", () => {
     it("string", () => {
       expect(peek(Token.any, "abc")).toEqual(Result.succeed(["bc", "a"]))

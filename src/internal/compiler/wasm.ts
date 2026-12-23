@@ -854,6 +854,7 @@ class WasmCompiler {
       const f = node.f
       return Option.some(this.valueIsland(node.self, s.out, b, fail, d, (v) => Result.getOrElse(f(v), () => Fail)))
     }
+    if (P.isTagged(node, "MapOrFail")) return Option.some(this.valueIsland(node.self, s.out, b, fail, d, node.f))
     if (P.isTagged(node, "FilterMap")) {
       const f = node.f
       return Option.some(this.valueIsland(node.self, s.out, b, fail, d, (v) => Option.getOrElse(f(v), () => Fail)))

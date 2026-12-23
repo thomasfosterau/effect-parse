@@ -3,13 +3,29 @@ import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Formatter from "effect/Formatter"
 import * as Option from "effect/Option"
+import * as P from "effect/Predicate"
 import * as R from "effect/Record"
+import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { describe, expect, it } from "@effect/vitest"
 import { Parser, ParseError, Text, Token } from "../src/index.js"
 import { expectFailure, some } from "./utils.js"
 
 import { at as arrayAt } from "../src/internal/array.js"
+describe("the stack of a ParseError", () => {
+  const limit = Error.stackTraceLimit
+
+  it("is captured only when the error is thrown, at the caller", () => {
+    expect(expectFailure(Token.literal("a"), "b").stack).not.toContain("\n    at ")
+    const parseIt = () => Parser.parseSync(Token.literal("a"), "b")
+    const thrown = Result.try({ try: parseIt, catch: (e) => (P.isError(e) ? e.stack : undefined) })
+    const stack = Result.isFailure(thrown) ? (thrown.failure ?? "") : ""
+    expect(stack.split("\n").find((line) => line.startsWith("    at "))).toContain("parseIt")
+    expect(stack).toContain('expected "a"')
+    expect(Error.stackTraceLimit).toBe(limit)
+  })
+})
+
 describe("ParseError does not serialise its input", () => {
   const secret = "hunter2-hunter2"
   const p = Parser.terminated(Parser.repeat(Token.literal("a")), Token.literal(";"))

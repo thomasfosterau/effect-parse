@@ -196,10 +196,17 @@ export default defineConfig({
       },
       // `Result.try` measured ~12x slower than an inline `try` on the parse
       // path: `tryMapUnknown` (per call of `f`) and `Stack.run` (per run).
-      // `provideService` / `provide`, `Stack.runCompiled` and two tests use
-      // `try`/`finally` to restore state, which `Result.try` cannot express.
+      // `provideService` / `provide`, `Stack.runCompiled`,
+      // `ParseError.fromFailure` and two tests use `try`/`finally` to restore
+      // state, which `Result.try` cannot express.
       {
-        files: ["src/Parser.ts", "src/internal/stack.ts", "test/Parser.test.ts", "test/Compiler.test.ts"],
+        files: [
+          "src/Parser.ts",
+          "src/ParseError.ts",
+          "src/internal/stack.ts",
+          "test/Parser.test.ts",
+          "test/Compiler.test.ts"
+        ],
         rules: {
           "effect/avoid-try-catch": "off"
         }
@@ -317,6 +324,16 @@ export default defineConfig({
           "effect/no-unsafe-dictionary-type": "off",
           // Times each backend picked by name (`Compiler[backend]`).
           "import/namespace": "off"
+        }
+      },
+      // The matrix saves its figures to a file and reads them back, outside
+      // any timing.
+      {
+        files: ["bench/matrix.bench.ts"],
+        rules: {
+          "effect/use-filesystem-service": "off",
+          "effect/avoid-node-imports": "off",
+          "effect/avoid-sync-fs": "off"
         }
       },
       // The jq benchmark races the real `jq` binary: like the other
@@ -595,6 +612,7 @@ export default defineConfig({
       // Benchmarks: run by hand around a change to a hot path, never in CI
       // (their numbers depend on the machine).
       bench: bench("json"),
+      "bench:matrix": bench("matrix"),
       "bench:native": bench("native"),
       "bench:stream": bench("stream"),
       "bench:gen": bench("gen"),

@@ -814,7 +814,31 @@ const grammars: ReadonlyArray<readonly [string, Parser.Parser<any, any, never, s
       Parser.opt(Ascii.takeEscaped(Ascii.alpha1, "\\", Token.oneOf("an")))
     )
   ],
-  ["tillLineEnding", Parser.terminated(Ascii.tillLineEnding, Parser.opt(Ascii.lineEnding))]
+  ["tillLineEnding", Parser.terminated(Ascii.tillLineEnding, Parser.opt(Ascii.lineEnding))],
+  ["take", Parser.seq(Token.take(2), Parser.opt(Token.take(0)), Parser.opt(Token.take(1)))],
+  ["repeat until, unbounded", Parser.repeatTill(Parser.alt(a, digit), Token.literal("b"))],
+  ["repeat until, of nothing", Parser.repeatTill(Parser.opt(a), Token.literal("b"), { max: 3 })],
+  ["repeat until a cut", Parser.repeatTill(Parser.alt(a, digit), Parser.seq(Token.literal("b"), Parser.cut(digit)))],
+  [
+    "separatedFoldl1 with a cut and a separator that matches nothing",
+    Parser.alt(
+      Parser.separatedFoldl1(digit, Parser.seq(Token.literal("+"), Parser.cut(Parser.peek(digit))), (x, _, y) => x + y),
+      Parser.separatedFoldl1(Parser.opt(a), Parser.opt(b), (x, _, y) => Option.orElse(x, () => y))
+    )
+  ],
+  // The steps run with the input's end moved, which compiled rules don't see
+  [
+    "a combinator that narrows the input",
+    Parser.combinator([Parser.repeat(Parser.alt(a, b)), Token.any], ([items, last]) => (state) => {
+      const end = state.end
+      state.end = Math.min(end, state.pos + 2)
+      const taken = items(state)
+      state.end = end
+      if (taken === Fail) return Fail
+      const rest = last(state)
+      return rest === Fail ? Fail : [taken, rest]
+    })
+  ]
 ]
 
 const alphabet = ["a", "b", "0", "1", "+", "\\", '"', "😀", "\ud800", "\n", "e", "."]
@@ -833,6 +857,15 @@ describe("compiled combinators", () => {
 
   it.each(grammars)("%s", (_, p) => {
     inputs.forEach((input) => same(p, input))
+  })
+
+  it("tillLineEnding, with carriage returns", () => {
+    const line = Parser.seq(Ascii.tillLineEnding, Parser.opt(Ascii.lineEnding), Token.rest)
+    const bytes = Parser.seq(Ascii.bytes.tillLineEnding, Parser.repeat(Binary.u8))
+    allStrings(["a", "\r", "\n", "é"], 4).forEach((input) => {
+      same(line, input)
+      same(bytes, new TextEncoder().encode(input))
+    })
   })
 
   // In void position (output unused) parsers compile differently

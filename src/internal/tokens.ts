@@ -4,10 +4,19 @@ import type { Input, State } from "../Input.js"
 import { charOf, firstCodePoint } from "./text.js"
 
 import { at as arrayAt, byteAt } from "./array.js"
+
 /** A compiled token set. */
 export interface Matcher {
   /** Tests a code point (string input) or a byte (Uint8Array input). */
   readonly code: (code: number) => boolean
+  /**
+   * `table[c] === 1` iff `code(c)`, for `c < 256`: `undefined` for a set with
+   * a predicate of unknown range, which runs once per token as documented,
+   * and until enough tokens have been tested to pay for building it.
+   */
+  table: Uint8Array | undefined
+  /** Tokens to test before building {@link table}; 0 when it is built, or can't be. */
+  untilTable: number
   /** Tests an element of an array input. */
   readonly token: (token: unknown) => boolean
   /** Human readable description, used in error messages. */
@@ -160,7 +169,29 @@ export const compile = (set: unknown, kind: "string" | "code" = "code"): Matcher
   } else {
     code = compileCodeSafe(set, kind)
   }
-  return { code, token: compileToken(set), description }
+  return {
+    code,
+    table: undefined,
+    untilTable: hasKnownCodes(set) ? TableAfter : 0,
+    token: compileToken(set),
+    description
+  }
+}
+
+/** How many tokens a set tests one call at a time before {@link tableAfter} builds its table. */
+const TableAfter = 256
+
+/** Whether testing a code calls none of the user's predicates. */
+const hasKnownCodes = (set: unknown): boolean =>
+  P.isFunction(set) ? PredicateRanges in set : Array.isArray(set) ? set.every(hasKnownCodes) : true
+
+/** Counts `count` more tokens tested without a table, building it once they make it worthwhile. */
+const tableAfter = (m: Matcher, count: number): void => {
+  m.untilTable = Math.max(m.untilTable - count, 0)
+  if (m.untilTable > 0) return
+  const table = new Uint8Array(256)
+  for (let c = 0; c < 256; c++) table[c] = m.code(c) ? 1 : 0
+  m.table = table
 }
 
 const compileCodeSafe = (set: unknown, kind: "string" | "code"): ((code: number) => boolean) => {
@@ -253,6 +284,14 @@ const codePointAt = (s: string, i: number): number => {
   return c
 }
 
+/** `m.code(code)`, by table once the matcher has one. */
+const accepts = (m: Matcher, code: number): boolean => {
+  const table = m.table
+  if (table !== undefined && code < 256) return table[code] === 1
+  if (m.untilTable > 0) tableAfter(m, 1)
+  return m.code(code)
+}
+
 /**
  * Tests the token at the current position. Returns the token (as the input's
  * token type) and advances, or returns `NoMatch`/`End`.
@@ -269,7 +308,7 @@ export const nextIf = (state: State<Input>, m: AnyMatcher, negate: boolean): unk
       const s = state.input as string
       if (splitSurrogate(state, pos)) return End
       const cp = codePointAt(s, pos)
-      if (m.forString.code(cp) === negate) return NoMatch
+      if (accepts(m.forString, cp) === negate) return NoMatch
       const len = cp > 0xffff ? 2 : 1
       state.pos = pos + len
       return len === 1 ? s[pos] : s.slice(pos, pos + 2)
@@ -277,7 +316,7 @@ export const nextIf = (state: State<Input>, m: AnyMatcher, negate: boolean): unk
     case 1: {
       // SAFETY: `inputKind` 1 is set only for a `Uint8Array` input
       const b = byteAt(state.input as Uint8Array, pos)
-      if (m.forCode.code(b) === negate) return NoMatch
+      if (accepts(m.forCode, b) === negate) return NoMatch
       state.pos = pos + 1
       return b
     }
@@ -325,55 +364,90 @@ const scannedAt = (offset: number, count: number, hitEnd: boolean): Scanned => {
  * is too polymorphic for V8 to inline and remove it.
  */
 export const scan = (state: State<Input>, m: AnyMatcher, negate: boolean, max: number): Scanned => {
-  let i = state.pos
-  const end = state.end
-  let count = 0
   switch (state.inputKind) {
-    case 0: {
-      // SAFETY: `inputKind` 0 is set only for a string input
-      const s = state.input as string
-      const test = m.forString.code
-      while (count < max) {
-        if (i >= end) return scannedAt(i, count, true)
-        const c = s.charCodeAt(i)
-        if (c < 0xd800 || c > 0xdbff) {
-          if (test(c) === negate) break
-          i++
-        } else {
-          if (splitSurrogate(state, i)) return scannedAt(i, count, true)
-          const cp = codePointAt(s, i)
-          if (test(cp) === negate) break
-          i += cp > 0xffff ? 2 : 1
-        }
-        count++
-      }
-      return scannedAt(i, count, false)
-    }
-    case 1: {
-      // SAFETY: `inputKind` 1 is set only for a `Uint8Array` input
-      const bytes = state.input as Uint8Array
-      const test = m.forCode.code
-      while (count < max) {
-        if (i >= end) return scannedAt(i, count, true)
-        if (test(byteAt(bytes, i)) === negate) break
-        i++
-        count++
-      }
-      return scannedAt(i, count, false)
-    }
-    default: {
-      // SAFETY: `inputKind` 2 is set for every input that is neither a string nor a `Uint8Array`, an array
-      const arr = state.input as ReadonlyArray<unknown>
-      const test = m.forCode.token
-      while (count < max) {
-        if (i >= end) return scannedAt(i, count, true)
-        if (test(arr[i]) === negate) break
-        i++
-        count++
-      }
-      return scannedAt(i, count, false)
-    }
+    case 0:
+      return scanString(state, m.forString, negate, max)
+    case 1:
+      return scanBytes(state, m.forCode, negate, max)
+    default:
+      return scanArray(state, m.forCode, negate, max)
   }
+}
+
+/** Where a run of Latin-1 characters that `table` accepts (or, with `negate`, doesn't) stops within `[from, to)`. */
+const stringRun = (s: string, from: number, to: number, table: Uint8Array, negate: boolean): number => {
+  const accepted = negate ? 0 : 1
+  let i = from
+  while (i < to) {
+    const c = s.charCodeAt(i)
+    if (c > 255 || table[c] !== accepted) break
+    i++
+  }
+  return i
+}
+
+/** {@link stringRun}, over bytes. */
+const byteRun = (bytes: Uint8Array, from: number, to: number, table: Uint8Array, negate: boolean): number => {
+  const accepted = negate ? 0 : 1
+  let i = from
+  while (i < to && table[byteAt(bytes, i)] === accepted) i++
+  return i
+}
+
+const scanString = (state: State<Input>, m: Matcher, negate: boolean, max: number): Scanned => {
+  // SAFETY: called by `scan` for `inputKind` 0, which is set only for a string input
+  const s = state.input as string
+  const { code: test, table } = m
+  const end = state.end
+  let i = state.pos
+  let count = 0
+  if (table !== undefined) {
+    i = stringRun(s, i, Math.min(end, i + max), table, negate)
+    count = i - state.pos
+    if (count < max && i < end && s.charCodeAt(i) < 256) return scannedAt(i, count, false)
+  }
+  while (count < max) {
+    if (i >= end) return scannedAt(i, count, true)
+    const c = s.charCodeAt(i)
+    if (c < 0xd800 || c > 0xdbff) {
+      if (test(c) === negate) break
+      i++
+    } else {
+      if (splitSurrogate(state, i)) return scannedAt(i, count, true)
+      const cp = codePointAt(s, i)
+      if (test(cp) === negate) break
+      i += cp > 0xffff ? 2 : 1
+    }
+    count++
+  }
+  if (m.untilTable > 0) tableAfter(m, count)
+  return scannedAt(i, count, false)
+}
+
+const scanBytes = (state: State<Input>, m: Matcher, negate: boolean, max: number): Scanned => {
+  // SAFETY: called by `scan` for `inputKind` 1, which is set only for a `Uint8Array` input
+  const bytes = state.input as Uint8Array
+  const { code: test, table } = m
+  const start = state.pos
+  const to = Math.min(state.end, start + max)
+  let i = start
+  if (table !== undefined) i = byteRun(bytes, start, to, table, negate)
+  else {
+    while (i < to && test(byteAt(bytes, i)) !== negate) i++
+    if (m.untilTable > 0) tableAfter(m, i - start)
+  }
+  return scannedAt(i, i - start, i >= state.end && i - start < max)
+}
+
+const scanArray = (state: State<Input>, m: Matcher, negate: boolean, max: number): Scanned => {
+  // SAFETY: called by `scan` for `inputKind` 2, set for every input that is neither a string nor a `Uint8Array`, an array
+  const tokens = state.input as ReadonlyArray<unknown>
+  const test = m.token
+  const start = state.pos
+  const to = Math.min(state.end, start + max)
+  let i = start
+  while (i < to && test(tokens[i]) !== negate) i++
+  return scannedAt(i, i - start, i >= state.end && i - start < max)
 }
 
 /** The offset reached and the number of tokens passed. */

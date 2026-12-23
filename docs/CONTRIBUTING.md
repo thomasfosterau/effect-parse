@@ -22,7 +22,7 @@ Read the [README](../README.md) first. Agents should also read [AGENTS.md](../AG
 | `vp run ci` | Everything CI runs, in order, stopping at the first failure |
 | `vp run test:coverage` | The suite under Istanbul with coverage floors; writes the map `fallow audit` reads |
 | `vp run check:devcontainer` | Builds the dev container and checks `vp` inside it (Docker); the Dev container workflow, which runs only when the container's inputs change |
-| `vp run bench*` | Benchmarks over `dist/` (`bench`, `bench:native`, `bench:stream`, `bench:downstream`, …); never in CI |
+| `vp run bench*` | Benchmarks over `dist/` (`bench`, `bench:matrix` for each kind of parser with its allocations, `bench:native`, `bench:stream`, `bench:downstream`, …); never in CI |
 
 [Fallow](https://docs.fallow.tools) finds dead code, duplication and complexity. The pre-commit hook runs `vp run fallow:audit` after `vp staged` (it runs `test:coverage` first, since the audit reads the coverage map) and fails on findings your change introduces; pre-existing ones are baselined in `fallow-baselines/`, which you re-save only to shrink. Treat its findings as advice, not dogma; CI doesn't run it.
 

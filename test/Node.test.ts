@@ -51,7 +51,7 @@ describe("parser descriptions", () => {
   it("keeps the description through named and pipe", () => {
     const p = Token.literal("a").pipe(Parser.named("a"))
     expect(nodeOf(p)).toEqual({ _tag: "Literal", literal: "a", caseless: false, encoding: undefined })
-    expect(tagOf(Ascii.decUint)).toBe("TryMap")
+    expect(tagOf(Ascii.decUint)).toBe("MapOrFail")
   })
 
   it("records sequencing outputs", () => {

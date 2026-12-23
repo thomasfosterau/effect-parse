@@ -157,27 +157,70 @@ export type ErrMode = "Backtrack" | "Cut" | "Incomplete"
  * @category failure
  */
 export class Failure {
+  /** Offset into the input where the failure occurred. */
+  readonly offset: number
+  /** The kind of parser that failed. */
+  readonly kind: ErrorKind
+  /** Rendered descriptions of what was expected at `offset`. */
+  readonly expected: ReadonlyArray<string>
+  /**
+   * The rest, which few failures have: a backtracking parser makes a failure
+   * per attempt, so the common ones stay small.
+   *
+   * @internal
+   */
+  readonly details: FailureDetails
   constructor(
-    /** Offset into the input where the failure occurred. */
-    readonly offset: number,
-    /** The kind of parser that failed. */
-    readonly kind: ErrorKind,
-    /** Rendered descriptions of what was expected at `offset`. */
-    readonly expected: ReadonlyArray<string>,
-    /** Context labels added by `Parser.context`, innermost first. */
-    readonly context: ReadonlyArray<string>,
-    /** Whether a user supplied cause is present. */
-    readonly hasCause: boolean,
-    /** A user supplied (typed) cause. */
-    readonly cause: unknown,
-    /** An optional free-form message. */
-    readonly message: string | undefined,
-    /** For `Incomplete` failures, how many more tokens are needed (0 if unknown). */
-    readonly needed: number
-  ) {}
+    offset: number,
+    kind: ErrorKind,
+    expected: ReadonlyArray<string>,
+    context: ReadonlyArray<string>,
+    hasCause: boolean,
+    cause: unknown,
+    message: string | undefined,
+    needed: number
+  ) {
+    this.offset = offset
+    this.kind = kind
+    this.expected = expected
+    this.details =
+      context === empty && !hasCause && message === undefined && needed === 0
+        ? noDetails
+        : { context, hasCause, cause, message, needed }
+  }
+  /** Context labels added by `Parser.context`, innermost first. */
+  get context(): ReadonlyArray<string> {
+    return this.details.context
+  }
+  /** Whether a user supplied cause is present. */
+  get hasCause(): boolean {
+    return this.details.hasCause
+  }
+  /** A user supplied (typed) cause. */
+  get cause(): unknown {
+    return this.details.cause
+  }
+  /** An optional free-form message. */
+  get message(): string | undefined {
+    return this.details.message
+  }
+  /** For `Incomplete` failures, how many more tokens are needed (0 if unknown). */
+  get needed(): number {
+    return this.details.needed
+  }
+}
+
+interface FailureDetails {
+  readonly context: ReadonlyArray<string>
+  readonly hasCause: boolean
+  readonly cause: unknown
+  readonly message: string | undefined
+  readonly needed: number
 }
 
 const empty: ReadonlyArray<string> = []
+
+const noDetails: FailureDetails = { context: empty, hasCause: false, cause: undefined, message: undefined, needed: 0 }
 
 /** The failure a {@link State} starts with, before any step has failed. */
 const initialFailure = /*#__PURE__*/ new Failure(0, "Fail", empty, empty, false, undefined, undefined, 0)
