@@ -15,7 +15,7 @@ const maxWorkers = process.env.VITEST_MAX_WORKERS
 
 /**
  * A benchmark task: plain Node over the built `dist/` (the benchmarks import
- * the package by name, through `exports`), never cached, never in CI.
+ * the package by name, through `exports`), never cached.
  */
 const bench = (file: string) => ({
   command: `node --experimental-strip-types bench/${file}.bench.ts`,
@@ -336,6 +336,22 @@ export default defineConfig({
           "effect/avoid-sync-fs": "off"
         }
       },
+      // The regression gate runs git, `vp` and Node over two checkouts in a
+      // temporary directory, and appends its table to CI's summary file. The
+      // tracked cases it times are left out where they fail to build.
+      {
+        files: ["bench/regressions.bench.ts", "bench/tracked.bench.ts"],
+        rules: {
+          "effect/avoid-node-imports": "off",
+          "effect/use-command-executor-service": "off",
+          "effect/use-filesystem-service": "off",
+          "effect/use-temp-file-scoped": "off",
+          "effect/use-path-service": "off",
+          "effect/avoid-sync-fs": "off",
+          "effect/avoid-process-env": "off",
+          "effect/avoid-try-catch": "off"
+        }
+      },
       // The jq benchmark races the real `jq` binary: like the other
       // benchmarks it is a plain Node program, and it also spawns processes,
       // writes its generated document to a temporary file and reads its
@@ -609,10 +625,12 @@ export default defineConfig({
         command: "changeset version && vp fmt && vp install --lockfile-only",
         cache: false
       },
-      // Benchmarks: run by hand around a change to a hot path, never in CI
-      // (their numbers depend on the machine).
+      // Benchmarks: run by hand around a change to a hot path. Their numbers
+      // depend on the machine, so CI runs only `bench:regressions`, which
+      // compares two commits on one machine (.github/workflows/bench.yml).
       bench: bench("json"),
       "bench:matrix": bench("matrix"),
+      "bench:regressions": bench("regressions"),
       "bench:native": bench("native"),
       "bench:stream": bench("stream"),
       "bench:gen": bench("gen"),
