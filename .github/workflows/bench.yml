@@ -1,0 +1,59 @@
+name: Bench
+
+# Times the tracked benchmarks on a pull request and on its base, on one
+# runner, and fails on a slowdown (docs/CONTRIBUTING.md, "Benchmark
+# regressions"). Not part of the required `ci` matrix.
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+    paths:
+      - src/**
+      - bench/**
+      - examples/json*.ts
+      - .github/workflows/bench.yml
+
+concurrency:
+  group: bench-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  bench:
+    name: bench
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      # The merge commit and its parents: the first is the base branch
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: voidzero-dev/setup-vp@18364cd6654b7cbd8e66ce9e864c858e19681f28 # v1.23.1
+        with:
+          version-file: pnpm-workspace.yaml
+          node-version: lts
+          cache: true
+          run-install: true
+      - name: Build
+        run: vp run build
+      # Read now, not from the event, so that a re-run sees a label added since
+      - name: Look for the override label
+        id: label
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          accepted=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels" --jq 'any(.[]; .name == "bench-regression-accepted")')
+          echo "accepted=$accepted" >> "$GITHUB_OUTPUT"
+      - name: Compare with the base
+        env:
+          ACCEPTED: ${{ steps.label.outputs.accepted }}
+        run: |
+          flags=()
+          if [ "$ACCEPTED" = true ]; then flags+=(--accept); fi
+          node --experimental-strip-types bench/regressions.bench.ts --base=HEAD^1 "${flags[@]}"

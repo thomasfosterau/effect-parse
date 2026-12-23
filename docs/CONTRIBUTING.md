@@ -22,9 +22,18 @@ Read the [README](../README.md) first. Agents should also read [AGENTS.md](../AG
 | `vp run ci` | Everything CI runs, in order, stopping at the first failure |
 | `vp run test:coverage` | The suite under Istanbul with coverage floors; writes the map `fallow audit` reads |
 | `vp run check:devcontainer` | Builds the dev container and checks `vp` inside it (Docker); the Dev container workflow, which runs only when the container's inputs change |
-| `vp run bench*` | Benchmarks over `dist/` (`bench`, `bench:matrix` for each kind of parser with its allocations, `bench:native`, `bench:stream`, `bench:downstream`, …); never in CI |
+| `vp run bench*` | Benchmarks over `dist/` (`bench`, `bench:matrix` for each kind of parser with its allocations, `bench:native`, `bench:stream`, `bench:downstream`, …); CI runs only the next |
+| `vp run bench:regressions` | Times the tracked benchmarks on your working tree and on the commit it branched from, and fails if one slowed by more than 10% ([below](#benchmark-regressions)) |
 
 [Fallow](https://docs.fallow.tools) finds dead code, duplication and complexity. The pre-commit hook runs `vp run fallow:audit` after `vp staged` (it runs `test:coverage` first, since the audit reads the coverage map) and fails on findings your change introduces; pre-existing ones are baselined in `fallow-baselines/`, which you re-save only to shrink. Treat its findings as advice, not dogma; CI doesn't run it.
+
+### Benchmark regressions
+
+The Bench workflow runs on pull requests that touch `src/`, `bench/` or the JSON examples, and writes a table of each tracked benchmark (`bench/tracked.bench.ts`), base against head, to the job summary. It builds both commits on one runner and times them in alternating processes. A case fails when its median ratio is over 10% in two separate batches, so a single noisy run doesn't fail the job; a slowdown near 10% can pass.
+
+- Reproduce it with `vp run bench:regressions` (`--base=<commit>`, `--threshold=<percent>`, `--pairs=<n>`), on an otherwise idle machine. It compares the working tree, uncommitted changes included.
+- If the slowdown is worth it, say why in the PR, add the `bench-regression-accepted` label and re-run the job: it still reports the slowdown, and passes.
+- A new hot path that these cases don't reach needs a case in `bench/tracked.bench.ts`. Keep the file under about 15 s a run: it runs at least ten times.
 
 ### Dependencies
 
