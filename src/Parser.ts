@@ -1408,10 +1408,19 @@ export const complete = <A, E, R, I extends Input>(self: Parser<A, E, R, I>): Pa
   )
 }
 
+/** `f` with a context label added, for a parser that started at `start`. */
+const labelled = (f: Failure, label: string, start: number): Failure =>
+  new Failure(f.offset, f.kind, f.expected, [...f.context, label], f.hasCause, f.cause, f.message, f.needed, [
+    ...f.contextFrames,
+    { label, start }
+  ])
+
 /**
  * Adds a context label to failures of a parser (winnow's
  * `context(StrContext::Label(..))`, nom's `context`). Labels are rendered as
- * "while parsing <label>" in the error message.
+ * "while parsing <label>" in the error message. A failure swallowed by
+ * backtracking inside the parser gets the label too, in case it is reported
+ * as the furthest failure.
  * The offset where the parser started is kept with the label
  * (`ParseError.contextFrames`), so a report can point at it.
  *
@@ -1426,15 +1435,16 @@ export const context: {
   return described(
     (state) => {
       const start = state.pos
+      const before = state.deepest
       const a = step(state)
-      if (a === Fail && state.mode !== "Incomplete") {
-        const f = state.failure
-        state.replaceFailure(
-          new Failure(f.offset, f.kind, f.expected, [...f.context, label], f.hasCause, f.cause, f.message, f.needed, [
-            ...f.contextFrames,
-            { label, start }
-          ])
-        )
+      if (a === Fail) {
+        // A furthest failure recorded inside `self` may have been swallowed by
+        // backtracking before it got here, and is labelled too
+        const deepest = state.deepest
+        if (deepest !== undefined && deepest !== before && deepest !== state.failure) {
+          state.deepest = labelled(deepest, label, start)
+        }
+        if (state.mode !== "Incomplete") state.replaceFailure(labelled(state.failure, label, start))
       }
       return a
     },

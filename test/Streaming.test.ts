@@ -200,6 +200,13 @@ describe("streaming parses", () => {
     sameAll<string>(grammar, [...inputs, ...inputs.map((input) => input.repeat(4))])
   )
 
+  it.effect("context labels around a swallowed failure", () => {
+    const inner = Parser.seq(Ascii.digit1, Parser.opt(Parser.preceded(Token.literal(","), Ascii.digit1)))
+    const outer = Parser.delimited(Token.literal("<"), inner.pipe(Parser.context("inner")), Token.literal(">"))
+    const grammar = Parser.preceded(Parser.opt(outer.pipe(Parser.context("outer"))), Token.literal("!"))
+    return sameAll(grammar, ["<12,34>!", "<12,x>!", "<12,", "<12", "<x"])
+  })
+
   it.effect("the other examples", () =>
     Effect.gen(function* () {
       const ini = "[owner]\nname=John Doe\norganization=Acme\n\n[database]\nserver=192.0.2.62\nport=143\n"
