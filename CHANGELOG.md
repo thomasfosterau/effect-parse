@@ -1,5 +1,22 @@
 # @thomasfosterau/effect-parse
 
+## 0.10.0
+
+### Minor Changes
+
+- [#255](https://github.com/thomasfosterau/effect-parse/pull/255) [`711897d`](https://github.com/thomasfosterau/effect-parse/commit/711897da50416c85ce9ae9e84338b71aa36c5d46) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - A `Markdown` module: CommonMark 0.31.2 to a typed syntax tree, with GitHub Flavored Markdown's tables, strikethrough, task list items and autolink literals, and footnotes, each optional.
+  
+  - `Markdown.parse(input, options)` parses a document, and `Markdown.parser(options)` is the same as a `Parser`, for streams and the other runners. `options.extensions` turns on `tables`, `strikethrough`, `taskListItems`, `autolinkLiterals` and `footnotes`; `Markdown.gfm` is all of them.
+  - The tree has the nodes and fields of mdast, with a `span` on every node and `Option` for absent values. Each node has a type and a `Schema` of the same name (`Markdown.Root`, `Markdown.Heading`, `Markdown.Link`, …), which encodes to plain JSON; `Markdown.Inline`, `Markdown.Block` and `Markdown.Node` are their unions, and `Markdown.Encoded` is the type of the JSON.
+  - No content fails to parse. Documents beyond `maxDepth` (`Markdown.defaultMaxDepth`, 200, unless given) or `maxLength` fail with a `ParseError` whose `cause` is a `Markdown.LimitError`.
+  - Raw HTML and URLs are kept as written: sanitise what you render.
+
+### Patch Changes
+
+- [#257](https://github.com/thomasfosterau/effect-parse/pull/257) [`c657d4a`](https://github.com/thomasfosterau/effect-parse/commit/c657d4a23120200c48c17ed2c210f06b229949ea) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - An error reported at the furthest failure now has the `Parser.context` labels of every failed parser around that failure. Labels were lost when backtracking swallowed the failure first, and labels of the final failure that had nothing to do with it could be shown instead. This changes `error.context`, `error.message` and `ParseError.contextFrames`, and the reports and diagnostics made from them, for such errors.
+
+- [#228](https://github.com/thomasfosterau/effect-parse/pull/228) [`a7c054b`](https://github.com/thomasfosterau/effect-parse/commit/a7c054be231f33df267d3aa7272399d448db8a87) Thanks [@Beehtrix](https://github.com/Beehtrix)! - `ParseError.ErrorKind` and `ParseError.ErrMode` are exported as schemas, and the `ErrorKind` and `ErrMode` types are derived from them, so the literal lists and the types cannot drift apart.
+
 ## 0.9.0
 
 ### Minor Changes
