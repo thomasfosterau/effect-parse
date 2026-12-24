@@ -1,0 +1,84 @@
+name: Library table
+
+# Times effect-parse against other parser libraries (bench/libraries) and,
+# monthly, opens a pull request with the new table for docs/ARCHITECTURE.md.
+# On a pull request that changes the comparison it only measures.
+
+on:
+  schedule:
+    - cron: "0 2 1 * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - bench/libraries/**
+      - bench/shared.ts
+      - pnpm-workspace.yaml
+      - .github/workflows/library-table.yml
+
+concurrency:
+  group: library-table-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  # Runs the other libraries' code, so it has no write access
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: voidzero-dev/setup-vp@18364cd6654b7cbd8e66ce9e864c858e19681f28 # v1.23.1
+        with:
+          version-file: pnpm-workspace.yaml
+          node-version: lts
+          cache: false
+          run-install: true
+      - name: Build
+        run: vp run build
+      - name: Measure
+        run: |
+          node --experimental-strip-types bench/libraries/table.bench.ts --write | tee -a "$GITHUB_STEP_SUMMARY"
+          vp fmt docs/ARCHITECTURE.md
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: architecture
+          path: docs/ARCHITECTURE.md
+          retention-days: 7
+
+  propose:
+    needs: measure
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/trunk'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: architecture
+          path: docs
+      # A pull request still open from an earlier month is updated in place
+      - name: Open the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          branch=library-table
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -m "docs: measure the library comparison again" docs/ARCHITECTURE.md
+          git push --force "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" "$branch"
+          if [ "$(gh pr list --head "$branch" --state open --json number --jq length)" = 0 ]; then
+            gh pr create --base trunk --head "$branch" --assignee "$GITHUB_REPOSITORY_OWNER" \
+              --title "docs: measure the library comparison again" \
+              --body "The monthly run of \`vp run bench:libraries\` on a GitHub runner. The times move with the runner's CPU, which the table names; compare the ratios."
+          fi

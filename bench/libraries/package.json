@@ -1,0 +1,20 @@
+{
+  "$schema": "https://www.schemastore.org/package",
+  "name": "@thomasfosterau/effect-parse-libraries-bench",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A benchmark of effect-parse against other JavaScript parser libraries, each with its own JSON grammar",
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "@thomasfosterau/effect-parse": "workspace:*",
+    "@types/parsimmon": "catalog:",
+    "arcsecond": "catalog:",
+    "chevrotain": "catalog:",
+    "effect": "catalog:",
+    "ohm-js": "catalog:",
+    "parjs": "catalog:",
+    "parsimmon": "catalog:",
+    "peggy": "catalog:"
+  }
+}

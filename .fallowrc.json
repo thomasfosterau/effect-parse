@@ -24,6 +24,7 @@
     "test/**/*.test.ts",
     "test/**/*.types.ts",
     "bench/*.bench.ts",
+    "bench/libraries/*.bench.ts",
     "examples/*.ts",
     "vite.config.ts",
     "scripts/check-dist.mjs",

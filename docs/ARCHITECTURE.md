@@ -80,19 +80,10 @@ The lints read the nodes, as the model leaves out what they need. `NullableRepea
 
 ### Against other JavaScript parser libraries
 
-The same JSON documents (pretty-printed records), each library's grammar written in its own idiom, Node 22, the median over three processes of the best of 15–25 interleaved runs:
+`vp run bench:libraries` times this package and other libraries on the same JSON documents (pretty-printed records), each library's grammar written in its own idiom (`bench/libraries`). Each time is the median over three processes of the best of 15–25 interleaved runs, with its ratio to `JSON.parse`. A monthly workflow measures again on a GitHub runner and proposes the new table.
 
-| Parser                              | 1 KB            | 60 KB          | 600 KB         |
-| ----------------------------------- | --------------- | -------------- | -------------- |
-| `JSON.parse`                        | 3.5 µs          | 0.17 ms        | 1.70 ms        |
-| effect-parse `json-fast.ts`, JIT    | 8.6 µs (2.5×)   | 0.43 ms (2.5×) | 4.38 ms (2.6×) |
-| effect-parse `json.ts`, JIT         | 13.3 µs (3.8×)  | 0.70 ms (4.1×) | 7.17 ms (4.2×) |
-| Chevrotain 11                       | 30.6 µs (8.7×)  | 1.71 ms (10×)  | 22.2 ms (13×)  |
-| effect-parse `json.ts`, interpreted | 55.4 µs (16×)   | 2.93 ms (17×)  | 31.2 ms (18×)  |
-| Peggy 4                             | 66.5 µs (19×)   | 3.40 ms (20×)  | 37.3 ms (22×)  |
-| Parsimmon 1.18                      | 163 µs (46×)    | 8.54 ms (50×)  | 88.6 ms (52×)  |
-| Parjs 1.3                           | 182 µs (52×)    | 8.78 ms (51×)  | 109 ms (64×)   |
-| Ohm 17                              | 1.84 ms (526×)  | 138 ms (801×)  | 1.59 s (938×)  |
-| Arcsecond 5                         | 7.12 ms (2034×) | —              | —              |
+<!-- library-table -->
 
-Arcsecond is quadratic in the input, so it is timed on the small document only.
+<!-- /library-table -->
+
+Arcsecond is quadratic in the input, so it is timed on the small document only. The machine differs from run to run, so compare the ratios, not the times, with an older table.
