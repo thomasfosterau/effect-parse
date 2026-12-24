@@ -18,7 +18,7 @@ export interface Row {
   readonly ratio: number
 }
 
-const median = (values: ReadonlyArray<number>): number => {
+export const median = (values: ReadonlyArray<number>): number => {
   const sorted = Arr.sort(values, Order.Number)
   const at = (i: number) => Option.getOrElse(Arr.get(sorted, i), () => NaN)
   const middle = sorted.length >> 1

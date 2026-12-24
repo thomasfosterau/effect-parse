@@ -80,19 +80,25 @@ The lints read the nodes, as the model leaves out what they need. `NullableRepea
 
 ### Against other JavaScript parser libraries
 
-The same JSON documents (pretty-printed records), each library's grammar written in its own idiom, Node 22, the median over three processes of the best of 15–25 interleaved runs:
+`vp run bench:libraries` times this package and other libraries on the same JSON documents (pretty-printed records), each library's grammar written in its own idiom (`bench/libraries`). Each time is the median over three processes of the best of 15–25 interleaved runs, with its ratio to `JSON.parse`. A monthly workflow measures again on a GitHub runner and proposes the new table.
 
-| Parser                              | 1 KB            | 60 KB          | 600 KB         |
-| ----------------------------------- | --------------- | -------------- | -------------- |
-| `JSON.parse`                        | 3.5 µs          | 0.17 ms        | 1.70 ms        |
-| effect-parse `json-fast.ts`, JIT    | 8.6 µs (2.5×)   | 0.43 ms (2.5×) | 4.38 ms (2.6×) |
-| effect-parse `json.ts`, JIT         | 13.3 µs (3.8×)  | 0.70 ms (4.1×) | 7.17 ms (4.2×) |
-| Chevrotain 11                       | 30.6 µs (8.7×)  | 1.71 ms (10×)  | 22.2 ms (13×)  |
-| effect-parse `json.ts`, interpreted | 55.4 µs (16×)   | 2.93 ms (17×)  | 31.2 ms (18×)  |
-| Peggy 4                             | 66.5 µs (19×)   | 3.40 ms (20×)  | 37.3 ms (22×)  |
-| Parsimmon 1.18                      | 163 µs (46×)    | 8.54 ms (50×)  | 88.6 ms (52×)  |
-| Parjs 1.3                           | 182 µs (52×)    | 8.78 ms (51×)  | 109 ms (64×)   |
-| Ohm 17                              | 1.84 ms (526×)  | 138 ms (801×)  | 1.59 s (938×)  |
-| Arcsecond 5                         | 7.12 ms (2034×) | —              | —              |
+<!-- library-table -->
 
-Arcsecond is quadratic in the input, so it is timed on the small document only.
+Node 26.15.1, INTEL(R) XEON(R) PLATINUM 8573C:
+
+| Parser                              | 1 KB            | 60 KB           | 600 KB         |
+| ----------------------------------- | --------------- | --------------- | -------------- |
+| `JSON.parse`                        | 4.76 µs         | 0.164 ms        | 1.51 ms        |
+| effect-parse `json-fast.ts`, JIT    | 11.0 µs (2.3×)  | 0.397 ms (2.4×) | 4.06 ms (2.7×) |
+| effect-parse `json.ts`, JIT         | 13.9 µs (2.9×)  | 0.537 ms (3.3×) | 5.43 ms (3.6×) |
+| Chevrotain 13.6.0                   | 32.9 µs (6.9×)  | 1.26 ms (7.7×)  | 17.6 ms (12×)  |
+| Peggy 5.1.1                         | 62.4 µs (13×)   | 3.27 ms (20×)   | 32.4 ms (21×)  |
+| effect-parse `json.ts`, interpreted | 62.4 µs (13×)   | 2.57 ms (16×)   | 26.2 ms (17×)  |
+| Parsimmon 1.18.1                    | 0.200 ms (42×)  | 7.75 ms (47×)   | 74.9 ms (50×)  |
+| Parjs 1.3.9                         | 0.326 ms (68×)  | 13.0 ms (79×)   | 145 ms (96×)   |
+| Ohm 17.5.0                          | 2.56 ms (537×)  | 131 ms (797×)   | 1.36 s (898×)  |
+| Arcsecond 5.0.0                     | 11.3 ms (2378×) | —               | —              |
+
+<!-- /library-table -->
+
+Arcsecond is quadratic in the input, so it is timed on the small document only. The machine differs from run to run, so compare the ratios, not the times, with an older table.
