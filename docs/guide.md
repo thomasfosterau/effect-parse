@@ -35,6 +35,7 @@ Every module is available from the root entry as a namespace, and also on its ow
 - [Writing parsers](#writing-parsers)
 - [Running parsers](#running-parsers)
 - [Compiled parsers](#compiled-parsers)
+- [Describing and checking grammars](#describing-and-checking-grammars)
 - [Errors](#errors)
 - [Streaming and partial input](#streaming-and-partial-input)
 - [Services](#services)
@@ -336,6 +337,49 @@ Some ways of writing a grammar compile to faster code than others:
 - Write the end of a run as `Token.takeTill` of one to three characters (`Token.takeTill('"')`, `Token.takeTill(",\r\n")`), not as a predicate: on string input, compiled code finds the end with `indexOf`, up to 9 times as fast on long runs.
 
 [`json-fast.ts`](../examples/json-fast.ts) is the JSON example written this way; it runs records-heavy documents about 1.5 times as fast as [`json-text.ts`](../examples/json-text.ts).
+
+## Describing and checking grammars
+
+Combinators record what they are made of, and the `Grammar` module reads that back without running the parser. `Grammar.toEbnf` writes a grammar as EBNF, for documentation or for a review of what changed:
+
+```ts
+import { Ascii, Grammar, Parser, Token } from "@thomasfosterau/effect-parse"
+
+type List = ReadonlyArray<number | List>
+const list: Parser.Parser<List, string> = Parser.rule("list", () =>
+  Parser.delimited(Token.literal("["), Parser.separated(item, Token.literal(",")), Token.literal("]"))
+)
+const item = Parser.alt(list, Ascii.decUint).pipe(Parser.named("item"))
+
+Grammar.toEbnf(list)
+// list    ::= "[" (item ("," item)*)? "]"
+// item    ::= list | decUint
+// decUint ::= [0-9]+
+```
+
+The rules are the parsers named with `Parser.named`, `Parser.rule` or `Syntax.node`, and those that a `Parser.suspend` stands for. `{ dialect: "iso" }` writes ISO/IEC 14977 instead of the W3C's notation. What a function hides can't be described: the body of `make` or `gen`, what `flatMap` continues with, and what a `filter` accepts are comments that say so, such as `/* only isFinite */`.
+
+`Grammar.describe` returns the same grammar as data, for tools of your own, and `Grammar.toRailroad` lays it out as railroad diagrams, in plain JSON for a renderer to draw. These are the diagrams of [`json.ts`](../examples/json.ts), drawn by [railroad-diagrams](https://github.com/tabatkins/railroad-diagrams) with the few lines in [`railroad.ts`](../examples/railroad.ts):
+
+![Railroad diagrams of the rules of the JSON example: json, ws, value, float, string, array, object and member](json-grammar.svg)
+
+`Grammar.lint` finds likely mistakes, so a test can check that there are none:
+
+```ts
+const operator = Parser.alt(Token.literal("="), Token.literal("==")).pipe(Parser.named("operator"))
+
+Grammar.lint(operator)
+// [{ _tag: "ShadowedAlternative", rule: "operator", index: 1, by: 0 }]
+```
+
+| Lint | Finds |
+| --- | --- |
+| `ShadowedAlternative` | an alternative that never matches, as an earlier one matches wherever it would |
+| `NullableRepeat` | a repetition of something that can match without consuming input, which fails when that happens |
+| `LeftRecursion` | a parser that reaches itself through `suspend` before consuming input; `Parser.rule` allows it |
+| `UnnamedRule` | a recursive parser with no name, `expected` or `context`, which errors can't name |
+
+It reports only what is certain from the grammar's shape, so it can miss mistakes that depend on what a function does.
 
 ## Errors
 
@@ -734,6 +778,7 @@ On a 0.58 M-character JSON document (`vp run bench:syntax`), building the tree t
 | `Bits` | `bits`, `bytes`, `take`, `takeBig`, `pattern`, `bool` | `binary::bits` / `bits` |
 | `Expression` | Pratt parser with prefix, postfix and infix operators | `combinator::expression` / `nom-language::precedence` |
 | `Compiler` | `jit`, `closure`: [compiled parsers](#compiled-parsers) | — |
+| `Grammar` | `describe`, `toEbnf`, `toRailroad`, `lint`: [grammars as data, EBNF and diagrams](#describing-and-checking-grammars) | — |
 | `ParseError` | the error type, `lineColumn`, `formatExpected` | `error` |
 | `ParserStream` | `parseMany`, `parseAll` over Effect `Stream`s | `Partial` / `streaming` |
 | `ParserSchema` | `make`: a `Schema` from a parser; `toParser`, `toPrinter`, `fromSchema`, `annotate`: a parser and printer from an annotated `Schema` | — |
@@ -800,6 +845,7 @@ The `Nom` module provides the nom names directly, with nom's argument orders, fo
 - [`png.ts`](../examples/png.ts): the chunks of a PNG file, read and written with one `BinaryCodec`
 - [`sexpr.ts`](../examples/sexpr.ts): s-expressions with typed evaluation errors
 - [`jq.ts`](../examples/jq.ts): a subset of [jq](https://jqlang.org): its filter language with the Pratt parser and its JSON input with the compiled `json-fast.ts` grammar, behind an `effect/cli` command in [`jq-cli.ts`](../examples/jq-cli.ts); `vp run bench:jq` races it against the real `jq`
+- [`railroad.ts`](../examples/railroad.ts): draws any grammar as railroad diagrams, from `Grammar.toRailroad`
 - [`json-syntax.ts`](../examples/json-syntax.ts): JSON as a syntax tree for editors, with fields, `ERROR` nodes for malformed elements, and incremental reparsing (tested in [`test/Syntax.test.ts`](../test/Syntax.test.ts))
 
 `vp run bench` (from a clone) compares the JSON examples, on each encoding, with `JSON.parse`.

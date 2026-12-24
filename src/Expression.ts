@@ -38,7 +38,7 @@ import * as P from "effect/Predicate"
 import type { Input, State } from "./Input.js"
 import { Fail } from "./Input.js"
 import type { Parser } from "./Parser.js"
-import { combinator } from "./Parser.js"
+import { described } from "./Parser.js"
 
 /** A parser's step, interpreted or compiled. */
 type Step = (state: State<any>) => unknown
@@ -264,5 +264,10 @@ export const make = <A, E, R, I extends Input, const Ops extends ReadonlyArray<O
     }
     return (state: State<any>) => expr(state, 0)
   }
-  return combinator(parsers, build, "expression")
+  return described(build(parsers.map((p) => p.step)), "expression", {
+    _tag: "Combinator",
+    parsers,
+    build,
+    operators: { prefix: prefixes.length, postfix: postfixes.length }
+  })
 }

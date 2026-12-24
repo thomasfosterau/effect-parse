@@ -27,6 +27,7 @@ Parsers are Effect values: pipeable with dual APIs (`Parser.map(p, f)` and `p.pi
 | `Text`, `Encoding` | Unicode text in any encoding |
 | `Expression` | Pratt / precedence-climbing parsing (nom-language's `precedence`) |
 | `Compiler` | Opt-in compilation: `jit`, `closure` and `wasm` |
+| `Grammar` | A grammar as data, EBNF and railroad diagrams, and lints |
 | `ParserStream` | Parsing Effect `Stream`s and web streams as they arrive |
 | `ParserSchema` | Parsers and printers derived from annotated `Schema`s |
 | `Syntax` | Concrete syntax trees and incremental reparsing |
@@ -65,6 +66,12 @@ In partial mode a parser only succeeds on what it has seen: anything that would 
 ## Parsers from schemas
 
 `ParserSchema.toParser` and `toPrinter` derive a parser and its printer from an Effect `Schema`, as `Schema.toEquivalence` derives an equivalence: a walk over the AST that reads a node's annotation first, then falls back on its tag. The parser returns the schema's type with its checks and transformations applied, decoding each transformation once on its own node. Derived parsers are built from public combinators, so they compile.
+
+## Grammar introspection
+
+`Grammar` reads the descriptions that the compilers use. `internal/grammar/rules.ts` decides which parsers are rules (those the user named, and those a `suspend` stands for) and names them; `describe.ts` turns their nodes into the public model, which the EBNF and railroad printers write. The model is of the language alone, so mapping and error combinators vanish, and what a function hides is an explicit `Opaque` or `Restricted` term.
+
+The lints read the nodes, as the model leaves out what they need. `NullableRepeat` and `LeftRecursion` use the search of `internal/leftmost.ts`. `ShadowedAlternative` (`shadow.ts`) compares the first few tokens each alternative can begin with, rather than the compilers' first sets, which hold one unit and depend on the input kind. Both sides of the comparison err towards reporting nothing.
 
 ## Performance
 

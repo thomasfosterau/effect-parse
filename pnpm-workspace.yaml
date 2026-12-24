@@ -42,6 +42,8 @@ catalog:
   "@enfect/oxlint": ^0.10.0
   effect: 4.1.5
   fallow: 3.48.0
+  # Draws `Grammar.toRailroad`'s output in examples/railroad.ts, for the guide.
+  railroad-diagrams: ^4.0.0
   rolldown: ^1.2.14
   # TS6 for JS-API consumers (the language service, `vp pack`'s declarations);
   # TS7 (`@typescript/native`, bin `tsc`) type-checks and must match @effect/tsgo.

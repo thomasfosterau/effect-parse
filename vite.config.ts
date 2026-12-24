@@ -168,14 +168,15 @@ export default defineConfig({
       // The step functions switch on `state.inputKind` once per input
       // position: `Match.value` there took 100.6 ms per million positions
       // against 4.84 ms for the `switch` (21x; Node 22). The compilers,
-      // `children` and the left-recursion search dispatch exhaustively over the ~55-member `Node` union,
-      // which tsc checks for exhaustiveness; the hand-fused benchmark parser
+      // `children`, the left-recursion search and the grammar descriptions dispatch
+      // exhaustively over the ~55-member `Node` union, which tsc checks for exhaustiveness; the hand-fused benchmark parser
       // is the plain-JavaScript reference the compilers are measured against.
       {
         files: [
           "src/internal/compiler/**",
           "src/internal/node.ts",
           "src/internal/leftmost.ts",
+          "src/internal/grammar/**",
           "src/internal/tokens.ts",
           "src/Input.ts",
           "src/Token.ts",

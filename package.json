@@ -42,6 +42,10 @@
       "types": "./dist/Parser.d.ts",
       "default": "./dist/Parser.js"
     },
+    "./Grammar": {
+      "types": "./dist/Grammar.d.ts",
+      "default": "./dist/Grammar.js"
+    },
     "./Compiler": {
       "types": "./dist/Compiler.d.ts",
       "default": "./dist/Compiler.js"
@@ -133,6 +137,7 @@
     "alchemy": "catalog:",
     "effect": "catalog:",
     "fallow": "catalog:",
+    "railroad-diagrams": "catalog:",
     "rolldown": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",

@@ -1,3 +1,5 @@
+import * as Arr from "effect/Array"
+import * as Order from "effect/Order"
 import * as P from "effect/Predicate"
 import * as Result from "effect/Result"
 import type { Input, State } from "../Input.js"
@@ -125,7 +127,7 @@ const compileToken = (u: unknown): ((token: unknown) => boolean) => {
  * number), so string inputs can call it without allocating a string per
  * character.
  */
-const CodePointPredicate: unique symbol = /*#__PURE__*/ Symbol.for("effect-parse/CodePointPredicate")
+export const CodePointPredicate: unique symbol = /*#__PURE__*/ Symbol.for("effect-parse/CodePointPredicate")
 
 /**
  * The code points accepted by a predicate, as sorted, disjoint, inclusive
@@ -152,6 +154,56 @@ export const codePointPredicate = <F extends (c: never) => boolean>(
   marked[CodePointPredicate] = true
   if (ranges !== undefined) marked[PredicateRanges] = ranges
   return f
+}
+
+/** The code point ranges of a token set, or `undefined` if it has an unknown predicate. */
+export const rangesOf = (set: unknown): Array<[number, number]> | undefined => {
+  const out: Array<[number, number]> = []
+  const add = (u: unknown): boolean => {
+    if (P.isString(u)) {
+      for (const c of u) {
+        const cp = firstCodePoint(c)
+        out.push([cp, cp])
+      }
+      return true
+    }
+    if (P.isNumber(u)) {
+      out.push([u, u])
+      return true
+    }
+    if (u instanceof Uint8Array) {
+      for (const b of u) out.push([b, b])
+      return true
+    }
+    if (isRange(u)) {
+      out.push([toCode(u.from), toCode(u.to)])
+      return true
+    }
+    if (P.isFunction(u)) {
+      // SAFETY: `codePointPredicate` is the only writer of `PredicateRanges`, and it stores the
+      // predicate's sorted inclusive code point ranges there (or nothing)
+      const r = (u as { readonly [PredicateRanges]?: ReadonlyArray<readonly [number, number]> | undefined })[
+        PredicateRanges
+      ]
+      if (r === undefined) return false
+      for (const [a, b] of r) out.push([a, b])
+      return true
+    }
+    if (Array.isArray(u)) return u.every(add)
+    return false
+  }
+  if (!add(set)) return undefined
+  const merged: Array<[number, number]> = []
+  for (const [a, b] of Arr.sort(
+    out,
+    Order.mapInput(Order.Number, (range: readonly [number, number]) => range[0])
+  )) {
+    if (b < a) continue
+    const last = merged[merged.length - 1]
+    if (last !== undefined && a <= last[1] + 1) last[1] = Math.max(last[1], b)
+    else merged.push([a, b])
+  }
+  return merged
 }
 
 /**

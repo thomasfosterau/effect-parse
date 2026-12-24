@@ -242,6 +242,9 @@ catalogs:
     fallow:
       specifier: 3.48.0
       version: 3.48.0
+    railroad-diagrams:
+      specifier: ^4.0.0
+      version: 4.0.0
     rolldown:
       specifier: ^1.2.14
       version: 1.3.3
@@ -341,6 +344,9 @@ importers:
       fallow:
         specifier: 'catalog:'
         version: 3.48.0
+      railroad-diagrams:
+        specifier: 'catalog:'
+        version: 4.0.0
       rolldown:
         specifier: 'catalog:'
         version: 1.3.3
@@ -569,6 +575,21 @@ packages:
   '@changesets/write@1.0.1':
     resolution: {integrity: sha512-q/ThtP9gcnEP6xlv7LrY26C2mHqdGBti/MmOVngt/M/oIGYkssmQGxPK9WzBNt2juVcH/vml2WQ+ra8LXYOTaA==}
     engines: {node: ^22.11 || ^24 || >=26}
+
+  '@chevrotain/cst-dts-gen@13.6.0':
+    resolution: {integrity: sha512-2fmifvB05Vn6xYt/SRk4ouc4xLd8rTK+gMayssrdPtaH5RGAwJ/Cp7WLYGUNgpa4YpsP2dMurVPI5hDSBawOOw==}
+
+  '@chevrotain/gast@13.6.0':
+    resolution: {integrity: sha512-HN8qo/uK2lEYBrWrzoaTcBhvvvXtOhNNOyfj8qWAp6rH+XSQgJ72Daq1fuB9y+w93qnzjViDxyGNIzW+Fbol1g==}
+
+  '@chevrotain/regexp-to-ast@13.6.0':
+    resolution: {integrity: sha512-Vrn8SSPDom0QLIHddW+/AtVwKUcNl4cIArOjbgdNZeyqQFgLm8KRX6M88NBKio8H6WhX7Fzo66/iLwtqUUR5XQ==}
+
+  '@chevrotain/types@13.6.0':
+    resolution: {integrity: sha512-2Z+/jr7bGwD4hEX5O+Of/wJsWC0DIA/SOum3V9yZ2FVUDgKWh5KO+f/xskVRS81wihm343ee10Ome4aHu2WmCQ==}
+
+  '@chevrotain/utils@13.6.0':
+    resolution: {integrity: sha512-J5O9lF0h3mBaoKCUn01XulbT8lNSPSnH2ve7gXapXYKbKXOgKy16fuxTXk+Oz4+MA2Oq/1pjzHSDDHyPLSgEXg==}
 
   '@clack/core@1.5.1':
     resolution: {integrity: sha512-iHTrHA8MtVuLl2TfZySmcKv1qO2PoyC9Z7pfSDozEuV5vtY3/wcOPKJXlqJ5Oq2Cx5DDGQGAMVx6HZfRRoVEbQ==}
@@ -2288,6 +2309,10 @@ packages:
     resolution: {integrity: sha512-/Ce6KNm3vIbWdMlNna6RVIZ/ICQxnJxCicet5LBKK9ZffBkqzDw0xh9EiKSljdRtiIQ1S1z4YgcscUUGzNCWrA==}
     engines: {node: '>=22'}
 
+  chevrotain@13.6.0:
+    resolution: {integrity: sha512-8414ikRS/PGlnH+bG4bff9AFvxcbcN3nTCAp+jDQa7PLFDSKZq4E09Cr2jI6Gct9Gi1xFnv7KSDuQrjT2Vkwzg==}
+    engines: {node: '>=22.0.0'}
+
   chokidar@5.0.0:
     resolution: {integrity: sha512-TQMmc3w+5AxjpL8iIiwebF73dRDF4fBIieAqGn9RGCWaEVwQ6Fb2cGe31Yns0RRIzii5goJ1Y7xbMwo1TxMplw==}
     engines: {node: '>= 20.19.0'}
@@ -2501,6 +2526,9 @@ packages:
 
   jsonc-parser@3.3.1:
     resolution: {integrity: sha512-HUgH65KyejrUFPvHFPbqOY0rsFip3Bo5wb4ngvdi1EpCYWUQDC5V+Y7mZws+DLkr4M//zQJoanu1SP+87Dv1oQ==}
+
+  kdljs@0.3.1:
+    resolution: {integrity: sha512-8w+bdrqDHkyF2XP7RSvz3EWN4UVFM4L8cKUKLCuRXalJ/g32ZZC4qoia8it7Bx1qz5UdYFD5rU1DW86U8uABhg==}
 
   kind-of@3.2.2:
     resolution: {integrity: sha512-NOW9QQXMoZGg/oqnVNoNTTIFEIid1627WCffUBJEdMxYApq7mNE7CpzucIPc+ZQg25Phej7IJSmX3hO+oblOtQ==}
@@ -2754,6 +2782,11 @@ packages:
 
   process-nextick-args@2.0.1:
     resolution: {integrity: sha512-3ouUOpQhtgrbOa17J7+uxOTpITYWaGP7/AhoR3+A+/1e9skrzelGi/dXzEYyvbxubEF6Wn2ypscTKiKJFFn1ag==}
+
+  railroad-diagrams@4.0.0:
+    resolution: {integrity: sha512-ghqy1mYndTZ8VGp6nwlMWwaF8We71zZXhJ5bf9I7hrPCtBzzzu0F9l3sv3hhbyn0StVHOZ+0WpdDvbJABlJcCA==}
+    engines: {node: '>=18'}
+    hasBin: true
 
   randomatic@3.1.1:
     resolution: {integrity: sha512-TuDE5KxZ0J461RVjrJZCJc+J+zCkTb1MbH9AQUq68sMhOMcy9jLcb3BrZKgp9q9Ncltdg4QVqWrH02W2EFFVYw==}
@@ -3302,6 +3335,21 @@ snapshots:
       '@changesets/format': 0.1.2
       '@changesets/types': 7.0.0
       human-id: 4.2.2
+
+  '@chevrotain/cst-dts-gen@13.6.0':
+    dependencies:
+      '@chevrotain/gast': 13.6.0
+      '@chevrotain/types': 13.6.0
+
+  '@chevrotain/gast@13.6.0':
+    dependencies:
+      '@chevrotain/types': 13.6.0
+
+  '@chevrotain/regexp-to-ast@13.6.0': {}
+
+  '@chevrotain/types@13.6.0': {}
+
+  '@chevrotain/utils@13.6.0': {}
 
   '@clack/core@1.5.1':
     dependencies:
@@ -4428,6 +4476,14 @@ snapshots:
 
   chalk@6.0.1: {}
 
+  chevrotain@13.6.0:
+    dependencies:
+      '@chevrotain/cst-dts-gen': 13.6.0
+      '@chevrotain/gast': 13.6.0
+      '@chevrotain/regexp-to-ast': 13.6.0
+      '@chevrotain/types': 13.6.0
+      '@chevrotain/utils': 13.6.0
+
   chokidar@5.0.0:
     dependencies:
       readdirp: 5.1.1
@@ -4640,6 +4696,10 @@ snapshots:
       esprima: 4.0.1
 
   jsonc-parser@3.3.1: {}
+
+  kdljs@0.3.1:
+    dependencies:
+      chevrotain: 13.6.0
 
   kind-of@3.2.2:
     dependencies:
@@ -4867,6 +4927,10 @@ snapshots:
       react-is: 17.0.2
 
   process-nextick-args@2.0.1: {}
+
+  railroad-diagrams@4.0.0:
+    dependencies:
+      kdljs: 0.3.1
 
   randomatic@3.1.1:
     dependencies:

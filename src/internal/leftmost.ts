@@ -17,7 +17,8 @@ import { isEmptyUnits } from "./text.js"
 
 import { at as arrayAt } from "./array.js"
 
-const maxVisited = 5_000
+/** How many parsers of a grammar are looked at. */
+export const maxVisited = 5_000
 
 /** A left-recursive rule, and the rules it goes through to reach itself. */
 export interface Loop {
@@ -26,7 +27,8 @@ export interface Loop {
 }
 
 /** The parser a `Suspend` stands for: a rule's body, not what the rule compiles to. */
-const bodyOf = (node: NodeOf<"Suspend">): ParserLike => (node.rule === undefined ? node.resolve() : node.rule.body())
+export const bodyOf = (node: NodeOf<"Suspend">): ParserLike =>
+  node.rule === undefined ? node.resolve() : node.rule.body()
 
 /** The name of the parser a `suspend` stands for. */
 export const nameOf = (p: ParserLike): string => labelOf(p) ?? "suspend"
@@ -84,7 +86,11 @@ class Search {
   /** Whether an opaque parser was met, or the search gave up. */
   uncertain = false
 
-  constructor(readonly cautious: boolean) {}
+  constructor(
+    readonly cautious: boolean,
+    /** Whether to take a parser whose output is checked (`filter`, `tryMap`) to reject what it reads from nothing. */
+    private readonly checksReject: boolean = false
+  ) {}
 
   /** Counts a parser; `false` once there are too many. */
   private visit(): boolean {
@@ -97,7 +103,7 @@ class Search {
    * Whether `p` can succeed without consuming input: the least fixpoint,
    * reached by evaluating again until no more parsers turn out to be able to.
    */
-  private isNullable(p: ParserLike): boolean {
+  isNullable(p: ParserLike): boolean {
     let known: number
     do {
       known = this.empties.size
@@ -113,9 +119,20 @@ class Search {
     if (this.visiting.has(node)) return false
     this.visiting.add(node)
     if (!this.visit()) return this.cautious
-    const empty = this.compute(node)
+    const empty = !this.rejects(node) && this.compute(node)
     if (empty) this.empties.add(node)
     return empty
+  }
+
+  /** Whether `node` checks what its parser gave, so might not accept what it gives for nothing. */
+  private rejects(node: Node): boolean {
+    return (
+      this.checksReject &&
+      (P.isTagged(node, "TryMap") ||
+        P.isTagged(node, "FilterMap") ||
+        P.isTagged(node, "MapOrFail") ||
+        P.isTagged(node, "Filter"))
+    )
   }
 
   private compute(node: Node): boolean {
@@ -201,7 +218,7 @@ class Search {
    * The shortest way from `target` back to itself without consuming input,
    * as the names of the rules and `suspend`ed parsers on it.
    */
-  loop(target: Node, name: string): ReadonlyArray<string> | undefined {
+  loop(target: Node, name: string, options: LoopOptions = byLabel): ReadonlyArray<string> | undefined {
     const seen = new Set<Node>()
     // Breadth first: `queue` grows while it is read
     const queue: Array<Step> = [{ node: target, path: [name] }]
@@ -209,15 +226,26 @@ class Search {
       for (const p of this.leftmost(node)) {
         const child = nodeOf(p)
         if (child === target) return [...path, name]
-        if (seen.has(child) || !this.visit()) continue
+        if (seen.has(child) || (options.outsideRules && isRule(child)) || !this.visit()) continue
         seen.add(child)
-        const label = labelOn(node, child, p)
+        const label = labelOn(node, child, p, options.nameOf)
         queue.push({ node: child, path: label === undefined ? path : [...path, label] })
       }
     }
     return undefined
   }
 }
+
+/** How to search for loops. */
+interface LoopOptions {
+  readonly nameOf: (p: ParserLike) => string
+  /** Whether to leave out the loops through a `Parser.rule`, which stops them. */
+  readonly outsideRules: boolean
+}
+
+const byLabel: LoopOptions = { nameOf, outsideRules: false }
+
+const isRule = (node: Node): boolean => P.isTagged(node, "Suspend") && node.rule !== undefined
 
 /** A parser on the way back to a rule, and the names on the way to it. */
 interface Step {
@@ -229,9 +257,9 @@ interface Step {
  * What a path calls `child`, the node of `p`, reached from `node`: a rule
  * names itself, and so does what a `suspend` stands for, unless that is a rule.
  */
-const labelOn = (node: Node, child: Node, p: ParserLike): string | undefined => {
+const labelOn = (node: Node, child: Node, p: ParserLike, name: LoopOptions["nameOf"]): string | undefined => {
   if (P.isTagged(child, "Suspend")) return child.rule?.name
-  return P.isTagged(node, "Suspend") && node.rule === undefined ? nameOf(p) : undefined
+  return P.isTagged(node, "Suspend") && node.rule === undefined ? name(p) : undefined
 }
 
 /** Whether a rule may re-enter itself where it starts. */
@@ -241,7 +269,7 @@ export const mayGrow = (rule: NodeOf<"Suspend">): boolean => {
 }
 
 /** The nodes reachable from `root`, in the order they are written, up to {@link maxVisited}. */
-const reachable = (root: ParserLike): ReadonlySet<Node> => {
+export const reachable = (root: ParserLike): ReadonlySet<Node> => {
   const seen = new Set<Node>()
   const stack = [root]
   for (let p = stack.pop(); p !== undefined && seen.size < maxVisited; p = stack.pop()) {
@@ -255,23 +283,33 @@ const reachable = (root: ParserLike): ReadonlySet<Node> => {
 }
 
 /** The rule a `Suspend` stands for, and its name: a `Parser.rule` itself, or the parser a `suspend` gives. */
-const targetOf = (node: NodeOf<"Suspend">): readonly [target: Node, name: string] => {
+const targetOf = (node: NodeOf<"Suspend">, name: LoopOptions["nameOf"]): readonly [target: Node, name: string] => {
   if (node.rule !== undefined) return [node, node.rule.name]
   const body = node.resolve()
-  return [nodeOf(body), nameOf(body)]
+  return [nodeOf(body), name(body)]
 }
 
 /** The left-recursive rules and `suspend`ed parsers reachable from `root`. */
 export const loops = (root: ParserLike): ReadonlyArray<Loop> => loopsAmong(reachable(root))
 
-const loopsAmong = (nodes: ReadonlySet<Node>): ReadonlyArray<Loop> => {
+/**
+ * The loops that recurse forever: those that no `Parser.rule` takes part in.
+ * `name` names the parsers a `suspend` stands for.
+ */
+export const endlessLoops = (root: ParserLike, name: (p: ParserLike) => string): ReadonlyArray<Loop> =>
+  loopsAmong(reachable(root), { nameOf: name, outsideRules: true })
+
+/** Whether `p` is known to be able to succeed without consuming input. */
+export const matchesEmpty = (p: ParserLike): boolean => new Search(false, true).isNullable(p)
+
+const loopsAmong = (nodes: ReadonlySet<Node>, options: LoopOptions = byLabel): ReadonlyArray<Loop> => {
   const targets = new Map<Node, string>()
-  for (const node of nodes) if (P.isTagged(node, "Suspend")) targets.set(...targetOf(node))
+  for (const node of nodes) if (P.isTagged(node, "Suspend")) targets.set(...targetOf(node, options.nameOf))
   const out: Array<Loop> = []
   for (const [target, rule] of targets) {
     // A `suspend` of a rule, or of another `suspend`, is listed as what that stands for
-    if (P.isTagged(target, "Suspend") && target.rule === undefined) continue
-    const path = new Search(false).loop(target, rule)
+    if (P.isTagged(target, "Suspend") && (target.rule === undefined || options.outsideRules)) continue
+    const path = new Search(false).loop(target, rule, options)
     if (path !== undefined) out.push({ rule, path })
   }
   return out
