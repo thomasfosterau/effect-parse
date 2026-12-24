@@ -26,7 +26,7 @@ import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import type * as Types from "effect/Types"
 import type { Encoding } from "./Encoding.js"
-import type { ErrMode, Failure, Input } from "./Input.js"
+import type { Failure, Input } from "./Input.js"
 import * as diagnostics from "./internal/diagnostics.js"
 import * as text from "./internal/text.js"
 
@@ -40,76 +40,10 @@ import { at as arrayAt, byteAt, numberAt } from "./internal/array.js"
  * `"LeftRecursion"` is a parser that reaches itself without consuming
  * input, where only `Parser.rule` allows it.
  *
- * @since 0.1.0
- * @category models
+ * @since 0.9.1
+ * @category schemas
  */
-export type ErrorKind =
-  | "Alpha"
-  | "AlphaNumeric"
-  | "Alt"
-  | "Assert"
-  | "Bits"
-  | "Complete"
-  | "CrLf"
-  | "Digit"
-  | "Dispatch"
-  | "Eof"
-  | "Escaped"
-  | "Fail"
-  | "Float"
-  | "HexDigit"
-  | "Incomplete"
-  | "LeftRecursion"
-  | "LineEnding"
-  | "Literal"
-  | "Many"
-  | "MultiSpace"
-  | "NoneOf"
-  | "Not"
-  | "OctDigit"
-  | "OneOf"
-  | "Permutation"
-  | "Separated"
-  | "Slice"
-  | "Space"
-  | "Take"
-  | "TakeUntil"
-  | "TakeWhile"
-  | "Token"
-  | "TooDeep"
-  | "Verify"
-
-/**
- * @since 0.1.0
- * @category type ids
- */
-export const TypeId = "~effect-parse/ParseError" as const
-
-/**
- * What a {@link ParseError} serialises as (`toJSON`): everything but the
- * input it was parsing and the encoding it was read in.
- *
- * @since 0.6.0
- * @category models
- */
-export interface ParseErrorJson<out E = never> {
-  readonly _tag: "ParseError"
-  /** The offset of the failure in the input. */
-  readonly offset: number
-  /** The 1-based line and column of the failure. */
-  readonly position: LineColumn
-  readonly kind: ErrorKind
-  readonly mode: ErrMode
-  readonly expected: ReadonlyArray<string>
-  readonly context: ReadonlyArray<string>
-  readonly cause: Option.Option<E>
-  readonly description: Option.Option<string>
-  /** The rendered message, which shows a bounded window of the input around the failure. */
-  readonly message: string
-}
-
-/** The kinds a {@link ParseError} can have, for its schema. */
-const errorKinds: ReadonlyArray<ErrorKind> = [
+export const ErrorKind = /*#__PURE__*/ Schema.Literals([
   "Alpha",
   "AlphaNumeric",
   "Alt",
@@ -144,7 +78,65 @@ const errorKinds: ReadonlyArray<ErrorKind> = [
   "Token",
   "TooDeep",
   "Verify"
-]
+])
+
+/**
+ * The kind of parser that produced an error, derived from {@link ErrorKind}.
+ *
+ * @since 0.1.0
+ * @category models
+ */
+export type ErrorKind = typeof ErrorKind.Type
+
+/**
+ * How a failure propagates (winnow's `ErrMode`, nom's `Err`).
+ *
+ * - `Backtrack`: recoverable; `alt`, `opt`, `repeat`, ... try something else.
+ * - `Cut`: unrecoverable; alternatives are not attempted.
+ * - `Incomplete`: a partial (streaming) input ran out; more data is needed.
+ *
+ * @since 0.9.1
+ * @category schemas
+ */
+export const ErrMode = /*#__PURE__*/ Schema.Literals(["Backtrack", "Cut", "Incomplete"])
+
+/**
+ * How a failure propagates (winnow's `ErrMode`, nom's `Err`), derived from
+ * {@link ErrMode}.
+ *
+ * @since 0.1.0
+ * @category failure
+ */
+export type ErrMode = typeof ErrMode.Type
+
+/**
+ * @since 0.1.0
+ * @category type ids
+ */
+export const TypeId = "~effect-parse/ParseError" as const
+
+/**
+ * What a {@link ParseError} serialises as (`toJSON`): everything but the
+ * input it was parsing and the encoding it was read in.
+ *
+ * @since 0.6.0
+ * @category models
+ */
+export interface ParseErrorJson<out E = never> {
+  readonly _tag: "ParseError"
+  /** The offset of the failure in the input. */
+  readonly offset: number
+  /** The 1-based line and column of the failure. */
+  readonly position: LineColumn
+  readonly kind: ErrorKind
+  readonly mode: ErrMode
+  readonly expected: ReadonlyArray<string>
+  readonly context: ReadonlyArray<string>
+  readonly cause: Option.Option<E>
+  readonly description: Option.Option<string>
+  /** The rendered message, which shows a bounded window of the input around the failure. */
+  readonly message: string
+}
 
 /**
  * The schema of a {@link LineColumn}.
@@ -217,9 +209,9 @@ export class ParseError<out E = never>
     /** The offset of the failure in the input. */
     offset: Schema.Int,
     /** The kind of parser that failed. */
-    kind: /*#__PURE__*/ Schema.Literals(errorKinds),
+    kind: /*#__PURE__*/ ErrorKind,
     /** How the error propagated before parsing stopped. */
-    mode: /*#__PURE__*/ Schema.Literals(["Backtrack", "Cut", "Incomplete"]),
+    mode: /*#__PURE__*/ ErrMode,
     /** Descriptions of what was expected at `offset`. */
     expected: /*#__PURE__*/ Schema.Array(Schema.String),
     /** Context labels (`Parser.context`), innermost first. */

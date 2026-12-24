@@ -202,3 +202,52 @@ describe("ParseError's optional fields are Options", () => {
     expect(described.description).toEqual(Option.some("no"))
   })
 })
+
+describe("ParseError's literal schemas are the source of its types", () => {
+  it("exports ErrorKind and ErrMode with every member", () => {
+    const kinds = [
+      "Alpha",
+      "AlphaNumeric",
+      "Alt",
+      "Assert",
+      "Bits",
+      "Complete",
+      "CrLf",
+      "Digit",
+      "Dispatch",
+      "Eof",
+      "Escaped",
+      "Fail",
+      "Float",
+      "HexDigit",
+      "Incomplete",
+      "LeftRecursion",
+      "LineEnding",
+      "Literal",
+      "Many",
+      "MultiSpace",
+      "NoneOf",
+      "Not",
+      "OctDigit",
+      "OneOf",
+      "Permutation",
+      "Separated",
+      "Slice",
+      "Space",
+      "Take",
+      "TakeUntil",
+      "TakeWhile",
+      "Token",
+      "TooDeep",
+      "Verify"
+    ]
+    kinds.forEach((kind) => {
+      expect(Schema.decodeUnknownSync(ParseError.ErrorKind)(kind)).toBe(kind)
+    })
+    ;["Backtrack", "Cut", "Incomplete"].forEach((mode) => {
+      expect(Schema.decodeUnknownSync(ParseError.ErrMode)(mode)).toBe(mode)
+    })
+    expect(() => Schema.decodeUnknownSync(ParseError.ErrorKind)("NotAKind")).toThrow(/Expected/)
+    expect(() => Schema.decodeUnknownSync(ParseError.ErrMode)("Paused")).toThrow(/Expected/)
+  })
+})
