@@ -6,7 +6,8 @@
  * commits run in alternating processes, in pairs whose order swaps, and a case
  * counts as slower only if its median ratio passes the threshold in two
  * separate batches of pairs. The second batch runs only if the first finds
- * something.
+ * something. Both run from sibling folders of one temporary directory: where a
+ * file is on disk changes how fast V8 runs it, by up to 10% for a short case.
  *
  * Run with `vp run bench:regressions`. Arguments, all optional:
  *
@@ -46,19 +47,36 @@ const accept = args.includes("--accept")
 const headDir = git("rev-parse", "--show-toplevel")
 const base = git("rev-parse", "--verify", `${option("base", () => git("merge-base", "origin/trunk", "HEAD"))}^{commit}`)
 
-/** Checks the base commit out into `dir`, builds it, and gives it this commit's benchmarks. */
-const prepare = (dir: string): void => {
-  git("worktree", "add", "--detach", dir, base)
+/** Checks `commit` out into `dir` and installs what it depends on. */
+const checkout = (dir: string, commit: string, ...manifests: ReadonlyArray<string>) => {
+  git("worktree", "add", "--detach", dir, commit)
+  for (const file of manifests) fs.copyFileSync(path.join(headDir, file), path.join(dir, file))
   const vp = (...rest: ReadonlyArray<string>) =>
     // The hooks are the shared repository's: an install in the worktree must not set them
     execFileSync("vp", rest, { cwd: dir, stdio: "inherit", env: { ...process.env, VP_GIT_HOOKS: "0" } })
   vp("install", "--frozen-lockfile")
-  vp("run", "build")
+  return vp
+}
+
+/** Gives a checkout the working tree's benchmarks. */
+const copyBenchmarks = (dir: string): void => {
   for (const folder of ["bench", "examples"]) {
     for (const file of fs.readdirSync(path.join(headDir, folder))) {
       if (file.endsWith(".ts")) fs.copyFileSync(path.join(headDir, folder, file), path.join(dir, folder, file))
     }
   }
+}
+
+const prepareBase = (dir: string): void => {
+  checkout(dir, base)("run", "build")
+  copyBenchmarks(dir)
+}
+
+/** A copy of the working tree, which is built already, uncommitted changes included. */
+const prepareHead = (dir: string): void => {
+  checkout(dir, "HEAD", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml")
+  fs.cpSync(path.join(headDir, "dist"), path.join(dir, "dist"), { recursive: true })
+  copyBenchmarks(dir)
 }
 
 const time = (dir: string, ...flags: ReadonlyArray<string>): Record<string, number> =>
@@ -71,12 +89,12 @@ const time = (dir: string, ...flags: ReadonlyArray<string>): Record<string, numb
     })
   ) as Record<string, number>
 
-const runBatch = (baseDir: string): ReadonlyArray<Pair> =>
+const runBatch = (baseDir: string, copyDir: string): ReadonlyArray<Pair> =>
   Array.from({ length: batch }, (_, i) => {
     console.log(`pair ${i + 1} of ${batch}`)
     const onBase = () => time(baseDir, "--skip-failing")
-    if (i % 2 === 0) return { base: onBase(), head: time(headDir) }
-    const head = time(headDir)
+    if (i % 2 === 0) return { base: onBase(), head: time(copyDir) }
+    const head = time(copyDir)
     return { base: onBase(), head }
   })
 
@@ -89,18 +107,20 @@ interface Measured {
 const measure = (): Measured => {
   const temporary = fs.mkdtempSync(path.join(os.tmpdir(), "effect-parse-bench-"))
   const baseDir = path.join(temporary, "base")
+  const copyDir = path.join(temporary, "head")
   try {
-    prepare(baseDir)
-    const first = runBatch(baseDir)
+    prepareBase(baseDir)
+    prepareHead(copyDir)
+    const first = runBatch(baseDir, copyDir)
     const suspects = slower(first, threshold)
     if (Arr.isReadonlyArrayEmpty(suspects)) return { pairs: first, regressed: [] }
     console.log(`checking again: ${suspects.join("; ")}`)
-    const second = runBatch(baseDir)
+    const second = runBatch(baseDir, copyDir)
     const again = slower(second, threshold)
     return { pairs: [...first, ...second], regressed: suspects.filter((name) => again.includes(name)) }
   } finally {
-    git("worktree", "remove", "--force", baseDir)
     fs.rmSync(temporary, { recursive: true, force: true })
+    git("worktree", "prune")
   }
 }
 
