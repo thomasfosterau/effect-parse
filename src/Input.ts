@@ -722,15 +722,8 @@ export class State<I extends Input = Input> {
     ) {
       return f
     }
-    const bare = Arr.isReadonlyArrayEmpty(d.context)
-    const context = bare ? f.context : [...d.context, ...f.context.filter((l) => !d.context.includes(l))]
-    const frames = bare
-      ? f.contextFrames
-      : [
-          ...d.contextFrames,
-          ...f.contextFrames.filter((c) => !d.contextFrames.some((e) => e.label === c.label && e.start === c.start))
-        ]
-    return new Failure(d.offset, d.kind, d.expected, context, d.hasCause, d.cause, d.message, d.needed, frames)
+    // It has its own labels: `Parser.context` adds them to both failures
+    return d
   }
 
   /**
