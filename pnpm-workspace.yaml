@@ -5,6 +5,7 @@ catalogMode: strict
 # "." is listed so Changesets counts the root package as a workspace package.
 packages:
   - "."
+  - bench/libraries
   - examples/ripgrep
 
 catalog:
@@ -38,6 +39,14 @@ catalog:
   "@thomasfosterau/effect-xml": 0.3.0
   "@types/markdown-it": ^14.1.2
   "@types/node": ^26.6.5
+  # The parser libraries `bench/libraries` compares this one with.
+  "@types/parsimmon": ^1.10.9
+  arcsecond: ^5.0.0
+  chevrotain: ^13.6.0
+  ohm-js: ^17.5.0
+  parjs: ^1.3.9
+  parsimmon: ^1.18.1
+  peggy: ^5.1.1
   # Must equal vite-plus's vitest.
   "@vitest/coverage-istanbul": 5.1.1
   "@enfect/oxlint": ^0.10.0

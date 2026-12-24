@@ -27,7 +27,7 @@
  * root.children[0]?.type // "heading"
  * ```
  *
- * @since 0.9.0
+ * @since 0.10.0
  */
 import type * as Option from "effect/Option"
 import type * as Result from "effect/Result"
@@ -48,7 +48,7 @@ import * as Parser from "./Parser.js"
  * What a node's schema encodes it to: plain JSON, with `null` for an absent
  * value.
  *
- * @since 0.9.0
+ * @since 0.10.0
  * @category models
  */
 export type Encoded<A> =
@@ -65,13 +65,13 @@ export type Encoded<A> =
  * What a container's lines start with (`> `, indentation) lies within the
  * spans of nodes that go on over several lines.
  *
- * @since 0.9.0
+ * @since 0.10.0
  * @category models
  */
 export interface Span extends Parser.Span {}
 
 /**
- * @since 0.9.0
+ * @since 0.10.0
  * @category schemas
  */
 export const Span: Schema.Codec<Span, Encoded<Span>> = /*#__PURE__*/ Schema.Struct({
@@ -89,7 +89,7 @@ const blocks = /*#__PURE__*/ Schema.Array(
 /**
  * Text. A soft line break is a `"\n"` in it.
  *
- * @since 0.9.0
+ * @since 0.10.0
  * @category models
  */
 export interface Text {
@@ -99,7 +99,7 @@ export interface Text {
 }
 
 /**
- * @since 0.9.0
+ * @since 0.10.0
  * @category schemas
  */
 export const Text: Schema.Codec<Text, Encoded<Text>> = /*#__PURE__*/ Schema.Struct({
@@ -111,7 +111,7 @@ export const Text: Schema.Codec<Text, Encoded<Text>> = /*#__PURE__*/ Schema.Stru
 /**
  * A hard line break.
  *
- * @since 0.9.0
+ * @since 0.10.0
  * @category models
  */
 export interface Break {
@@ -120,7 +120,7 @@ export interface Break {
 }
 
 /**
- * @since 0.9.0
+ * @since 0.10.0
  * @category schemas
  */
 export const Break: Schema.Codec<Break, Encoded<Break>> = /*#__PURE__*/ Schema.Struct({
@@ -131,7 +131,7 @@ export const Break: Schema.Codec<Break, Encoded<Break>> = /*#__PURE__*/ Schema.S
 /**
  * A code span.
  *
- * @since 0.9.0
+ * @since 0.10.0
  * @category models
  */
 export interface InlineCode {
@@ -141,7 +141,7 @@ export interface InlineCode {
 }
 
 /**
- * @since 0.9.0
+ * @since 0.10.0
  * @category schemas
  */
 export const InlineCode: Schema.Codec<InlineCode, Encoded<InlineCode>> = /*#__PURE__*/ Schema.Struct({
@@ -153,7 +153,7 @@ export const InlineCode: Schema.Codec<InlineCode, Encoded<InlineCode>> = /*#__PU
 /**
  * `*emphasis*`.
  *
- * @since 0.9.0
+ * @since 0.10.0
  * @category models
  */
 export interface Emphasis {
@@ -163,7 +163,7 @@ export interface Emphasis {
 }
 
 /**
- * @since 0.9.0
+ * @since 0.10.0
  * @category schemas
  */
 export const Emphasis: Schema.Codec<Emphasis, Encoded<Emphasis>> = /*#__PURE__*/ Schema.Struct({
@@ -175,7 +175,7 @@ export const Emphasis: Schema.Codec<Emphasis, Encoded<Emphasis>> = /*#__PURE__*/
 /**
  * `**strong**`.
  *
- * @since 0.9.0
+ * @since 0.10.0
  * @category models
  */
 export interface Strong {
@@ -185,7 +185,7 @@ export interface Strong {
 }
 
 /**
- * @since 0.9.0
+ * @since 0.10.0
  * @category schemas
  */
 export const Strong: Schema.Codec<Strong, Encoded<Strong>> = /*#__PURE__*/ Schema.Struct({
@@ -197,7 +197,7 @@ export const Strong: Schema.Codec<Strong, Encoded<Strong>> = /*#__PURE__*/ Schem
 /**
  * `~~struck through~~`, with the `strikethrough` extension.
  *
- * @since 0.9.0
+ * @since 0.10.0
  * @category models
  */
 export interface Delete {
@@ -207,7 +207,7 @@ export interface Delete {
 }
 
 /**
- * @since 0.9.0
+ * @since 0.10.0
  * @category schemas
  */
 export const Delete: Schema.Codec<Delete, Encoded<Delete>> = /*#__PURE__*/ Schema.Struct({
@@ -219,7 +219,7 @@ export const Delete: Schema.Codec<Delete, Encoded<Delete>> = /*#__PURE__*/ Schem
 /**
  * A link, of any kind: inline, by reference, or an autolink.
  *
- * @since 0.9.0
+ * @since 0.10.0
  * @category models
  */
 export interface Link {
@@ -232,7 +232,7 @@ export interface Link {
 }
 
 /**
- * @since 0.9.0
+ * @since 0.10.0
  * @category schemas
  */
 export const Link: Schema.Codec<Link, Encoded<Link>> = /*#__PURE__*/ Schema.Struct({
@@ -246,7 +246,7 @@ export const Link: Schema.Codec<Link, Encoded<Link>> = /*#__PURE__*/ Schema.Stru
 /**
  * An image.
  *
- * @since 0.9.0
+ * @since 0.10.0
  * @category models
  */
 export interface Image {
@@ -260,7 +260,7 @@ export interface Image {
 }
 
 /**
- * @since 0.9.0
+ * @since 0.10.0
  * @category schemas
  */
 export const Image: Schema.Codec<Image, Encoded<Image>> = /*#__PURE__*/ Schema.Struct({
@@ -274,7 +274,7 @@ export const Image: Schema.Codec<Image, Encoded<Image>> = /*#__PURE__*/ Schema.S
 /**
  * `[^label]`, with the `footnotes` extension. There is one only where the footnote is defined.
  *
- * @since 0.9.0
+ * @since 0.10.0
  * @category models
  */
 export interface FootnoteReference {
@@ -287,7 +287,7 @@ export interface FootnoteReference {
 }
 
 /**
- * @since 0.9.0
+ * @since 0.10.0
  * @category schemas
  */
 export const FootnoteReference: Schema.Codec<
@@ -303,7 +303,7 @@ export const FootnoteReference: Schema.Codec<
 /**
  * Raw HTML, as it was written: a block, or a single tag or comment in text.
  *
- * @since 0.9.0
+ * @since 0.10.0
  * @category models
  */
 export interface Html {
@@ -313,7 +313,7 @@ export interface Html {
 }
 
 /**
- * @since 0.9.0
+ * @since 0.10.0
  * @category schemas
  */
 export const Html: Schema.Codec<Html, Encoded<Html>> = /*#__PURE__*/ Schema.Struct({
@@ -325,7 +325,7 @@ export const Html: Schema.Codec<Html, Encoded<Html>> = /*#__PURE__*/ Schema.Stru
 /**
  * A paragraph.
  *
- * @since 0.9.0
+ * @since 0.10.0
  * @category models
  */
 export interface Paragraph {
@@ -335,7 +335,7 @@ export interface Paragraph {
 }
 
 /**
- * @since 0.9.0
+ * @since 0.10.0
  * @category schemas
  */
 export const Paragraph: Schema.Codec<Paragraph, Encoded<Paragraph>> = /*#__PURE__*/ Schema.Struct({
@@ -347,7 +347,7 @@ export const Paragraph: Schema.Codec<Paragraph, Encoded<Paragraph>> = /*#__PURE_
 /**
  * A heading, of either style.
  *
- * @since 0.9.0
+ * @since 0.10.0
  * @category models
  */
 export interface Heading {
@@ -359,7 +359,7 @@ export interface Heading {
 }
 
 /**
- * @since 0.9.0
+ * @since 0.10.0
  * @category schemas
  */
 export const Heading: Schema.Codec<Heading, Encoded<Heading>> = /*#__PURE__*/ Schema.Struct({
@@ -372,7 +372,7 @@ export const Heading: Schema.Codec<Heading, Encoded<Heading>> = /*#__PURE__*/ Sc
 /**
  * A line across the page: `---`.
  *
- * @since 0.9.0
+ * @since 0.10.0
  * @category models
  */
 export interface ThematicBreak {
@@ -381,7 +381,7 @@ export interface ThematicBreak {
 }
 
 /**
- * @since 0.9.0
+ * @since 0.10.0
  * @category schemas
  */
 export const ThematicBreak: Schema.Codec<ThematicBreak, Encoded<ThematicBreak>> = /*#__PURE__*/ Schema.Struct({
@@ -392,7 +392,7 @@ export const ThematicBreak: Schema.Codec<ThematicBreak, Encoded<ThematicBreak>> 
 /**
  * A block quote.
  *
- * @since 0.9.0
+ * @since 0.10.0
  * @category models
  */
 export interface Blockquote {
@@ -402,7 +402,7 @@ export interface Blockquote {
 }
 
 /**
- * @since 0.9.0
+ * @since 0.10.0
  * @category schemas
  */
 export const Blockquote: Schema.Codec<Blockquote, Encoded<Blockquote>> = /*#__PURE__*/ Schema.Struct({
@@ -414,7 +414,7 @@ export const Blockquote: Schema.Codec<Blockquote, Encoded<Blockquote>> = /*#__PU
 /**
  * An item of a {@link List}.
  *
- * @since 0.9.0
+ * @since 0.10.0
  * @category models
  */
 export interface ListItem {
@@ -428,7 +428,7 @@ export interface ListItem {
 }
 
 /**
- * @since 0.9.0
+ * @since 0.10.0
  * @category schemas
  */
 export const ListItem: Schema.Codec<ListItem, Encoded<ListItem>> = /*#__PURE__*/ Schema.Struct({
@@ -442,7 +442,7 @@ export const ListItem: Schema.Codec<ListItem, Encoded<ListItem>> = /*#__PURE__*/
 /**
  * A list.
  *
- * @since 0.9.0
+ * @since 0.10.0
  * @category models
  */
 export interface List {
@@ -460,7 +460,7 @@ export interface List {
 }
 
 /**
- * @since 0.9.0
+ * @since 0.10.0
  * @category schemas
  */
 export const List: Schema.Codec<List, Encoded<List>> = /*#__PURE__*/ Schema.Struct({
@@ -475,7 +475,7 @@ export const List: Schema.Codec<List, Encoded<List>> = /*#__PURE__*/ Schema.Stru
 /**
  * A code block, fenced or indented.
  *
- * @since 0.9.0
+ * @since 0.10.0
  * @category models
  */
 export interface Code {
@@ -490,7 +490,7 @@ export interface Code {
 }
 
 /**
- * @since 0.9.0
+ * @since 0.10.0
  * @category schemas
  */
 export const Code: Schema.Codec<Code, Encoded<Code>> = /*#__PURE__*/ Schema.Struct({
@@ -504,7 +504,7 @@ export const Code: Schema.Codec<Code, Encoded<Code>> = /*#__PURE__*/ Schema.Stru
 /**
  * A link reference definition. The first of those with the same `identifier` is the one links use.
  *
- * @since 0.9.0
+ * @since 0.10.0
  * @category models
  */
 export interface Definition {
@@ -520,7 +520,7 @@ export interface Definition {
 }
 
 /**
- * @since 0.9.0
+ * @since 0.10.0
  * @category schemas
  */
 export const Definition: Schema.Codec<Definition, Encoded<Definition>> = /*#__PURE__*/ Schema.Struct({
@@ -535,7 +535,7 @@ export const Definition: Schema.Codec<Definition, Encoded<Definition>> = /*#__PU
 /**
  * `[^label]: …`, with the `footnotes` extension.
  *
- * @since 0.9.0
+ * @since 0.10.0
  * @category models
  */
 export interface FootnoteDefinition {
@@ -549,7 +549,7 @@ export interface FootnoteDefinition {
 }
 
 /**
- * @since 0.9.0
+ * @since 0.10.0
  * @category schemas
  */
 export const FootnoteDefinition: Schema.Codec<
@@ -566,7 +566,7 @@ export const FootnoteDefinition: Schema.Codec<
 /**
  * A cell of a {@link TableRow}.
  *
- * @since 0.9.0
+ * @since 0.10.0
  * @category models
  */
 export interface TableCell {
@@ -576,7 +576,7 @@ export interface TableCell {
 }
 
 /**
- * @since 0.9.0
+ * @since 0.10.0
  * @category schemas
  */
 export const TableCell: Schema.Codec<TableCell, Encoded<TableCell>> = /*#__PURE__*/ Schema.Struct({
@@ -588,7 +588,7 @@ export const TableCell: Schema.Codec<TableCell, Encoded<TableCell>> = /*#__PURE_
 /**
  * A row of a {@link Table}.
  *
- * @since 0.9.0
+ * @since 0.10.0
  * @category models
  */
 export interface TableRow {
@@ -599,7 +599,7 @@ export interface TableRow {
 }
 
 /**
- * @since 0.9.0
+ * @since 0.10.0
  * @category schemas
  */
 export const TableRow: Schema.Codec<TableRow, Encoded<TableRow>> = /*#__PURE__*/ Schema.Struct({
@@ -611,7 +611,7 @@ export const TableRow: Schema.Codec<TableRow, Encoded<TableRow>> = /*#__PURE__*/
 /**
  * A table, with the `tables` extension.
  *
- * @since 0.9.0
+ * @since 0.10.0
  * @category models
  */
 export interface Table {
@@ -624,7 +624,7 @@ export interface Table {
 }
 
 /**
- * @since 0.9.0
+ * @since 0.10.0
  * @category schemas
  */
 export const Table: Schema.Codec<Table, Encoded<Table>> = /*#__PURE__*/ Schema.Struct({
@@ -639,13 +639,13 @@ export const Table: Schema.Codec<Table, Encoded<Table>> = /*#__PURE__*/ Schema.S
 /**
  * What text is made of.
  *
- * @since 0.9.0
+ * @since 0.10.0
  * @category models
  */
 export type Inline = Text | Break | InlineCode | Emphasis | Strong | Delete | Link | Image | FootnoteReference | Html
 
 /**
- * @since 0.9.0
+ * @since 0.10.0
  * @category schemas
  */
 export const Inline: Schema.Codec<Inline, Encoded<Inline>> = /*#__PURE__*/ Schema.Union([
@@ -664,7 +664,7 @@ export const Inline: Schema.Codec<Inline, Encoded<Inline>> = /*#__PURE__*/ Schem
 /**
  * What a document, and each container in it, is made of.
  *
- * @since 0.9.0
+ * @since 0.10.0
  * @category models
  */
 export type Block =
@@ -680,7 +680,7 @@ export type Block =
   | Table
 
 /**
- * @since 0.9.0
+ * @since 0.10.0
  * @category schemas
  */
 export const Block: Schema.Codec<Block, Encoded<Block>> = /*#__PURE__*/ Schema.Union([
@@ -699,7 +699,7 @@ export const Block: Schema.Codec<Block, Encoded<Block>> = /*#__PURE__*/ Schema.U
 /**
  * A document.
  *
- * @since 0.9.0
+ * @since 0.10.0
  * @category models
  */
 export interface Root {
@@ -713,7 +713,7 @@ export interface Root {
  * The schema of a document. Its encoded form is plain JSON, for a tree that
  * is stored or sent elsewhere.
  *
- * @since 0.9.0
+ * @since 0.10.0
  * @category schemas
  */
 export const Root: Schema.Codec<Root, Encoded<Root>> = /*#__PURE__*/ Schema.Struct({
@@ -725,7 +725,7 @@ export const Root: Schema.Codec<Root, Encoded<Root>> = /*#__PURE__*/ Schema.Stru
 /**
  * Any node of the tree. Tell them apart by `type`.
  *
- * @since 0.9.0
+ * @since 0.10.0
  * @category models
  */
 export type Node = Root | Block | ListItem | TableRow | TableCell | Inline
@@ -737,7 +737,7 @@ export type Node = Root | Block | ListItem | TableRow | TableCell | Inline
 /**
  * The extensions to CommonMark, each off unless it is `true`.
  *
- * @since 0.9.0
+ * @since 0.10.0
  * @category models
  */
 export interface Extensions {
@@ -764,7 +764,7 @@ export interface Extensions {
  * Markdown.parse("- [x] ~~done~~", { extensions: Markdown.gfm })
  * ```
  *
- * @since 0.9.0
+ * @since 0.10.0
  * @category parsing
  */
 export const gfm: Required<Extensions> = {
@@ -778,7 +778,7 @@ export const gfm: Required<Extensions> = {
 /**
  * Options of {@link parser} and {@link parse}.
  *
- * @since 0.9.0
+ * @since 0.10.0
  * @category models
  */
 export interface ParserOptions {
@@ -801,7 +801,7 @@ export interface ParserOptions {
 /**
  * The `maxDepth` of {@link ParserOptions} unless it is given: 200.
  *
- * @since 0.9.0
+ * @since 0.10.0
  * @category parsing
  */
 export const defaultMaxDepth = 200
@@ -821,7 +821,7 @@ export const defaultMaxDepth = 200
  * }
  * ```
  *
- * @since 0.9.0
+ * @since 0.10.0
  * @category errors
  */
 export class LimitError
@@ -865,7 +865,7 @@ const exceeded = (state: State<string>, limit: LimitError["limit"], maximum: num
  * )
  * ```
  *
- * @since 0.9.0
+ * @since 0.10.0
  * @category parsing
  */
 export const parser = (options?: ParserOptions): Parser.Parser<Root, LimitError> => {
@@ -915,7 +915,7 @@ export const parser = (options?: ParserOptions): Parser.Parser<Root, LimitError>
  * // }])
  * ```
  *
- * @since 0.9.0
+ * @since 0.10.0
  * @category parsing
  */
 export const parse = (input: string, options?: ParserOptions): Result.Result<Root, ParseError<LimitError>> =>

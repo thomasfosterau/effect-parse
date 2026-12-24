@@ -345,9 +345,10 @@ export default defineConfig({
       },
       // The regression gate runs git, `vp` and Node over two checkouts in a
       // temporary directory, and appends its table to CI's summary file. The
-      // tracked cases it times are left out where they fail to build.
+      // tracked cases it times are left out where they fail to build. The
+      // library comparison runs its processes and writes its table likewise.
       {
-        files: ["bench/regressions.bench.ts", "bench/tracked.bench.ts"],
+        files: ["bench/regressions.bench.ts", "bench/tracked.bench.ts", "bench/libraries/*.bench.ts"],
         rules: {
           "effect/avoid-node-imports": "off",
           "effect/use-command-executor-service": "off",
@@ -641,7 +642,8 @@ export default defineConfig({
       },
       // Benchmarks: run by hand around a change to a hot path. Their numbers
       // depend on the machine, so CI runs only `bench:regressions`, which
-      // compares two commits on one machine (.github/workflows/bench.yml).
+      // compares two commits on one machine (.github/workflows/bench.yml), and
+      // `bench:libraries`, which compares libraries (library-table.yml).
       bench: bench("json"),
       "bench:matrix": bench("matrix"),
       "bench:regressions": bench("regressions"),
@@ -653,7 +655,9 @@ export default defineConfig({
       "bench:drivers": bench("drivers"),
       "bench:jq": bench("jq"),
       "bench:downstream": bench("downstream"),
-      "bench:zero-copy": bench("zero-copy")
+      "bench:zero-copy": bench("zero-copy"),
+      // The table in docs/ARCHITECTURE.md; `--write` updates it there.
+      "bench:libraries": bench("libraries/table")
     }
   },
   pack: {

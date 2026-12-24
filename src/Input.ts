@@ -17,7 +17,7 @@ import * as Arr from "effect/Array"
 import * as P from "effect/Predicate"
 import * as Context from "effect/Context"
 import type { Encoding } from "./Encoding.js"
-import type { ContextFrame, ErrorKind } from "./ParseError.js"
+import type { ContextFrame, ErrorKind, ErrMode } from "./ParseError.js"
 import type { Checkpoints } from "./internal/resume.js"
 import type { Frame } from "./internal/recursion.js"
 import type { Builder as SyntaxBuilder } from "./internal/syntax.js"
@@ -140,16 +140,13 @@ export const Fail: unique symbol = /*#__PURE__*/ Symbol.for("effect-parse/Fail")
 export type Fail = typeof Fail
 
 /**
- * How a failure propagates (winnow's `ErrMode`, nom's `Err`).
- *
- * - `Backtrack`: recoverable; `alt`, `opt`, `repeat`, ... try something else.
- * - `Cut`: unrecoverable; alternatives are not attempted.
- * - `Incomplete`: a partial (streaming) input ran out; more data is needed.
+ * How a failure propagates (winnow's `ErrMode`, nom's `Err`). Derived from
+ * the `ErrMode` schema in `ParseError.ts`.
  *
  * @since 0.1.0
  * @category failure
  */
-export type ErrMode = "Backtrack" | "Cut" | "Incomplete"
+export type { ErrMode }
 
 /**
  * The details of a parse failure.
@@ -725,15 +722,8 @@ export class State<I extends Input = Input> {
     ) {
       return f
     }
-    const bare = Arr.isReadonlyArrayEmpty(d.context)
-    const context = bare ? f.context : [...d.context, ...f.context.filter((l) => !d.context.includes(l))]
-    const frames = bare
-      ? f.contextFrames
-      : [
-          ...d.contextFrames,
-          ...f.contextFrames.filter((c) => !d.contextFrames.some((e) => e.label === c.label && e.start === c.start))
-        ]
-    return new Failure(d.offset, d.kind, d.expected, context, d.hasCause, d.cause, d.message, d.needed, frames)
+    // It has its own labels: `Parser.context` adds them to both failures
+    return d
   }
 
   /**

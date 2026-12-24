@@ -593,6 +593,14 @@ const grammars: ReadonlyArray<readonly [string, Parser.Parser<any, any, never, s
     )
   ],
   ["cut and context", Parser.preceded(a, Parser.cut(Parser.context(Parser.expected(digit, "a digit"), "number")))],
+  [
+    "context around a swallowed failure",
+    (() => {
+      const inner = Parser.preceded(a, Parser.seq(Parser.opt(Parser.preceded(b, digit)), Token.literal("e")))
+      const outer = Parser.seq(a, inner.pipe(Parser.context("inner")), b).pipe(Parser.context("outer"))
+      return Parser.preceded(Parser.opt(outer), Parser.alt(Parser.context(ab, "ab"), Token.literal("+")))
+    })()
+  ],
   // Repetitions of a character set whose values are unused scan as runs
   [
     "repeat(oneOf) as a run",

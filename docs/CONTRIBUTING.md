@@ -22,8 +22,9 @@ Read the [README](../README.md) first. Agents should also read [AGENTS.md](../AG
 | `vp run ci` | Everything CI runs, in order, stopping at the first failure |
 | `vp run test:coverage` | The suite under Istanbul with coverage floors; writes the map `fallow audit` reads |
 | `vp run check:devcontainer` | Builds the dev container and checks `vp` inside it (Docker); the Dev container workflow, which runs only when the container's inputs change |
-| `vp run bench*` | Benchmarks over `dist/` (`bench`, `bench:matrix` for each kind of parser with its allocations, `bench:native`, `bench:stream`, `bench:downstream`, …); CI runs only the next |
+| `vp run bench*` | Benchmarks over `dist/` (`bench`, `bench:matrix` for each kind of parser with its allocations, `bench:native`, `bench:stream`, `bench:downstream`, …); CI runs only the next two |
 | `vp run bench:regressions` | Times the tracked benchmarks on your working tree and on the commit it branched from, and fails if one slowed by more than 10% ([below](#benchmark-regressions)) |
+| `vp run bench:libraries` | Times this package against other parser libraries (`bench/libraries`) and prints the table in [ARCHITECTURE.md](ARCHITECTURE.md#against-other-javascript-parser-libraries); `--write` updates it there. The Library table workflow does so monthly and opens a pull request |
 
 [Fallow](https://docs.fallow.tools) finds dead code, duplication and complexity. The pre-commit hook runs `vp run fallow:audit` after `vp staged` (it runs `test:coverage` first, since the audit reads the coverage map) and fails on findings your change introduces; pre-existing ones are baselined in `fallow-baselines/`, which you re-save only to shrink. Treat its findings as advice, not dogma; CI doesn't run it.
 

@@ -49,6 +49,53 @@ describe("ParseError.contextFrames", () => {
     ])
   })
 
+  describe("when backtracking swallowed the furthest failure", () => {
+    const inner = Parser.preceded(
+      Token.literal("("),
+      Parser.seq(
+        Ascii.digit1,
+        Parser.opt(Parser.preceded(Token.literal(","), Ascii.digit1)),
+        Syntax.node(Token.literal(")"), "close")
+      )
+    ).pipe(Parser.context("inner"))
+    const outer = Parser.preceded(
+      Syntax.node(Token.literal("<"), "open"),
+      Parser.terminated(inner, Token.literal(">"))
+    ).pipe(Parser.context("outer"))
+    const frames = [
+      { label: "inner", start: 1 },
+      { label: "outer", start: 0 }
+    ]
+    const swallowed = Parser.preceded(Parser.opt(outer), Token.literal("!"))
+
+    it.each<[string, Parser.Parser<unknown>]>([
+      ["the final failure has the labels too", outer],
+      ["the final failure has none", swallowed],
+      ["it was incomplete", Parser.preceded(Parser.opt(Parser.complete(outer)), Token.literal("!"))]
+    ])("has every label around it: %s", (_, parser) => {
+      const error = expectFailure(parser, "<(1,x)>")
+      expect(error.offset).toBe(4)
+      expect(ParseError.contextFrames(error)).toEqual(frames)
+      expect(error.context).toEqual(["inner", "outer"])
+    })
+
+    it("has them in a syntax tree and after a reparse", () => {
+      const tree = Syntax.parse(swallowed, "<(1,2)>")
+      const edited = Syntax.replace(tree, 4, 5, "x")
+      expect(edited.errors.map(ParseError.contextFrames)).toEqual([frames])
+      expect(Syntax.parse(swallowed, "<(1,x)>").errors.map(ParseError.contextFrames)).toEqual([frames])
+    })
+
+    it("has no label of a parser it was not recorded in", () => {
+      const pair = Parser.seq(Token.literal("a"), Token.literal("b"), Token.literal("c"))
+      const other = Parser.seq(Token.literal("a"), Token.literal("d")).pipe(Parser.context("other"))
+      // Recorded in `pair` before `other` began, though further on than `other`'s own failure
+      const error = expectFailure(Parser.preceded(Parser.opt(pair), other).pipe(Parser.context("both")), "abx")
+      expect(error.offset).toBe(2)
+      expect(ParseError.contextFrames(error)).toEqual([{ label: "both", start: 0 }])
+    })
+  })
+
   it("converts offsets out of an inner input and out of bits", () => {
     const inner = Parser.seq(Token.literal("x"), Ascii.digit1.pipe(Parser.context("number")))
     const nested = Parser.preceded(Token.literal("("), Parser.mapParser(Token.takeTill(")"), inner))
