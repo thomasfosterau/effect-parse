@@ -1,5 +1,40 @@
 # @thomasfosterau/effect-parse
 
+## 0.9.0
+
+### Minor Changes
+
+- [#248](https://github.com/thomasfosterau/effect-parse/pull/248) [`954d6e9`](https://github.com/thomasfosterau/effect-parse/commit/954d6e9c158a678bc942219bba5fbdbb15923b1a) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Search syntax trees by structure: `Syntax.query` compiles patterns in a subset of Tree-sitter's query language (kinds, fields, anonymous nodes, wildcards, `ERROR`, alternatives, quantifiers, captures and the predicates `#eq?`, `#not-eq?`, `#match?`, `#not-match?` and `#any-of?`), and `Syntax.matches` and `Syntax.captures` run them on a tree or on a range of it. Capture names are inferred from a literal query, and a malformed one is a `Syntax.QueryError` with its position.
+
+- [#244](https://github.com/thomasfosterau/effect-parse/pull/244) [`66933fe`](https://github.com/thomasfosterau/effect-parse/commit/66933fe3da6f5b79ad6eaaef54f46b51d9923914) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Left-recursive grammars parse as written.
+  
+  - `Parser.rule(name, () => parser)` defines a rule that may refer to itself, directly or through other rules, before consuming any input: `expr = expr "-" term | term`, or a chain such as `a.b[c]`. It groups to the left, and works interpreted, compiled, streamed and in `Syntax` trees. A rule that isn't left-recursive runs exactly like `Parser.suspend`.
+  - `Parser.leftRecursion(grammar)` lists the left-recursive rules of a grammar and the path each takes back to itself, without running it.
+  - A left-recursive `Parser.suspend` now fails with the new `ErrorKind` `"LeftRecursion"`, naming the parsers in the loop, instead of `"TooDeep"`. An exhaustive match over `ErrorKind` needs the new case.
+
+- [#253](https://github.com/thomasfosterau/effect-parse/pull/253) [`8d1713e`](https://github.com/thomasfosterau/effect-parse/commit/8d1713ee62bef84b489948fea3285016157a9a5e) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Whitespace, comments, lexemes and indentation: the new `Lexer` module, after megaparsec's.
+  
+  - `Lexer.space` makes a space consumer from whitespace, `Lexer.lineComment` and `Lexer.blockComment` (optionally nested); `Lexer.lexeme`, `Lexer.symbol` and `Lexer.signed` make tokens that skip the space after them.
+  - `Lexer.indentBlock` parses a header and the items indented below it, `Lexer.lineFold` a construct continued on indented lines, and `Lexer.nonIndented`, `Lexer.indentGuard` and `Lexer.column` cover other layout rules. They compile, stream and reparse like other parsers, count tabs by a configurable `tabWidth`, and fail with a typed `Lexer.IncorrectIndent` cause.
+
+- [#252](https://github.com/thomasfosterau/effect-parse/pull/252) [`b301e52`](https://github.com/thomasfosterau/effect-parse/commit/b301e52ccf207bba84a702ead8b60304536d240d) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Point at more than the failure, and report many errors at once. `ParseError.message` is unchanged.
+  
+  - `ParseError.contextFrames(error)` gives the `Parser.context` labels with the offset where each began.
+  - `ParseError.report` and `ParseError.renderReports` draw one or many errors of an input, with labels where each context began, notes, tab stops and a `style` hook for colour (plain text by default).
+  - `ParseError.toLspDiagnostic` converts an error to a Language Server Protocol diagnostic in UTF-8, UTF-16 or UTF-32 positions, from string or encoded byte input, and `Syntax.lspDiagnostics` converts all the errors of a syntax tree.
+  - `Input.Failure` takes the context frames as an optional last argument. A custom parser that rebuilds a failure should pass on `failure.contextFrames`, or its labels lose their positions.
+
+- [#254](https://github.com/thomasfosterau/effect-parse/pull/254) [`6497e45`](https://github.com/thomasfosterau/effect-parse/commit/6497e459ebcae7831eccd524ed48f59ab2ea7188) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - A `Grammar` module that reads a grammar back from its parser, without running it.
+  
+  - `Grammar.describe(parser)` gives its rules as data: sequences, choices, repetitions, terminals, references to other rules, and what a function hides as `Opaque`.
+  - `Grammar.toEbnf(parser)` writes it as EBNF, in the W3C's notation or, with `{ dialect: "iso" }`, that of ISO/IEC 14977.
+  - `Grammar.toRailroad(parser)` lays it out as railroad diagrams, in JSON for a renderer to draw.
+  - `Grammar.lint(parser)` finds alternatives that can never match, repetitions of what can match nothing, endless left recursion and recursive parsers without a name.
+  
+  `Parser.named` now also makes a parser a rule of its grammar's description.
+
+- [#247](https://github.com/thomasfosterau/effect-parse/pull/247) [`8351e7c`](https://github.com/thomasfosterau/effect-parse/commit/8351e7caef5bd2c6cb593fc61b31b188679847af) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Add `BinaryCodec`, which describes a binary format once, to read and to write it: codecs for every `Binary` integer and float, `bytes`, `rest`, `utf8`, `literal`, `struct`, `tuple`, `array`, `lengthPrefixed`, `bits` and `transform`. `BinaryCodec.decoder` is the parser, `encode` and `encodeInto` write a value (one that doesn't fit its field is an `EncodeError`, never truncated), `size` gives its length, and `toSchema` a `Schema` from `Uint8Array`.
+
 ## 0.8.2
 
 ### Patch Changes
