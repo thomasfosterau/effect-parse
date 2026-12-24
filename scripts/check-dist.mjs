@@ -105,4 +105,17 @@ if ((await reachable("internal/compiler/closure.js")).has("internal/compiler/jit
 failures += compilerFailures
 if (compilerFailures === 0) console.log("ok: only the Compiler module imports the compilers")
 
+// A program that doesn't parse Markdown doesn't load the parser and its table
+// of character references: only the root entry re-exports it.
+let markdownFailures = 0
+for (const file of (await readdir(dist)).filter((f) => f.endsWith(".js") && f !== "index.js" && f !== "Markdown.js")) {
+  const found = [...(await reachable(file))].filter((f) => f === "Markdown.js" || f.startsWith("internal/markdown/"))
+  for (const imported of found) {
+    markdownFailures++
+    console.error(`fail: dist/${file} imports dist/${imported}`)
+  }
+}
+failures += markdownFailures
+if (markdownFailures === 0) console.log("ok: only the Markdown module imports the Markdown parser")
+
 if (failures > 0) process.exit(1)

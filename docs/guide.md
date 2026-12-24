@@ -44,6 +44,7 @@ Every module is available from the root entry as a namespace, and also on its ow
 - [Binary codecs](#binary-codecs)
 - [Unicode text and encodings](#unicode-text-and-encodings)
 - [Syntax trees and incremental parsing](#syntax-trees-and-incremental-parsing)
+- [Markdown](#markdown)
 - [Modules](#modules)
 - [Coming from nom or winnow](#coming-from-nom-or-winnow)
 - [Examples](#examples)
@@ -834,6 +835,37 @@ Patterns can use kinds, fields, anonymous nodes (`"="`), the wildcards `(_)` and
 
 On a 0.58 M-character JSON document (`vp run bench:syntax`), building the tree takes about twice as long as parsing the value interpreted, and reparsing after a one-character edit takes about 2 ms, against 80 ms for the full parse. Most of that is stepping over the 2000 reused elements of the top-level array; the tree is not rebalanced as Tree-sitter's is.
 
+## Markdown
+
+`Markdown` parses [CommonMark](https://spec.commonmark.org/0.31.2/) 0.31.2 to a typed tree. The extensions of [GitHub Flavored Markdown](https://github.github.com/gfm/), and footnotes, are off unless you ask for them, one by one or all together as `Markdown.gfm`:
+
+```ts
+const root = Result.getOrThrow(Markdown.parse("- [x] ~~old~~ *new*", { extensions: Markdown.gfm }))
+
+Markdown.parse("~~old~~", { extensions: { strikethrough: true } })
+```
+
+The options are `tables`, `strikethrough`, `taskListItems`, `autolinkLiterals` and `footnotes`.
+
+**The tree** has the node types and fields of [mdast](https://github.com/syntax-tree/mdast), so a `switch` on `type` narrows a node. It differs in three ways. Each node has a `span`, its offsets in the input. A value that may be absent (a link's `title`, a code block's `lang`) is an `Option`. And reference links are resolved to `link` nodes, with the definitions kept as `definition` nodes. Every node type has a `Schema` of its name, which encodes to plain JSON, so a tree can be stored or sent:
+
+```ts
+const json = Schema.encodeSync(Markdown.Root)(root)
+Schema.decodeSync(Markdown.Root)(json) // the same tree
+```
+
+**Failures.** Every string is Markdown, so nothing in a document's content fails. Parsing fails only when the document is beyond a limit you can set: `maxDepth`, how deep nodes nest (200 unless given), and `maxLength`, how long the input is (no limit unless given). The error's `cause` is then a `Markdown.LimitError` with the `limit` and its `maximum`. Within the limits parsing takes time in proportion to the input, whatever is in it.
+
+```ts
+Markdown.parse(text, { maxLength: 100_000 }) // Result.fail(ParseError), with a LimitError, for a longer text
+```
+
+**Untrusted documents.** The parser keeps raw HTML as `html` nodes and URLs as they are written, `javascript:` ones included. Whatever renders the tree must sanitise both.
+
+`Markdown.parser(options)` is the same as a `Parser`, for `ParserStream.parseAll` and the other runners. It takes the rest of the input, and in a stream waits for the end, since a definition there can change what comes before it.
+
+`vp run bench:markdown` compares it with markdown-it and micromark. On this guide it takes about 1.2 ms, 1.4 ms with every extension, against 1.7 ms for markdown-it, which gives inline tokens no positions, and 20 ms for `mdast-util-from-markdown`, micromark's own tree. On the examples of the CommonMark spec, which are short and full of markup, it is as fast as markdown-it.
+
 ## Modules
 
 | Module | Contents | winnow / nom equivalent |
@@ -854,6 +886,7 @@ On a 0.58 M-character JSON document (`vp run bench:syntax`), building the tree t
 | `ParserStream` | `parseMany`, `parseAll` over Effect `Stream`s | `Partial` / `streaming` |
 | `ParserSchema` | `make`: a `Schema` from a parser; `toParser`, `toPrinter`, `fromSchema`, `annotate`: a parser and printer from an annotated `Schema` | — |
 | `Syntax` | syntax trees: `node`, `token`, `field`, `parse`, incremental `reparse` and `replace`, `query`, `matches` and `captures`, `Tree`, `SyntaxNode`, `TreeCursor` | — (Tree-sitter) |
+| `Markdown` | [CommonMark and GFM](#markdown) to a tree like mdast's: `parse`, `parser`, `gfm`, a schema for each node | — |
 | `Nom` | nom names and argument orders (`tag`, `many0`, `separatedList1`, `mapRes`, …) | nom |
 | `Input` | input types and the `State` cursor for `Parser.make` | `stream` |
 

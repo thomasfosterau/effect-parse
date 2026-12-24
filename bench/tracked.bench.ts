@@ -21,6 +21,12 @@ const tracked: Array<Tracked> = []
 const track = (name: string, make: () => Promise<() => void>): void => {
   tracked.push({ name, make })
 }
+/**
+ * Cases that start once the others are timed. All cases share the package's
+ * functions, and V8 optimises those for every case that has run: a new case
+ * among the others slows them by up to 17%, on the newer commit only.
+ */
+const trackedLast: Array<Tracked> = []
 
 /** Compiles its own copy of a parser, since compilation is per parser. */
 const compile = <P extends Parser.Parser.Any>(p: P, backend: "interpreted" | "jit" | "wasm"): P => {
@@ -121,18 +127,59 @@ for (const backend of ["interpreted", "jit"] as const) {
   })
 }
 
+// ---- Markdown ----------------------------------------------------------------
+
+const article = `## A heading with \`code\`
+
+A paragraph of *emphasis*, **strong text**, a [link](https://example.com/a "title") and a [reference][ref],
+over two lines, with &amp; and \\* in it, and a bare https://example.com/path.
+
+> - a list in a quote
+>   1. and one in that
+>
+>     over two paragraphs
+
+\`\`\`ts
+const code = "a fence"
+\`\`\`
+
+| a | b |
+| - | - |
+| 1 | ~~2~~ |
+
+[ref]: <https://example.com/ref> 'a definition'
+
+`.repeat(100)
+for (const extensions of ["CommonMark", "GFM"] as const) {
+  const make = async () => {
+    // Imported here, as the older commit may not have the module
+    const { Markdown } = await import("@thomasfosterau/effect-parse")
+    const p = Markdown.parser(extensions === "GFM" ? { extensions: Markdown.gfm } : {})
+    return () => {
+      for (let i = 0; i < 4; i++) Parser.parseSync(p, article)
+    }
+  }
+  trackedLast.push({ name: `Markdown 50 KB / ${extensions}`, make })
+}
+
 // ---- measuring ---------------------------------------------------------------
 
-const cases: Array<{ readonly name: string; readonly run: () => void }> = []
-for (const { make, name } of tracked) {
+const attempt = async ({ make, name }: Tracked) => {
   try {
     const run = await make()
     run()
-    cases.push({ name, run })
+    return [{ name, run }]
   } catch (error) {
     if (!process.argv.includes("--skip-failing")) throw error
     console.error(`${name}: ${String(error)}`)
+    return []
   }
 }
-const best = bestOf(cases, 30)
-console.log(JSON.stringify(Object.fromEntries(cases.map((c) => [c.name, best.get(c)]))))
+
+const results: Record<string, number> = {}
+for (const group of [tracked, trackedLast]) {
+  const cases: Array<{ readonly name: string; readonly run: () => void }> = []
+  for (const each of group) cases.push(...(await attempt(each)))
+  for (const [{ name }, ms] of bestOf(cases, 30)) results[name] = ms
+}
+console.log(JSON.stringify(results))

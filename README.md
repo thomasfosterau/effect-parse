@@ -1,6 +1,6 @@
 # effect-parse
 
-Parser combinators for [Effect](https://effect.website), ported from Rust's [nom](https://github.com/rust-bakery/nom) and [winnow](https://github.com/winnow-rs/winnow): text, bytes, bits and token streams, streaming input, compiled parsers, syntax trees and Schema integration.
+Parser combinators for [Effect](https://effect.website), ported from Rust's [nom](https://github.com/rust-bakery/nom) and [winnow](https://github.com/winnow-rs/winnow): text, bytes, bits and token streams, streaming input, compiled parsers, syntax trees, Markdown and Schema integration.
 
 > [!CAUTION]
 > Experimental and pre-1.0, largely written with Claude Code. The API may change between minor versions.

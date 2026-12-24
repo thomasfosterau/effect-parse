@@ -32,6 +32,7 @@ Parsers are Effect values: pipeable with dual APIs (`Parser.map(p, f)` and `p.pi
 | `ParserStream` | Parsing Effect `Stream`s and web streams as they arrive |
 | `ParserSchema` | Parsers and printers derived from annotated `Schema`s |
 | `Syntax` | Concrete syntax trees and incremental reparsing |
+| `Markdown` | CommonMark and GFM documents to a typed tree |
 | `Nom` | nom's names for the same combinators |
 
 The main API uses winnow's names in camelCase; `Nom` aliases nom's. Where behaviour departs from either library (`eof` on partial input, the progress check on every repetition, recovery from where the failing parser started), the export's doc comment says so.
@@ -73,6 +74,14 @@ In partial mode a parser only succeeds on what it has seen: anything that would 
 `Grammar` reads the descriptions that the compilers use. `internal/grammar/rules.ts` decides which parsers are rules (those the user named, and those a `suspend` stands for) and names them; `describe.ts` turns their nodes into the public model, which the EBNF and railroad printers write. The model is of the language alone, so mapping and error combinators vanish, and what a function hides is an explicit `Opaque` or `Restricted` term.
 
 The lints read the nodes, as the model leaves out what they need. `NullableRepeat` and `LeftRecursion` use the search of `internal/leftmost.ts`. `ShadowedAlternative` (`shadow.ts`) compares the first few tokens each alternative can begin with, rather than the compilers' first sets, which hold one unit and depend on the input kind. Both sides of the comparison err towards reporting nothing.
+
+## Markdown
+
+Markdown isn't context-free: a line belongs to whichever containers are open, a run of `*` means what its neighbours and the runs before it make it mean, and a definition at the end changes a link at the start. So `Markdown` follows the two phases of the CommonMark spec's appendix. `internal/markdown/blocks.ts` reads the document a line at a time into blocks, and `inlines.ts` then parses the text of each leaf block. The parts that are grammars (tags, link destinations, autolinks, fences, delimiter rows) are parsers in `grammar.ts`, run where a phase has reached.
+
+Three rules keep it linear and safe on hostile input. Neither phase recurses, so depth is a limit the caller sets and not the size of the stack. A search that finds nothing is remembered, so the same text isn't searched again. And a leaf's text carries the offsets it came from (`source.ts`), so spans are exact where a container's markers were taken out.
+
+Nothing else imports these modules, the table of character references least of all, which `check:dist` verifies; the table is unpacked the first time a document has a reference to look up.
 
 ## Performance
 
