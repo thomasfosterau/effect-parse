@@ -29,3 +29,15 @@ export const recordAt = <A, K extends PropertyKey>(self: Readonly<Record<K, A>>,
   if (value === undefined) return missingKey(key)
   return value
 }
+
+/** The index of the last element of the ascending `self` that is at most `x`; 0 if there is none. */
+export const lastAtMost = (self: ReadonlyArray<number>, x: number): number => {
+  let lo = 0
+  let hi = self.length - 1
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1
+    if (numberAt(self, mid) <= x) lo = mid
+    else hi = mid - 1
+  }
+  return lo
+}

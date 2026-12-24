@@ -31,6 +31,7 @@ import {
   Expression,
   Input,
   Nom,
+  ParseError,
   Parser,
   ParserSchema,
   ParserStream,
@@ -63,6 +64,7 @@ const errorFields = (e: any) => ({
   mode: e.mode,
   expected: e.expected,
   context: e.context,
+  contextFrames: ParseError.contextFrames(e),
   cause: e.cause,
   description: e.description,
   message: e.message
@@ -1663,7 +1665,10 @@ const watched = <P extends Parser.Parser.Any>(p: P, backend: Backend) => {
  * are counted in the whole input.
  */
 const shifted = (o: any, by: number) => {
-  if (!o.ok) return { ...o, error: { ...o.error, offset: o.error.offset + by, message: undefined } }
+  if (!o.ok) {
+    const contextFrames = o.error.contextFrames.map((c: ParseError.ContextFrame) => ({ ...c, start: c.start + by }))
+    return { ...o, error: { ...o.error, offset: o.error.offset + by, contextFrames, message: undefined } }
+  }
   if (o.value?._tag === "Done") return { ...o, value: { ...o.value, offset: o.value.offset + by } }
   return o
 }

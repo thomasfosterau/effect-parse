@@ -20,7 +20,18 @@ import * as JsonFast from "../examples/json-fast.js"
 import { jsonGrammar } from "../examples/json-text.js"
 import * as Sexpr from "../examples/sexpr.js"
 import type { Input } from "../src/index.js"
-import { Ascii, Binary, Compiler, Encoding, Expression, Parser, ParserStream, Text, Token } from "../src/index.js"
+import {
+  Ascii,
+  Binary,
+  Compiler,
+  Encoding,
+  Expression,
+  ParseError,
+  Parser,
+  ParserStream,
+  Text,
+  Token
+} from "../src/index.js"
 import * as Registry from "../src/internal/compiler/registry.js"
 import { JsonDocument, jsonText, mutations, randomJson, rng } from "./generators.js"
 import { runOfAs } from "./utils.js"
@@ -32,6 +43,7 @@ const errorFields = (e: any) => ({
   mode: e.mode,
   expected: e.expected,
   context: e.context,
+  contextFrames: ParseError.contextFrames(e),
   cause: e.cause,
   message: e.message
 })

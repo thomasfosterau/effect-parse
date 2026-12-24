@@ -921,7 +921,17 @@ export const mapParser: {
         const offset = Math.min(base + f.offset, state.pos)
         return state.failWith(
           sub.mode === "Incomplete" ? "Backtrack" : sub.mode,
-          new Failure(offset, f.kind, f.expected, f.context, f.hasCause, f.cause, f.message, 0)
+          new Failure(
+            offset,
+            f.kind,
+            f.expected,
+            f.context,
+            f.hasCause,
+            f.cause,
+            f.message,
+            0,
+            f.contextFrames.map(({ label, start }) => ({ label, start: Math.min(base + start, offset) }))
+          )
         )
       }
       return b
@@ -1402,6 +1412,8 @@ export const complete = <A, E, R, I extends Input>(self: Parser<A, E, R, I>): Pa
  * Adds a context label to failures of a parser (winnow's
  * `context(StrContext::Label(..))`, nom's `context`). Labels are rendered as
  * "while parsing <label>" in the error message.
+ * The offset where the parser started is kept with the label
+ * (`ParseError.contextFrames`), so a report can point at it.
  *
  * @since 0.1.0
  * @category error management
@@ -1413,11 +1425,15 @@ export const context: {
   const step = self.step
   return described(
     (state) => {
+      const start = state.pos
       const a = step(state)
       if (a === Fail && state.mode !== "Incomplete") {
         const f = state.failure
         state.replaceFailure(
-          new Failure(f.offset, f.kind, f.expected, [...f.context, label], f.hasCause, f.cause, f.message, f.needed)
+          new Failure(f.offset, f.kind, f.expected, [...f.context, label], f.hasCause, f.cause, f.message, f.needed, [
+            ...f.contextFrames,
+            { label, start }
+          ])
         )
       }
       return a
@@ -1454,7 +1470,17 @@ export const expected: {
           const f = state.failure
           const expected = hintOffset === start ? mergeExpected(hintExpected, desc) : desc
           state.replaceFailure(
-            new Failure(f.offset, f.kind, expected, f.context, f.hasCause, f.cause, f.message, f.needed)
+            new Failure(
+              f.offset,
+              f.kind,
+              expected,
+              f.context,
+              f.hasCause,
+              f.cause,
+              f.message,
+              f.needed,
+              f.contextFrames
+            )
           )
         }
         return a
@@ -1515,7 +1541,17 @@ export const quiet = <A, E, R, I extends Input>(self: Parser<A, E, R, I>): Parse
         state.hintOffset = hintOffset
         state.hintExpected = hintExpected
         state.deepest = deepest
-        state.failure = new Failure(f.offset, f.kind, expected, f.context, f.hasCause, f.cause, f.message, f.needed)
+        state.failure = new Failure(
+          f.offset,
+          f.kind,
+          expected,
+          f.context,
+          f.hasCause,
+          f.cause,
+          f.message,
+          f.needed,
+          f.contextFrames
+        )
       }
       return a
     },
@@ -1692,7 +1728,17 @@ export const mapError: {
           // SAFETY: a failure with `hasCause` from `self` carries a cause raised
           // by a `fail` / `mapError` inside it, whose user error type is `E`
           state.replaceFailure(
-            new Failure(x.offset, x.kind, x.expected, x.context, true, f(x.cause as E), x.message, x.needed)
+            new Failure(
+              x.offset,
+              x.kind,
+              x.expected,
+              x.context,
+              true,
+              f(x.cause as E),
+              x.message,
+              x.needed,
+              x.contextFrames
+            )
           )
         }
         return a
@@ -1723,7 +1769,7 @@ export const orFail: {
         const a = step(state)
         if (a === Fail && state.mode !== "Incomplete") {
           const x = state.failure
-          state.replaceFailure(new Failure(start, x.kind, [], x.context, true, error(), undefined, 0))
+          state.replaceFailure(new Failure(start, x.kind, [], x.context, true, error(), undefined, 0, x.contextFrames))
         }
         return a
       },

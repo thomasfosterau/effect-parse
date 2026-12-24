@@ -49,7 +49,8 @@ const scale = (f: Failure, factor: number): Failure =>
     f.hasCause,
     f.cause,
     f.message,
-    factor < 1 ? Math.ceil(f.needed * factor) : f.needed * factor
+    factor < 1 ? Math.ceil(f.needed * factor) : f.needed * factor,
+    f.contextFrames.map(({ label, start }) => ({ label, start: Math.floor(start * factor) }))
   )
 
 /**

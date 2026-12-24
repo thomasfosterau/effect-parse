@@ -54,6 +54,30 @@ it.effect("guide examples behave as documented", () =>
       ["Parse error at line 1, column 3:", "1 | (1;-2)", "  |   ^", 'expected digit or ",", found ";"'].join("\n")
     )
 
+    const block = Parser.delimited(
+      Token.literal("{\n  "),
+      Parser.separatedPair(Ascii.alpha1, Token.literal(": "), Ascii.digit1).pipe(Parser.context("pair")),
+      Token.literal("\n}")
+    ).pipe(Parser.context("block"))
+    const source = "{\n  width: wide\n}"
+    const invalid = Parser.parse(block, source)
+    expect(
+      Result.isFailure(invalid) &&
+        ParseError.renderReports(source, [
+          ParseError.report(invalid.failure, { secondary: "context", notes: ["sizes are in pixels"] })
+        ])
+    ).toBe(
+      [
+        "Parse error at line 2, column 10:",
+        "1 | {",
+        "  | - while parsing block",
+        "2 |   width: wide",
+        '  |          ^ expected digit, found "w"',
+        "  |   - while parsing pair",
+        "  = note: sizes are in pixels"
+      ].join("\n")
+    )
+
     expect(Parser.parsePartial(Ascii.digit1, "123")).toEqual(
       Result.succeed({ _tag: "Incomplete", needed: Option.some(1) })
     )
