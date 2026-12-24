@@ -25,7 +25,7 @@ import * as Arr from "effect/Array"
 import * as Option from "effect/Option"
 import * as Order from "effect/Order"
 import * as P from "effect/Predicate"
-import { Compiler, Expression, Parser, Text } from "@thomasfosterau/effect-parse"
+import { Compiler, Expression, Lexer, Parser, Text } from "@thomasfosterau/effect-parse"
 import { jsonGrammar } from "./json-fast.ts"
 import type { Json } from "./json.ts"
 
@@ -73,8 +73,8 @@ const identity: Filter = { _tag: "Identity" }
 const T = Text.string
 
 const ws = T.takeWhile(" \t\r\n").pipe(Parser.named("ws"))
-const lexeme = <A, E>(p: Parser.Parser<A, E>) => Parser.terminated(p, ws)
-const sym = <const L extends string>(s: L) => lexeme(T.literal(s))
+const lexeme = Lexer.lexeme(ws)
+const sym = Lexer.symbol(ws)
 
 const isIdentStart = (c: string) => (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || c === "_"
 const isIdentChar = (c: string) => isIdentStart(c) || (c >= "0" && c <= "9")

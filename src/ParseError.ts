@@ -344,8 +344,10 @@ export const isParseError = (u: unknown): u is ParseError<unknown> => P.isObject
  * `SchemaError`: a failed parse is a result, whose stack would show this
  * package's internals, and capturing it took most of a small failing
  * parse's time.
+ *
+ * @internal
  */
-const withoutStack = <A>(build: () => A): A => {
+export const withoutStack = <A>(build: () => A): A => {
   const limit = Error.stackTraceLimit
   // Read-only where `Error` is frozen (hardened JavaScript)
   if (!Reflect.set(Error, "stackTraceLimit", 0)) return build()

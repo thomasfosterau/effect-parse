@@ -32,7 +32,9 @@
  * where it is now. A node from the previous tree
  * is reused at a position when it was built by the same `Syntax.node`, and
  * the input it looked at, plus a margin for the tokens that read a little
- * past where they stop, is unchanged.
+ * past where they stop, is unchanged. A parser that reads the column (see
+ * the `Lexer` module) looks back as well, to the start of the line, so nodes
+ * also record how far before their start their parse looked.
  */
 import * as Arr from "effect/Array"
 import * as P from "effect/Predicate"
@@ -70,7 +72,9 @@ export class Green {
     /** Whether this node or a descendant is an `ERROR` node. */
     readonly hasError: boolean,
     /** What its parse left behind for error reporting, replayed when it is reused. */
-    readonly diagnostics: Diagnostics | undefined
+    readonly diagnostics: Diagnostics | undefined,
+    /** How far before its start its parse looked. */
+    readonly lookbehind: number
   ) {}
 }
 
@@ -136,7 +140,8 @@ const build = (
   from: number,
   value: unknown,
   error: ErrorInfo | undefined,
-  diagnostics?: Diagnostics
+  diagnostics?: Diagnostics,
+  lookbehind: number = 0
 ): Green => {
   const n = entries.length - from
   const width = end - start
@@ -154,7 +159,8 @@ const build = (
       value,
       error,
       error !== undefined,
-      diagnostics
+      diagnostics,
+      lookbehind
     )
   const children = new Array<Green>(n)
   const offsets = new Array<number>(n)
@@ -167,7 +173,21 @@ const build = (
     if (e.green.hasError) hasError = true
     if (e.field !== undefined) (fields ??= new Array(n).fill(undefined))[i] = e.field
   }
-  return new Green(kind, named, key, width, looked, children, offsets, fields, value, error, hasError, diagnostics)
+  return new Green(
+    kind,
+    named,
+    key,
+    width,
+    looked,
+    children,
+    offsets,
+    fields,
+    value,
+    error,
+    hasError,
+    diagnostics,
+    lookbehind
+  )
 }
 
 /**
@@ -209,6 +229,10 @@ export interface Builder {
    * where they leave the cursor or record a failure.
    */
   read(end: number): void
+  /** Called by parsers that read input from `offset` (negative for the start of the input) before the cursor. */
+  readBack(offset: number): void
+  /** Called by parsers whose result depends on a parser around them that started at `offset`, not on the input alone. */
+  dependsOn(offset: number): void
   /** A failure or hint was recorded at `offset`. */
   reach(offset: number): void
   /** The cursor moved back from `from` to `to` (see `State.rewind`). */
@@ -234,6 +258,10 @@ export class SyntaxBuilder implements Builder {
    * where the cursor is now.
    */
   highWater: number
+  /** The earliest offset read (see {@link readBack}) since the innermost open node started. */
+  lowWater = Infinity
+  /** The earliest offset depended on (see {@link dependsOn}) since the innermost open node started. */
+  context = Infinity
   /** Completed nodes waiting for their parent, in input order. */
   readonly stack: Array<Child> = []
   /** How many nodes were reused from the previous tree. */
@@ -291,13 +319,7 @@ export class SyntaxBuilder implements Builder {
     if (this.previous !== undefined && !isSeeded(state, start)) {
       const green = this.reusable(this.previous, key, start)
       if (green !== undefined) {
-        this.reused++
-        const end = start + green.width
-        state.pos = end
-        const looked = start + green.lookahead
-        if (looked > this.highWater) this.highWater = looked
-        if (green.diagnostics !== undefined) this.replay(green.diagnostics, start)
-        stack.push(new Child(green, start, end, undefined))
+        this.reuse(green, start)
         // SAFETY: `reusable` returns only a node built under this `key`, by this parser's `step`, whose value it holds
         return green.value as A
       }
@@ -307,12 +329,20 @@ export class SyntaxBuilder implements Builder {
     const outerDeepest = this.state.deepest
     const hintOffset = this.state.hintOffset
     const hintExpected = this.state.hintExpected
+    const outerLow = this.lowWater
+    const outerContext = this.context
     this.highWater = start
+    this.lowWater = Infinity
+    this.context = Infinity
     // Collect the furthest failure of this node alone, then merge it as `failWith` would have
     this.state.deepest = undefined
     const a = step(state)
     const looked = this.looked()
-    this.highWater = outer > looked ? outer : looked
+    this.highWater = Math.max(outer, looked)
+    const low = this.lowWater
+    const context = this.context
+    this.lowWater = Math.min(outerLow, low)
+    this.context = Math.min(outerContext, context)
     const deepest = this.state.deepest
     this.state.deepest = outerDeepest
     if (deepest !== undefined) this.deepen(deepest)
@@ -323,20 +353,42 @@ export class SyntaxBuilder implements Builder {
     const end = this.state.pos
     // Like Tree-sitter's rules, nodes are never empty: an empty match adds nothing to the tree
     if (end === start) return a
-    const hinted = this.state.hintOffset !== hintOffset || this.state.hintExpected !== hintExpected
-    const diagnostics: Diagnostics | undefined =
-      deepest === undefined && !hinted
-        ? undefined
-        : {
-            deepest,
-            base: start,
-            hintOffset: this.state.hintOffset - start,
-            hintExpected: hinted ? this.state.hintExpected : undefined
-          }
-    const green = build(kind, named, key, start, end, looked, stack, mark, a, undefined, diagnostics)
+    const diagnostics = this.diagnose(start, deepest, hintOffset, hintExpected)
+    // A node that depends on a parser around it is never reused alone
+    const reusable = context < start ? undefined : key
+    const lookbehind = Math.max(0, start - low)
+    const green = build(kind, named, reusable, start, end, looked, stack, mark, a, undefined, diagnostics, lookbehind)
     stack.length = mark
     stack.push(new Child(green, start, end, undefined))
     return a
+  }
+
+  /** Adds a node of the previous tree at `start`, leaving everything as its parse would. */
+  private reuse(green: Green, start: number): void {
+    this.reused++
+    const end = start + green.width
+    this.state.pos = end
+    this.reach(start + green.lookahead)
+    if (green.lookbehind > 0) this.readBack(start - green.lookbehind)
+    if (green.diagnostics !== undefined) this.replay(green.diagnostics, start)
+    this.stack.push(new Child(green, start, end, undefined))
+  }
+
+  /** What a node that started at `start` leaves behind, given its furthest failure and the hint before it. */
+  private diagnose(
+    start: number,
+    deepest: Failure | undefined,
+    hintOffset: number,
+    hintExpected: ReadonlyArray<string>
+  ): Diagnostics | undefined {
+    const hinted = this.state.hintOffset !== hintOffset || this.state.hintExpected !== hintExpected
+    if (deepest === undefined && !hinted) return undefined
+    return {
+      deepest,
+      base: start,
+      hintOffset: this.state.hintOffset - start,
+      hintExpected: hinted ? this.state.hintExpected : undefined
+    }
   }
 
   /** Records what the parse of a node reused at `start` left behind. */
@@ -355,6 +407,14 @@ export class SyntaxBuilder implements Builder {
   read(end: number): void {
     // `highWater` is the last position looked at, `end` is exclusive
     if (end - 1 > this.highWater) this.highWater = end - 1
+  }
+
+  readBack(offset: number): void {
+    if (offset < this.lowWater) this.lowWater = offset
+  }
+
+  dependsOn(offset: number): void {
+    if (offset < this.context) this.context = offset
   }
 
   /** Records `failure` as the furthest failure if it is, as `failWith` does. */
@@ -478,6 +538,8 @@ export class SyntaxBuilder implements Builder {
         const old = seg.oldStart + (pos - seg.newStart)
         const green = this.find(previous.root, old, key)
         if (green === undefined) return undefined
+        // So must what it looked at before its start; the start of both inputs counts as unchanged
+        if (old - green.lookbehind < seg.oldStart && (seg.oldStart > 0 || seg.newStart > 0)) return undefined
         const segEnd = seg.oldStart + seg.length
         // The input it looked at must be unchanged; past the end of both inputs counts as unchanged
         if (old + green.lookahead + tokenWidth(previous.input, old + green.lookahead) + previous.extra <= segEnd) {

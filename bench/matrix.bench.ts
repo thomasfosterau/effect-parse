@@ -33,6 +33,7 @@ import {
   Encoding,
   Expression,
   Input,
+  Lexer,
   Parser,
   ParserSchema,
   ParserStream,
@@ -215,6 +216,47 @@ grammar(
   n
 )
 grammar("combinator permutation", () => each(Parser.permutation(a, b, Token.literal("c"))), "cab".repeat(n), n)
+
+// ---- lexemes and layout -----------------------------------------------------
+
+// The same tokens with `Lexer` and written by hand: `Lexer` must cost no more
+const statements = lines((i) => `name${i % 10} = value ; // ${i}\n`)
+const lexemes = (
+  lexeme: <A>(p: Parser.Parser<A>) => Parser.Parser<A>,
+  symbol: (s: string) => Parser.Parser<string>
+): Parser.Parser<number, any> => {
+  const name = lexeme(Token.takeWhile(alnum, { min: 1 }))
+  return each(Parser.seq(name, symbol("="), name, symbol(";")))
+}
+grammar(
+  "lexer lexeme and symbol",
+  () => {
+    const sc = Lexer.space({ whitespace: Ascii.multispace1, lineComment: Lexer.lineComment("//") })
+    return lexemes(Lexer.lexeme(sc), Lexer.symbol(sc))
+  },
+  statements,
+  n
+)
+grammar(
+  "lexer lexeme and symbol, by hand",
+  () => {
+    const comment = Parser.preceded(Token.literal("//"), Token.takeTill("\n"))
+    const sc = Parser.quiet(Parser.asVoid(Parser.repeat(Parser.alt(Ascii.multispace1, comment))))
+    return lexemes(
+      (p) => Parser.terminated(p, sc),
+      (s) => Parser.terminated(Token.literal(s), sc)
+    )
+  },
+  statements,
+  n
+)
+const itemName = Token.takeWhile(alnum, { min: 1 })
+grammar(
+  "lexer indentBlock",
+  () => each(Lexer.indentBlock(Ascii.multispace0, itemName, itemName)),
+  "header\n  one\n  two\n  three\n".repeat(n / 4),
+  n
+)
 
 // ---- numbers, escapes, expressions ------------------------------------------
 

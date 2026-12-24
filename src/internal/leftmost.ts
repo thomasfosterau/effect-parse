@@ -202,6 +202,8 @@ class Search {
       case "Separated":
       case "SeparatedFold":
         return this.prefix(children(node))
+      case "Combinator":
+        return node.sequential === true ? this.prefix(node.parsers) : node.parsers
       case "Escaped":
         // The escape follows the control character
         return [node.normal]

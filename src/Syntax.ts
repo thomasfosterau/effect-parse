@@ -109,7 +109,8 @@ const syntaxNode = <A, E, R, I extends Input>(
  * on the input from where the node starts: not on services, on state kept
  * in closures, or on absolute offsets (`Parser.location`, `Parser.span`),
  * which are not updated when the node moves. Use the node's `start` and
- * `end` instead.
+ * `end` instead. The columns and layout parsers of the `Lexer` module are
+ * safe to use: a node is parsed again when its indentation changes.
  *
  * @since 0.2.0
  * @category annotations
