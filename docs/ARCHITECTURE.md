@@ -84,6 +84,21 @@ The lints read the nodes, as the model leaves out what they need. `NullableRepea
 
 <!-- library-table -->
 
+Node 26.15.1, INTEL(R) XEON(R) PLATINUM 8573C:
+
+| Parser                              | 1 KB            | 60 KB           | 600 KB         |
+| ----------------------------------- | --------------- | --------------- | -------------- |
+| `JSON.parse`                        | 4.76 µs         | 0.164 ms        | 1.51 ms        |
+| effect-parse `json-fast.ts`, JIT    | 11.0 µs (2.3×)  | 0.397 ms (2.4×) | 4.06 ms (2.7×) |
+| effect-parse `json.ts`, JIT         | 13.9 µs (2.9×)  | 0.537 ms (3.3×) | 5.43 ms (3.6×) |
+| Chevrotain 13.6.0                   | 32.9 µs (6.9×)  | 1.26 ms (7.7×)  | 17.6 ms (12×)  |
+| Peggy 5.1.1                         | 62.4 µs (13×)   | 3.27 ms (20×)   | 32.4 ms (21×)  |
+| effect-parse `json.ts`, interpreted | 62.4 µs (13×)   | 2.57 ms (16×)   | 26.2 ms (17×)  |
+| Parsimmon 1.18.1                    | 0.200 ms (42×)  | 7.75 ms (47×)   | 74.9 ms (50×)  |
+| Parjs 1.3.9                         | 0.326 ms (68×)  | 13.0 ms (79×)   | 145 ms (96×)   |
+| Ohm 17.5.0                          | 2.56 ms (537×)  | 131 ms (797×)   | 1.36 s (898×)  |
+| Arcsecond 5.0.0                     | 11.3 ms (2378×) | —               | —              |
+
 <!-- /library-table -->
 
 Arcsecond is quadratic in the input, so it is timed on the small document only. The machine differs from run to run, so compare the ratios, not the times, with an older table.
