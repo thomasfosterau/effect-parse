@@ -90,6 +90,10 @@
       "types": "./dist/Lexer.d.ts",
       "default": "./dist/Lexer.js"
     },
+    "./Markdown": {
+      "types": "./dist/Markdown.d.ts",
+      "default": "./dist/Markdown.js"
+    },
     "./Nom": {
       "types": "./dist/Nom.d.ts",
       "default": "./dist/Nom.js"
@@ -135,12 +139,16 @@
     "@thomasfosterau/effect-parse": "workspace:*",
     "@thomasfosterau/effect-rdf": "catalog:",
     "@thomasfosterau/effect-xml": "catalog:",
+    "@types/markdown-it": "catalog:",
     "@types/node": "catalog:",
     "@typescript/native": "catalog:",
     "@vitest/coverage-istanbul": "catalog:",
     "alchemy": "catalog:",
     "effect": "catalog:",
     "fallow": "catalog:",
+    "markdown-it": "catalog:",
+    "mdast-util-from-markdown": "catalog:",
+    "micromark": "catalog:",
     "railroad-diagrams": "catalog:",
     "rolldown": "catalog:",
     "typescript": "catalog:",

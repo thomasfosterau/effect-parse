@@ -16,6 +16,7 @@ import {
   Grammar,
   Input,
   Lexer,
+  Markdown,
   Parser,
   ParseError,
   ParserSchema,
@@ -24,6 +25,7 @@ import {
   Text,
   Token
 } from "../src/index.js"
+import { succeeded } from "./utils.js"
 
 it("guide examples behave as documented: grammars", () => {
   type List = ReadonlyArray<number | List>
@@ -511,5 +513,27 @@ it("guide: tokens, comments and layout", () => {
   const error = Parser.parse(item, "fruit\n    apple\n  pear\n")
   expect(Result.isFailure(error) && error.failure.message).toContain(
     "incorrect indentation: column 3 should be equal to 5"
+  )
+})
+
+it("guide: Markdown", () => {
+  const root = succeeded(Markdown.parse("- [x] ~~old~~ *new*", { extensions: Markdown.gfm }))
+  expect(root.children).toMatchObject([
+    {
+      type: "list",
+      children: [
+        {
+          checked: Option.some(true),
+          children: [{ children: [{ type: "delete" }, { type: "text", value: " " }, { type: "emphasis" }] }]
+        }
+      ]
+    }
+  ])
+  const json = Schema.encodeSync(Markdown.Root)(root)
+  expect(Schema.decodeSync(Markdown.Root)(json)).toEqual(root)
+
+  const tooLong = Markdown.parse("abc", { maxLength: 2 })
+  expect(Result.isFailure(tooLong) && tooLong.failure.cause).toEqual(
+    Option.some(new Markdown.LimitError({ limit: "maxLength", maximum: 2 }))
   )
 })

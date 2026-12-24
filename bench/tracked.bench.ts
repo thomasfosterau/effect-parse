@@ -121,6 +121,40 @@ for (const backend of ["interpreted", "jit"] as const) {
   })
 }
 
+// ---- Markdown ----------------------------------------------------------------
+
+const article = `## A heading with \`code\`
+
+A paragraph of *emphasis*, **strong text**, a [link](https://example.com/a "title") and a [reference][ref],
+over two lines, with &amp; and \\* in it, and a bare https://example.com/path.
+
+> - a list in a quote
+>   1. and one in that
+>
+>     over two paragraphs
+
+\`\`\`ts
+const code = "a fence"
+\`\`\`
+
+| a | b |
+| - | - |
+| 1 | ~~2~~ |
+
+[ref]: <https://example.com/ref> 'a definition'
+
+`.repeat(100)
+for (const extensions of ["CommonMark", "GFM"] as const) {
+  track(`Markdown 50 KB / ${extensions}`, async () => {
+    // Imported here, as the older commit may not have the module
+    const { Markdown } = await import("@thomasfosterau/effect-parse")
+    const p = Markdown.parser(extensions === "GFM" ? { extensions: Markdown.gfm } : {})
+    return () => {
+      for (let i = 0; i < 4; i++) Parser.parseSync(p, article)
+    }
+  })
+}
+
 // ---- measuring ---------------------------------------------------------------
 
 const cases: Array<{ readonly name: string; readonly run: () => void }> = []
