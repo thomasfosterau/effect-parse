@@ -78,13 +78,13 @@ interface Paragraph {
   readonly ends: Array<number>
 }
 
-/** A code or HTML block, whose lines are kept as they are. */
+/** A code, HTML or maths block, whose lines are kept as they are. */
 interface Verbatim extends Extent {
-  readonly kind: "fenced" | "indented" | "html"
+  readonly kind: "fenced" | "indented" | "html" | "math"
   readonly start: number
   readonly startLine: number
   readonly lines: Array<string>
-  /** For a fenced block, its fence and how far that is indented. */
+  /** For a fenced block, its fence; for one or for maths, how far the first line is indented. */
   readonly char: number
   readonly length: number
   readonly indent: number
@@ -329,6 +329,9 @@ class Blocks {
         this.skipColumns(Math.min(this.indent, leaf.indent))
         this.addLine(leaf)
         return true
+      case "math":
+        this.addMathLine(leaf)
+        return true
       case "indented":
         if (this.indent < 4 && !this.isBlank) break
         this.skipColumns(4)
@@ -359,6 +362,26 @@ class Blocks {
   private addHtmlLine(leaf: Verbatim): void {
     this.addLine(leaf)
     if (leaf.close?.test(this.input.slice(this.pos, this.lineEnd)) === true) this.closeLeaf()
+  }
+
+  private addMathLine(leaf: Verbatim): void {
+    const close = this.trimEnd(this.text, this.lineEnd) - 2
+    const isClosed =
+      close >= this.text &&
+      this.input.charCodeAt(close) === C.Dollar &&
+      this.input.charCodeAt(close + 1) === C.Dollar &&
+      !C.isEscaped(this.input, this.text, close)
+    this.skipColumns(Math.min(this.indent, leaf.indent))
+    this.addLine(leaf)
+    if (isClosed) this.closeMath(leaf, close)
+  }
+
+  /** Ends a maths block at the `$$` at `close`, on the line just added. */
+  private closeMath(leaf: Verbatim, close: number): void {
+    const last = leaf.lines.length - 1
+    leaf.lines[last] = at(leaf.lines, last).slice(0, close - this.lineEnd)
+    leaf.end = close + 2
+    this.closeLeaf()
   }
 
   // ---- the starts of blocks ----------------------------------------------------------
@@ -421,7 +444,9 @@ class Blocks {
       case C.Tilde:
         return this.openFence(c, close)
       case C.Less:
-        return this.openHtml(close, isParagraph)
+        return this.settings.html && this.openHtml(close, isParagraph)
+      case C.Dollar:
+        return this.settings.math && this.openMath(close)
       case C.Equals:
         return isParagraph && isMatched && this.closeSetext(1)
       case C.Minus:
@@ -507,6 +532,21 @@ class Blocks {
       info: this.input.slice(this.text + length, end).trim(),
       end
     }
+    return true
+  }
+
+  /** Opens maths at a `$$`, unless the line goes on after the `$$` that closes it: that is text. */
+  private openMath(close: () => void): boolean {
+    const { input, lineEnd, text } = this
+    const start = text + 2
+    if (input.charCodeAt(text + 1) !== C.Dollar || input.charCodeAt(start) === C.Dollar) return false
+    const end = C.findDollars(input, start, lineEnd)
+    if (end >= 0 && this.trimEnd(end + 2, lineEnd) > end + 2) return false
+    close()
+    const leaf = { ...this.verbatim("math"), indent: this.indent }
+    this.leaf = leaf
+    leaf.lines.push(input.slice(start, lineEnd))
+    if (end >= 0) this.closeMath(leaf, end)
     return true
   }
 
@@ -743,6 +783,11 @@ class Blocks {
     }
     if (kind === "html") {
       this.addBlock({ type: "html", value: lines.join("\n"), span: { start, end: leaf.end } }, startLine, endLine)
+      return
+    }
+    if (kind === "math") {
+      const value = lines.join("\n").trim()
+      this.addBlock({ type: "math", value, span: { start, end: leaf.end } }, startLine, endLine)
       return
     }
     // Blank lines at the end are not part of indented code

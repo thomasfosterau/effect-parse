@@ -6,6 +6,7 @@ export const Return = 0x0d
 export const Space = 0x20
 export const Bang = 0x21
 export const Hash = 0x23
+export const Dollar = 0x24
 export const Ampersand = 0x26
 export const ParenOpen = 0x28
 export const ParenClose = 0x29
@@ -58,6 +59,23 @@ export const codePointBefore = (text: string, offset: number): number => {
 
 /** The code point at `offset`; a newline at the end of the text. */
 export const codePointAfter = (text: string, offset: number): number => text.codePointAt(offset) ?? Newline
+
+/** Where the next `$$` that isn't escaped starts, before `end`; -1 if there is none. */
+export const findDollars = (text: string, start: number, end: number): number => {
+  for (let pos = start; pos < end - 1; pos++) {
+    const c = text.charCodeAt(pos)
+    if (c === Backslash) pos++
+    else if (c === Dollar && text.charCodeAt(pos + 1) === Dollar) return pos
+  }
+  return -1
+}
+
+/** Whether the character at `offset` follows an odd number of backslashes, none of them before `start`. */
+export const isEscaped = (text: string, start: number, offset: number): boolean => {
+  let pos = offset
+  while (pos > start && text.charCodeAt(pos - 1) === Backslash) pos--
+  return (offset - pos) % 2 === 1
+}
 
 /** A space or a tab. */
 export const isBlank = (c: number): boolean => c === Space || c === Tab

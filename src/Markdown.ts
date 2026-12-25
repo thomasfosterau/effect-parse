@@ -15,7 +15,8 @@
  *   nodes like the rest. The definitions are kept as `definition` nodes.
  *
  * Every string is valid Markdown, so parsing fails only at the limits of
- * {@link ParserOptions}. Raw HTML is kept as `html` nodes and URLs as they are
+ * {@link ParserOptions}. Raw HTML is kept as `html` nodes (unless the `html`
+ * option is `false`) and URLs as they are
  * written, `javascript:` ones included: **sanitise what you render**.
  *
  * @example
@@ -323,6 +324,29 @@ export const Html: Schema.Codec<Html, Encoded<Html>> = /*#__PURE__*/ Schema.Stru
 })
 
 /**
+ * Maths in text, `$…$` or `$$…$$`, with the `math` extension.
+ *
+ * @since 0.11.0
+ * @category models
+ */
+export interface InlineMath {
+  readonly type: "inlineMath"
+  /** The TeX as it was written, without the white space around it. */
+  readonly value: string
+  readonly span: Span
+}
+
+/**
+ * @since 0.11.0
+ * @category schemas
+ */
+export const InlineMath: Schema.Codec<InlineMath, Encoded<InlineMath>> = /*#__PURE__*/ Schema.Struct({
+  type: /*#__PURE__*/ Schema.Literal("inlineMath"),
+  value: Schema.String,
+  span: Span
+})
+
+/**
  * A paragraph.
  *
  * @since 0.10.0
@@ -502,6 +526,29 @@ export const Code: Schema.Codec<Code, Encoded<Code>> = /*#__PURE__*/ Schema.Stru
 })
 
 /**
+ * A block of maths between `$$`, with the `math` extension.
+ *
+ * @since 0.11.0
+ * @category models
+ */
+export interface Math {
+  readonly type: "math"
+  /** The TeX as it was written, without the white space around it. */
+  readonly value: string
+  readonly span: Span
+}
+
+/**
+ * @since 0.11.0
+ * @category schemas
+ */
+export const Math: Schema.Codec<Math, Encoded<Math>> = /*#__PURE__*/ Schema.Struct({
+  type: /*#__PURE__*/ Schema.Literal("math"),
+  value: Schema.String,
+  span: Span
+})
+
+/**
  * A link reference definition. The first of those with the same `identifier` is the one links use.
  *
  * @since 0.10.0
@@ -642,7 +689,18 @@ export const Table: Schema.Codec<Table, Encoded<Table>> = /*#__PURE__*/ Schema.S
  * @since 0.10.0
  * @category models
  */
-export type Inline = Text | Break | InlineCode | Emphasis | Strong | Delete | Link | Image | FootnoteReference | Html
+export type Inline =
+  | Text
+  | Break
+  | InlineCode
+  | InlineMath
+  | Emphasis
+  | Strong
+  | Delete
+  | Link
+  | Image
+  | FootnoteReference
+  | Html
 
 /**
  * @since 0.10.0
@@ -652,6 +710,7 @@ export const Inline: Schema.Codec<Inline, Encoded<Inline>> = /*#__PURE__*/ Schem
   Text,
   Break,
   InlineCode,
+  InlineMath,
   Emphasis,
   Strong,
   Delete,
@@ -674,6 +733,7 @@ export type Block =
   | Blockquote
   | List
   | Code
+  | Math
   | Html
   | Definition
   | FootnoteDefinition
@@ -690,6 +750,7 @@ export const Block: Schema.Codec<Block, Encoded<Block>> = /*#__PURE__*/ Schema.U
   Blockquote,
   List,
   Code,
+  Math,
   Html,
   Definition,
   FootnoteDefinition,
@@ -751,11 +812,20 @@ export interface Extensions {
   readonly autolinkLiterals?: boolean
   /** `[^label]` and `[^label]: …`, as on GitHub. They are not in the GFM spec. */
   readonly footnotes?: boolean
+  /**
+   * Maths as TeX: `$…$` in text, and `$$…$$` in text or as a block. A `$` is
+   * text where white space follows the first or precedes the second, or a
+   * digit follows the second, so "$5 and $10" has no maths. `\$` is always
+   * text. Not in the GFM spec, nor in {@link gfm}.
+   *
+   * @since 0.11.0
+   */
+  readonly math?: boolean
 }
 
 /**
- * Every extension: Markdown as GitHub reads it, except that nothing is
- * filtered from raw HTML.
+ * Every extension but `math`: Markdown as GitHub reads it, except that maths is
+ * text and nothing is filtered from raw HTML.
  *
  * @example
  * ```ts
@@ -772,7 +842,8 @@ export const gfm: Required<Extensions> = {
   strikethrough: true,
   taskListItems: true,
   autolinkLiterals: true,
-  footnotes: true
+  footnotes: true,
+  math: false
 }
 
 /**
@@ -784,6 +855,13 @@ export const gfm: Required<Extensions> = {
 export interface ParserOptions {
   /** Defaults to none: plain CommonMark. See {@link gfm}. */
   readonly extensions?: Extensions
+  /**
+   * Whether raw HTML makes `html` nodes, as in CommonMark; the default. When
+   * `false`, tags and comments are text, and what is between them is Markdown.
+   *
+   * @since 0.11.0
+   */
+  readonly html?: boolean
   /**
    * How deep nodes may nest: a child of the root is at depth 1. Defaults to
    * {@link defaultMaxDepth}. Parsing doesn't recurse, so it copes with any
@@ -869,13 +947,15 @@ const exceeded = (state: State<string>, limit: LimitError["limit"], maximum: num
  * @category parsing
  */
 export const parser = (options?: ParserOptions): Parser.Parser<Root, LimitError> => {
-  const { extensions = {}, maxDepth = defaultMaxDepth, maxLength = Infinity } = options ?? {}
+  const { extensions = {}, html = true, maxDepth = defaultMaxDepth, maxLength = Infinity } = options ?? {}
   const settings = {
     tables: extensions.tables === true,
     strikethrough: extensions.strikethrough === true,
     taskListItems: extensions.taskListItems === true,
     autolinkLiterals: extensions.autolinkLiterals === true,
     footnotes: extensions.footnotes === true,
+    math: extensions.math === true,
+    html,
     maxDepth
   }
   return Parser.make((state): Root | Fail => {

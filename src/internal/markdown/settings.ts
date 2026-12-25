@@ -5,5 +5,7 @@ export interface Settings {
   readonly taskListItems: boolean
   readonly autolinkLiterals: boolean
   readonly footnotes: boolean
+  readonly math: boolean
+  readonly html: boolean
   readonly maxDepth: number
 }

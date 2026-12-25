@@ -38,6 +38,7 @@ type Kind =
   | "break"
   | "code"
   | "html"
+  | "math"
   | "emphasis"
   | "strong"
   | "delete"
@@ -50,7 +51,7 @@ class Piece {
   readonly kind: Kind
   start: number
   end: number
-  /** The text of a `text`, `code` or `html`, the URL of a `link` or `image`, the label of a `footnote`. */
+  /** The text of a `text`, `code`, `html` or `math`, the URL of a `link` or `image`, the label of a `footnote`. */
   readonly value: string
   readonly title: Option.Option<string>
   previous: Piece | undefined = undefined
@@ -150,6 +151,7 @@ const isSpecial = (settings: Settings): Uint8Array => {
     table[c] = 1
   }
   if (settings.strikethrough) table[C.Tilde] = 1
+  if (settings.math) table[C.Dollar] = 1
   return table
 }
 
@@ -243,6 +245,8 @@ class Reader {
         return this.readBackslash()
       case C.Backtick:
         return this.readCode()
+      case C.Dollar:
+        return this.readMath()
       case C.Ampersand:
         return this.readEntity()
       case C.Less:
@@ -332,6 +336,34 @@ class Reader {
     return last
   }
 
+  /** `$…$` or `$$…$$`. Only the next `$` can close the first, so that prices stay text. */
+  private readMath(): void {
+    const { pos, text } = this
+    const open = this.runEnd(C.Dollar, pos)
+    const close = open - pos > 2 ? -1 : open - pos === 2 ? this.displayEnd(open) : this.dollarEnd(open)
+    if (close < 0) return void this.add("source", open)
+    this.add("math", close + open - pos, text.slice(open, close).trim())
+  }
+
+  private displayEnd(open: number): number {
+    const close = C.findDollars(this.text, open, this.text.length)
+    return close >= 0 && /\S/.test(this.text.slice(open, close)) ? close : -1
+  }
+
+  private dollarEnd(open: number): number {
+    const { text } = this
+    if (C.isWhitespace(C.codePointAfter(text, open))) return -1
+    let close = open
+    while (close < text.length && text.charCodeAt(close) !== C.Dollar) {
+      close += text.charCodeAt(close) === C.Backslash ? 2 : 1
+    }
+    const isClosed =
+      close < text.length &&
+      !C.isWhitespace(C.codePointBefore(text, close)) &&
+      !C.isDigit(C.codePointAfter(text, close + 1))
+    return isClosed ? close : -1
+  }
+
   /** An autolink or raw HTML. */
   private readAngle(): void {
     const { pos, state, text } = this
@@ -341,6 +373,7 @@ class Reader {
       append(piece, new Piece("text", pos + 1, state.pos - 1, link.text))
       return
     }
+    if (!this.settings.html) return void this.add("source", pos + 1)
     const end = Grammar.runAt(Grammar.htmlTag, state, pos) === Fail ? this.htmlSpanEnd() : state.pos
     if (end < 0) this.add("source", pos + 1)
     else this.add("html", end, text.slice(pos, end))
@@ -597,6 +630,8 @@ class Builder {
         return { type: "inlineCode", value, span }
       case "html":
         return { type: "html", value, span }
+      case "math":
+        return { type: "inlineMath", value, span }
       case "emphasis":
       case "strong":
       case "delete":
@@ -669,7 +704,7 @@ class Builder {
       pending.push(piece.next)
       if (piece.first !== undefined) pending.push(piece.first)
       else if (piece.kind === "break") out += "\n"
-      else if (piece.kind === "source" || piece.kind === "text" || piece.kind === "code") {
+      else if (piece.kind === "source" || piece.kind === "text" || piece.kind === "code" || piece.kind === "math") {
         out += this.textOf(piece)
       }
     }

@@ -845,7 +845,13 @@ const root = Result.getOrThrow(Markdown.parse("- [x] ~~old~~ *new*", { extension
 Markdown.parse("~~old~~", { extensions: { strikethrough: true } })
 ```
 
-The options are `tables`, `strikethrough`, `taskListItems`, `autolinkLiterals` and `footnotes`.
+The options are `tables`, `strikethrough`, `taskListItems`, `autolinkLiterals`, `footnotes` and `math`.
+
+`math` isn't in `Markdown.gfm`, as it changes what a `$` means. It reads `$…$` and `$$…$$` in text as `inlineMath` nodes, and `$$…$$` on lines of its own as a `math` block, each with its TeX as the `value`. Prices stay text: white space can't follow the first `$` or precede the second, and a digit can't follow the second.
+
+```ts
+Markdown.parse("It costs $5, or $x^2$.", { extensions: { ...Markdown.gfm, math: true } })
+```
 
 **The tree** has the node types and fields of [mdast](https://github.com/syntax-tree/mdast), so a `switch` on `type` narrows a node. It differs in three ways. Each node has a `span`, its offsets in the input. A value that may be absent (a link's `title`, a code block's `lang`) is an `Option`. And reference links are resolved to `link` nodes, with the definitions kept as `definition` nodes. Every node type has a `Schema` of its name, which encodes to plain JSON, so a tree can be stored or sent:
 
@@ -860,7 +866,7 @@ Schema.decodeSync(Markdown.Root)(json) // the same tree
 Markdown.parse(text, { maxLength: 100_000 }) // Result.fail(ParseError), with a LimitError, for a longer text
 ```
 
-**Untrusted documents.** The parser keeps raw HTML as `html` nodes and URLs as they are written, `javascript:` ones included. Whatever renders the tree must sanitise both.
+**Untrusted documents.** The parser keeps raw HTML as `html` nodes and URLs as they are written, `javascript:` ones included. Whatever renders the tree must sanitise both. With `html: false` there are no `html` nodes: tags and comments are read as text.
 
 `Markdown.parser(options)` is the same as a `Parser`, for `ParserStream.parseAll` and the other runners. It takes the rest of the input, and in a stream waits for the end, since a definition there can change what comes before it.
 
