@@ -1,5 +1,13 @@
 # @thomasfosterau/effect-parse
 
+## 0.11.0
+
+### Minor Changes
+
+- [#262](https://github.com/thomasfosterau/effect-parse/pull/262) [`36e56c3`](https://github.com/thomasfosterau/effect-parse/commit/36e56c348c1b6b0ce1d55dc153bee3b359d54d87) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - **Breaking:** the `Markdown` module is gone. This package is for building parsers, and the Markdown parser is now `@thomasfosterau/effect-document/Markdown`, which also reads maths and can leave raw HTML out.
+  
+  There, options are `Option`s and `extensions` is a whole set: `Markdown.parse(text, { extensions: Markdown.gfm })` is `Markdown.parse(text, { extensions: Option.some(Markdown.gfm) })`, and `{ extensions: { tables: true } }` is `{ extensions: Option.some({ ...Markdown.commonmark, tables: true }) }`. The tree is the same.
+
 ## 0.10.0
 
 ### Minor Changes
