@@ -170,15 +170,13 @@ export default defineConfig({
       // against 4.84 ms for the `switch` (21x; Node 22). The compilers,
       // `children`, the left-recursion search and the grammar descriptions dispatch
       // exhaustively over the ~55-member `Node` union, which tsc checks for exhaustiveness; the
-      // Markdown parser picks a construct by its first character, at every one; the hand-fused benchmark parser
-      // is the plain-JavaScript reference the compilers are measured against.
+      // hand-fused benchmark parser is the plain-JavaScript reference the compilers are measured against.
       {
         files: [
           "src/internal/compiler/**",
           "src/internal/node.ts",
           "src/internal/leftmost.ts",
           "src/internal/grammar/**",
-          "src/internal/markdown/**",
           "src/internal/tokens.ts",
           "src/Input.ts",
           "src/Token.ts",
@@ -232,23 +230,11 @@ export default defineConfig({
       // compiling, and are never shared: memo tables, per-character caches,
       // the streaming checkpoints. `Object.fromEntries` must be the built-in,
       // which the compilers recognise by identity. The INI example returns
-      // `Map`s by design, and the tests build the values they compare with
-      // (`markdownHtml.ts` numbers footnotes as it renders).
+      // `Map`s by design, and the tests build the values they compare with.
       {
-        files: ["src/**", "examples/ini.ts", "test/Compiler.test.ts", "test/examples.test.ts", "test/markdownHtml.ts"],
+        files: ["src/**", "examples/ini.ts", "test/Compiler.test.ts", "test/examples.test.ts"],
         rules: {
           "effect/avoid-native-object-helpers": "off"
-        }
-      },
-      // The syntax tree's nodes are mdast's, and keep its field names
-      // (`ordered`, `spread`). Inline and block nodes hold each other, so their
-      // types are interfaces the schemas are annotated with: `typeof X.Type`
-      // would be circular.
-      {
-        files: ["src/Markdown.ts"],
-        rules: {
-          "effect/require-is-prefix-for-boolean-schema-field": "off",
-          "effect/require-schema-type-alias": "off"
         }
       },
       // `internal/entries.ts` fills a fresh plain object with parsed entries:
@@ -334,10 +320,10 @@ export default defineConfig({
           "import/namespace": "off"
         }
       },
-      // The matrix saves its figures to a file and reads them back, and the
-      // Markdown benchmark reads the guide, outside any timing.
+      // The matrix saves its figures to a file and reads them back,
+      // outside any timing.
       {
-        files: ["bench/matrix.bench.ts", "bench/markdown.bench.ts"],
+        files: ["bench/matrix.bench.ts"],
         rules: {
           "effect/use-filesystem-service": "off",
           "effect/avoid-sync-fs": "off"
@@ -651,7 +637,6 @@ export default defineConfig({
       "bench:stream": bench("stream"),
       "bench:gen": bench("gen"),
       "bench:syntax": bench("syntax"),
-      "bench:markdown": bench("markdown"),
       "bench:drivers": bench("drivers"),
       "bench:jq": bench("jq"),
       "bench:downstream": bench("downstream"),

@@ -17,7 +17,6 @@
     "src/Bits.ts",
     "src/Expression.ts",
     "src/Lexer.ts",
-    "src/Markdown.ts",
     "src/Nom.ts",
     "src/ParserSchema.ts",
     "src/ParserStream.ts",
