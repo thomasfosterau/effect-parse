@@ -37,7 +37,6 @@ catalog:
   "@thomasfosterau/effect-ical": 0.1.0
   "@thomasfosterau/effect-rdf": 0.4.0
   "@thomasfosterau/effect-xml": 0.3.0
-  "@types/markdown-it": ^14.1.2
   "@types/node": ^26.6.5
   # The parser libraries `bench/libraries` compares this one with.
   "@types/parsimmon": ^1.10.9
@@ -52,10 +51,6 @@ catalog:
   "@enfect/oxlint": ^0.10.0
   effect: 4.1.5
   fallow: 3.48.0
-  # Other Markdown parsers, for the Markdown benchmark only.
-  markdown-it: ^14.1.0
-  mdast-util-from-markdown: ^2.0.2
-  micromark: ^4.0.2
   # Draws `Grammar.toRailroad`'s output in examples/railroad.ts, for the guide.
   railroad-diagrams: ^4.0.0
   rolldown: ^1.2.14
