@@ -126,11 +126,16 @@ describe("pathological input", () => {
     ["autolink literals after an open bracket", times("[http://a"), {}],
     ["addresses with an invalid domain", times("a@"), { link: 0 }],
     ["parentheses after an autolink literal", `http://a${times(")")}`, { link: 1 }],
+    ["maths openers with no closers", times("$a "), { inlineMath: 0 }],
+    ["a maths opener before escapes", `$${times("\\$")}`, { inlineMath: 0 }],
+    ["display maths openers with no closers", `a ${times("$$$ ")}$$${times(" $a")}`, { inlineMath: 0 }],
+    ["unclosed maths blocks", times("> $$\n\n"), { math: n }],
+    ["lines that go on after maths", times("$$a$$ b\n"), { paragraph: 1, inlineMath: n }],
     ["footnote references", `${times("[^a]")}\n\n[^a]: b`, { footnoteReference: n }]
   ]
   it.each(cases)("%s", (_, input, counts) => {
     const start = performance.now()
-    const root = parse(input, { ...gfm, maxDepth: Infinity })
+    const root = parse(input, { extensions: { ...Markdown.gfm, math: true }, maxDepth: Infinity })
     expect(performance.now() - start).toBeLessThan(5000)
     expect(R.map(counts, (_, type) => countOf(root, type))).toEqual(counts)
   })
@@ -232,6 +237,8 @@ describe("spans", () => {
 
   const fragments = [
     ...Array.from('*_`[]()!<>#|:~\\- \t\n"@^=1'),
+    "$",
+    "$$",
     ...Str.split("a,é,😀,> ,- ,2. ,**,~~,```,---,&amp;,<b>,<!--,-->,    ,[ ] ,](/u),|-|-|,|a\\|b|", ","),
     ...Str.split("[a]: /b,[a],[^a],[^a]: ,https://a.b,www.a.b,a@b.c,\r\n,\r,\n\n,\0", ",")
   ]
@@ -242,8 +249,9 @@ describe("spans", () => {
     { parts: Document },
     ({ parts }) => {
       const input = parts.join("")
-      Arr.forEach([{}, gfm], (options) => {
+      Arr.forEach([{}, gfm, { extensions: { ...Markdown.gfm, math: true }, html: false }], (options) => {
         const root = parse(input, options)
+        expect("html" in options && countOf(root, "html") > 0).toBe(false)
         expect(root.span).toEqual({ start: 0, end: input.length })
         Arr.forEach(nodesOf(root), (node) => {
           const children = "children" in node ? node.children : []
@@ -375,6 +383,54 @@ describe("footnotes", () => {
       { type: "footnoteDefinition", identifier: "a", label: "a", children: [{ type: "paragraph" }] }
     ])
     expect(html("a![^b]\n\n[^b]: c", gfm)).toContain("<p>a!<sup")
+  })
+})
+
+describe("maths", () => {
+  const math: Markdown.ParserOptions = { extensions: { math: true } }
+  const mathIn = (input: string) =>
+    nodesOf(parse(input, math)).flatMap((node) =>
+      node.type === "math" || node.type === "inlineMath"
+        ? [[node.type, node.value, input.slice(node.span.start, node.span.end)]]
+        : []
+    )
+
+  it("is text unless it is asked for", () => {
+    expect(html("$x$\n\n$$\ny\n$$", gfm)).toBe("<p>$x$</p>\n<p>$$\ny\n$$</p>\n")
+  })
+
+  it.each([
+    ["It costs $5 and $10, or $x$.", "<p>It costs $5 and $10, or <math>x</math>.</p>\n"],
+    ["$ a$ $a $ $a$1 $a", "<p>$ a$ $a $ $a$1 $a</p>\n"],
+    ["$\\text{a \\$ b}$ \\$a$ $\\\\$", "<p><math>\\text{a \\$ b}</math> $a$ <math>\\\\</math></p>\n"],
+    ["$a_1*b$ *$c*d$*", "<p><math>a_1*b</math> <em><math>c*d</math></em></p>\n"],
+    ["a $$ b $$ c $$ $$", "<p>a <math>b</math> c $$ $$</p>\n"],
+    ["a $$$b$$$ c", "<p>a $$$b$$$ c</p>\n"],
+    ["`$a`$b$", "<p><code>$a</code><math>b</math></p>\n"],
+    ["![a $b$](c)", '<p><img src="c" alt="a b" /></p>\n']
+  ])("in text: %j", (input, output) => {
+    expect(html(input, math)).toBe(output)
+  })
+
+  it("is a block where `$$` starts a line and ends one", () => {
+    expect(mathIn("$$x$$")).toEqual([["math", "x", "$$x$$"]])
+    expect(mathIn("a\n  $$ x\n    y\n\n  z $$  \nb")).toEqual([["math", "x\n  y\n\nz", "$$ x\n    y\n\n  z $$"]])
+    expect(mathIn("$$\na \\$$\nb\n$$")).toEqual([["math", "a \\$$\nb", "$$\na \\$$\nb\n$$"]])
+    expect(mathIn("$$a$$ is b")).toEqual([["inlineMath", "a", "$$a$$"]])
+    expect(mathIn("    $$a$$")).toEqual([])
+  })
+
+  it("ends with its container if nothing closes it", () => {
+    expect(html("> $$\n> a\n\nb", math)).toBe('<blockquote>\n<math display="block">a</math>\n</blockquote>\n<p>b</p>\n')
+  })
+})
+
+describe("without raw HTML", () => {
+  it("reads tags and comments as text, and autolinks as links", () => {
+    expect(html("<div>\n*a* <b>c</b>\n</div>\n\n<!-- d -->\n\n<http://e.f>", { html: false })).toBe(
+      "<p>&lt;div&gt;\n<em>a</em> &lt;b&gt;c&lt;/b&gt;\n&lt;/div&gt;</p>\n<p>&lt;!-- d --&gt;</p>\n" +
+        '<p><a href="http://e.f">http://e.f</a></p>\n'
+    )
   })
 })
 

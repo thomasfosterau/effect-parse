@@ -38,6 +38,7 @@ export const toHtml = (root: Markdown.Root): string => {
         text: ({ value }) => escape(value),
         break: () => "<br />\n",
         inlineCode: ({ value }) => `<code>${escape(value)}</code>`,
+        inlineMath: ({ value }) => `<math>${escape(value)}</math>`,
         emphasis: ({ children }) => `<em>${inlines(children)}</em>`,
         strong: ({ children }) => `<strong>${inlines(children)}</strong>`,
         delete: ({ children }) => `<del>${inlines(children)}</del>`,
@@ -102,6 +103,7 @@ export const toHtml = (root: Markdown.Root): string => {
           const name = Option.match(lang, { onNone: () => "", onSome: (s) => ` class="language-${escape(s)}"` })
           return `<pre><code${name}>${value === "" ? "" : `${escape(value)}\n`}</code></pre>\n`
         },
+        math: ({ value }) => `<math display="block">${escape(value)}</math>\n`,
         html: ({ value }) => `${value}\n`,
         definition: () => "",
         footnoteDefinition: () => "",

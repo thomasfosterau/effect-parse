@@ -532,6 +532,12 @@ it("guide: Markdown", () => {
   const json = Schema.encodeSync(Markdown.Root)(root)
   expect(Schema.decodeSync(Markdown.Root)(json)).toEqual(root)
 
+  expect(
+    succeeded(Markdown.parse("It costs $5, or $x^2$.", { extensions: { ...Markdown.gfm, math: true } })).children
+  ).toMatchObject([
+    { children: [{ value: "It costs $5, or " }, { type: "inlineMath", value: "x^2" }, { type: "text", value: "." }] }
+  ])
+
   const tooLong = Markdown.parse("abc", { maxLength: 2 })
   expect(Result.isFailure(tooLong) && tooLong.failure.cause).toEqual(
     Option.some(new Markdown.LimitError({ limit: "maxLength", maximum: 2 }))
