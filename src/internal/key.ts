@@ -4,8 +4,10 @@
  * looks its state up by that key's reference.
  */
 
+declare const brand: unique symbol
+
 /** A per-parser identity, compared by reference. */
 export class Key {
   // Nominal: an empty class would accept any object
-  declare private readonly brand: void
+  declare readonly [brand]: void
 }
