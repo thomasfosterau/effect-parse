@@ -1,202 +1,376 @@
 {
-  "kind": "health",
-  "finding_counts": {
-    "bench/json-fused.ts": {
-      "complexity_critical": {
-        "count": 3
-      },
-      "crap_critical": {
-        "count": 3
-      },
-      "crap_moderate": {
-        "count": 2
+  "version": 4,
+  "health": {
+    "settings": {
+      "mode": "identity",
+      "production": false,
+      "type_aware": false,
+      "thresholds": {
+        "max_cyclomatic": 20,
+        "max_cognitive": 15,
+        "max_crap": 30.0,
+        "max_file_lines": 0,
+        "max_unit_size": 60,
+        "cyclomatic_policy": "standard",
+        "threshold_overrides": [],
+        "ignore": [],
+        "crap_coverage": "estimate",
+        "inline_threshold_overrides": true
       }
     },
-    "bench/native.bench.ts": {
-      "crap_moderate": {
-        "count": 1
+    "identity_finding_counts": {
+      "bench/json-fused.ts\u0000number": {
+        "complexity_moderate": {
+          "count": 1
+        },
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "bench/json-fused.ts\u0000string": {
+        "complexity_critical": {
+          "count": 1
+        },
+        "crap_critical": {
+          "count": 1
+        }
+      },
+      "bench/json-fused.ts\u0000value": {
+        "complexity_critical": {
+          "count": 1
+        },
+        "crap_critical": {
+          "count": 1
+        }
+      },
+      "scripts/check-dist.mjs\u0000visit": {
+        "crap_critical": {
+          "count": 1
+        }
+      },
+      "src/Ascii.ts\u0000<arrow>": {
+        "complexity_high": {
+          "count": 2
+        }
+      },
+      "src/Ascii.ts\u0000tillLineEnding": {
+        "complexity_moderate": {
+          "count": 1
+        }
+      },
+      "src/Bits.ts\u0000inUnits": {
+        "complexity_moderate": {
+          "count": 1
+        }
+      },
+      "src/Expression.ts\u0000expr": {
+        "complexity_high": {
+          "count": 1
+        }
+      },
+      "src/ParseError.ts\u0000renderSnippet": {
+        "complexity_moderate": {
+          "count": 1
+        }
+      },
+      "src/Parser.ts\u0000<arrow>": {
+        "complexity_high": {
+          "count": 3
+        },
+        "complexity_moderate": {
+          "count": 2
+        }
+      },
+      "src/internal/compiler/closure.ts\u0000<arrow>": {
+        "complexity_critical": {
+          "count": 1
+        },
+        "complexity_high": {
+          "count": 5
+        },
+        "complexity_moderate": {
+          "count": 5
+        }
+      },
+      "src/internal/compiler/closure.ts\u0000build": {
+        "complexity_critical": {
+          "count": 1
+        },
+        "crap_critical": {
+          "count": 1
+        }
+      },
+      "src/internal/compiler/closure.ts\u0000dispatch": {
+        "complexity_moderate": {
+          "count": 1
+        }
+      },
+      "src/internal/compiler/first.ts\u0000compute": {
+        "complexity_critical": {
+          "count": 1
+        },
+        "crap_critical": {
+          "count": 1
+        }
+      },
+      "src/internal/compiler/jit.ts\u0000dispatch": {
+        "complexity_high": {
+          "count": 1
+        }
+      },
+      "src/internal/compiler/jit.ts\u0000escaped": {
+        "complexity_high": {
+          "count": 1
+        }
+      },
+      "src/internal/compiler/jit.ts\u0000repeat": {
+        "complexity_high": {
+          "count": 1
+        },
+        "crap_high": {
+          "count": 1
+        }
+      },
+      "src/internal/compiler/jit.ts\u0000separated": {
+        "complexity_moderate": {
+          "count": 1
+        }
+      },
+      "src/internal/compiler/jit.ts\u0000takeWhile": {
+        "complexity_high": {
+          "count": 1
+        }
+      },
+      "src/internal/node.ts\u0000children": {
+        "complexity_high": {
+          "count": 1
+        },
+        "crap_high": {
+          "count": 1
+        }
+      },
+      "src/internal/numbers.ts\u0000decimal": {
+        "complexity_high": {
+          "count": 1
+        }
+      },
+      "src/internal/syntax.ts\u0000find": {
+        "complexity_high": {
+          "count": 1
+        }
+      },
+      "src/internal/syntax.ts\u0000reusable": {
+        "complexity_moderate": {
+          "count": 1
+        }
+      },
+      "src/internal/text.ts\u0000text": {
+        "complexity_moderate": {
+          "count": 1
+        }
+      },
+      "src/internal/tokens.ts\u0000indexOfAny": {
+        "complexity_moderate": {
+          "count": 1
+        }
+      },
+      "src/internal/tokens.ts\u0000scanString": {
+        "complexity_moderate": {
+          "count": 1
+        }
       }
     },
-    "examples/sexpr.ts": {
-      "complexity_critical": {
-        "count": 1
+    "anchors": {
+      "bench/json-fused.ts\u0000number": {
+        "cyclomatic": 13,
+        "cognitive": 18,
+        "lines": 24
       },
-      "crap_critical": {
-        "count": 1
+      "bench/json-fused.ts\u0000string": {
+        "cyclomatic": 26,
+        "cognitive": 32,
+        "lines": 61
+      },
+      "bench/json-fused.ts\u0000value": {
+        "cyclomatic": 24,
+        "cognitive": 50,
+        "lines": 73
+      },
+      "scripts/check-dist.mjs\u0000visit": {
+        "cyclomatic": 10,
+        "cognitive": 10,
+        "lines": 14
+      },
+      "src/Ascii.ts\u0000<arrow>": {
+        "cyclomatic": 13,
+        "cognitive": 29,
+        "lines": 46,
+        "crap": 13.2,
+        "coverage": 90
+      },
+      "src/Ascii.ts\u0000tillLineEnding": {
+        "cyclomatic": 14,
+        "cognitive": 24,
+        "lines": 34,
+        "crap": 14,
+        "coverage": 96.29629629629629
+      },
+      "src/Bits.ts\u0000inUnits": {
+        "cyclomatic": 13,
+        "cognitive": 20,
+        "lines": 30,
+        "crap": 13,
+        "coverage": 96.15384615384616
+      },
+      "src/Expression.ts\u0000expr": {
+        "cyclomatic": 16,
+        "cognitive": 29,
+        "lines": 64,
+        "crap": 16,
+        "coverage": 96.22641509433963
+      },
+      "src/ParseError.ts\u0000renderSnippet": {
+        "cyclomatic": 21,
+        "cognitive": 24,
+        "lines": 75,
+        "crap": 21,
+        "coverage": 100
+      },
+      "src/Parser.ts\u0000<arrow>": {
+        "cyclomatic": 20,
+        "cognitive": 35,
+        "lines": 52,
+        "crap": 20,
+        "coverage": 96.875
+      },
+      "src/internal/compiler/closure.ts\u0000<arrow>": {
+        "cyclomatic": 28,
+        "cognitive": 47,
+        "lines": 59,
+        "crap": 28,
+        "coverage": 90
+      },
+      "src/internal/compiler/closure.ts\u0000build": {
+        "cyclomatic": 92,
+        "cognitive": 51,
+        "lines": 327,
+        "crap": 92,
+        "coverage": 98.34710743801654
+      },
+      "src/internal/compiler/closure.ts\u0000dispatch": {
+        "cyclomatic": 19,
+        "cognitive": 24,
+        "lines": 65,
+        "crap": 19,
+        "coverage": 100
+      },
+      "src/internal/compiler/first.ts\u0000compute": {
+        "cyclomatic": 95,
+        "cognitive": 95,
+        "lines": 127,
+        "crap": 121.3,
+        "coverage": 85.71428571428571
+      },
+      "src/internal/compiler/jit.ts\u0000dispatch": {
+        "cyclomatic": 24,
+        "cognitive": 28,
+        "lines": 80,
+        "crap": 24,
+        "coverage": 97.77777777777777
+      },
+      "src/internal/compiler/jit.ts\u0000escaped": {
+        "cyclomatic": 26,
+        "cognitive": 26,
+        "lines": 47,
+        "crap": 26,
+        "coverage": 100
+      },
+      "src/internal/compiler/jit.ts\u0000repeat": {
+        "cyclomatic": 30,
+        "cognitive": 25,
+        "lines": 62,
+        "crap": 30,
+        "coverage": 100
+      },
+      "src/internal/compiler/jit.ts\u0000separated": {
+        "cyclomatic": 28,
+        "cognitive": 23,
+        "lines": 57,
+        "crap": 28.1,
+        "coverage": 95.65217391304348
+      },
+      "src/internal/compiler/jit.ts\u0000takeWhile": {
+        "cyclomatic": 25,
+        "cognitive": 30,
+        "lines": 59,
+        "crap": 25,
+        "coverage": 100
+      },
+      "src/internal/node.ts\u0000children": {
+        "cyclomatic": 47,
+        "cognitive": 8,
+        "lines": 64,
+        "crap": 47,
+        "coverage": 100
+      },
+      "src/internal/numbers.ts\u0000decimal": {
+        "cyclomatic": 18,
+        "cognitive": 27,
+        "lines": 30,
+        "crap": 18,
+        "coverage": 100
+      },
+      "src/internal/syntax.ts\u0000find": {
+        "cyclomatic": 15,
+        "cognitive": 26,
+        "lines": 51,
+        "crap": 15,
+        "coverage": 100
+      },
+      "src/internal/syntax.ts\u0000reusable": {
+        "cyclomatic": 11,
+        "cognitive": 20,
+        "lines": 27,
+        "crap": 11,
+        "coverage": 100
+      },
+      "src/internal/text.ts\u0000text": {
+        "cyclomatic": 8,
+        "cognitive": 16,
+        "lines": 19,
+        "crap": 8,
+        "coverage": 100
+      },
+      "src/internal/tokens.ts\u0000indexOfAny": {
+        "cyclomatic": 16,
+        "cognitive": 16,
+        "lines": 25,
+        "crap": 16,
+        "coverage": 100
+      },
+      "src/internal/tokens.ts\u0000scanString": {
+        "cyclomatic": 14,
+        "cognitive": 24,
+        "lines": 29,
+        "crap": 14,
+        "coverage": 100
       }
     },
-    "scripts/check-dist.mjs": {
-      "crap_critical": {
-        "count": 1
-      }
-    },
-    "src/Ascii.ts": {
-      "complexity_high": {
-        "count": 2
-      },
-      "complexity_moderate": {
-        "count": 1
-      },
-      "crap_high": {
-        "count": 2
-      },
-      "crap_moderate": {
-        "count": 1
-      }
-    },
-    "src/Bits.ts": {
-      "complexity_moderate": {
-        "count": 1
-      }
-    },
-    "src/Expression.ts": {
-      "complexity_critical": {
-        "count": 1
-      }
-    },
-    "src/ParseError.ts": {
-      "complexity_moderate": {
-        "count": 1
-      }
-    },
-    "src/Parser.ts": {
-      "complexity_critical": {
-        "count": 1
-      },
-      "complexity_high": {
-        "count": 3
-      },
-      "complexity_moderate": {
-        "count": 1
-      },
-      "crap_critical": {
-        "count": 1
-      },
-      "crap_high": {
-        "count": 3
-      },
-      "crap_moderate": {
-        "count": 2
-      }
-    },
-    "src/internal/compiler/closure.ts": {
-      "complexity_critical": {
-        "count": 2
-      },
-      "complexity_high": {
-        "count": 8
-      },
-      "complexity_moderate": {
-        "count": 3
-      },
-      "crap_critical": {
-        "count": 2
-      },
-      "crap_high": {
-        "count": 11
-      },
-      "crap_moderate": {
-        "count": 6
-      }
-    },
-    "src/internal/compiler/first.ts": {
-      "complexity_critical": {
-        "count": 1
-      },
-      "crap_critical": {
-        "count": 1
-      }
-    },
-    "src/internal/compiler/jit.ts": {
-      "complexity_critical": {
-        "count": 2
-      },
-      "complexity_high": {
-        "count": 2
-      },
-      "complexity_moderate": {
-        "count": 3
-      },
-      "crap_critical": {
-        "count": 1
-      }
-    },
-    "src/internal/node.ts": {
-      "complexity_high": {
-        "count": 1
-      },
-      "crap_high": {
-        "count": 1
-      }
-    },
-    "src/internal/numbers.ts": {
-      "complexity_critical": {
-        "count": 2
-      },
-      "complexity_moderate": {
-        "count": 1
-      },
-      "crap_critical": {
-        "count": 2
-      },
-      "crap_moderate": {
-        "count": 1
-      }
-    },
-    "src/internal/syntax.ts": {
-      "complexity_high": {
-        "count": 1
-      },
-      "complexity_moderate": {
-        "count": 1
-      }
-    },
-    "src/internal/text.ts": {
-      "complexity_critical": {
-        "count": 2
-      }
-    },
-    "src/internal/tokens.ts": {
-      "complexity_critical": {
-        "count": 1
-      },
-      "complexity_high": {
-        "count": 2
-      }
-    },
-    "test/Compiler.test.ts": {
-      "complexity_moderate": {
-        "count": 1
-      },
-      "crap_moderate": {
-        "count": 2
-      }
-    }
-  },
-  "runtime_coverage_findings": [],
-  "target_keys": [
-    "src/internal/tokens.ts:high impact",
-    "src/internal/text.ts:high impact",
-    "src/ParseError.ts:hidden coupling",
-    "src/internal/compiler/closure.ts:complexity",
-    "src/internal/numbers.ts:high impact",
-    "test/Streaming.test.ts:hidden coupling",
-    "src/internal/compiler/jit.ts:complexity",
-    "src/Parser.ts:complexity",
-    "src/internal/compiler/first.ts:complexity",
-    "examples/sexpr.ts:complexity",
-    "src/internal/node.ts:hidden coupling",
-    "test/Compiler.test.ts:hidden coupling",
-    "src/ParserStream.ts:hidden coupling",
-    "bench/json.bench.ts:hidden coupling",
-    "test/examples.test.ts:hidden coupling",
-    "bench/native.bench.ts:hidden coupling",
-    "bench/json-fused.ts:complexity",
-    "src/Text.ts:hidden coupling",
-    "src/Ascii.ts:hidden coupling",
-    "src/internal/syntax.ts:complexity",
-    "test/Regressions.test.ts:hidden coupling",
-    "src/Expression.ts:complexity",
-    "test/guide.test.ts:hidden coupling"
-  ]
+    "runtime_coverage_findings": [],
+    "target_keys": [
+      "src/internal/numbers.ts:high impact",
+      "src/internal/compiler/closure.ts:high impact",
+      "src/internal/tokens.ts:high impact",
+      "src/internal/text.ts:high impact",
+      "src/Parser.ts:complexity",
+      "src/internal/leftmost.ts:high impact",
+      "src/internal/compiler/jit.ts:complexity",
+      "src/internal/compiler/first.ts:complexity",
+      "examples/jq.ts:high impact",
+      "examples/ripgrep/src/regex/compile.ts:high impact",
+      "examples/sexpr.ts:high impact",
+      "src/internal/grammar/charset.ts:high impact",
+      "bench/json-fused.ts:complexity"
+    ]
+  }
 }
