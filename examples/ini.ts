@@ -25,6 +25,7 @@ const keyValue = Parser.gen(function* () {
   const value = yield* Token.takeTill(";\r\n")
   yield* Parser.opt(Parser.seq(Token.literal(";"), Ascii.tillLineEnding))
   yield* blank
+
   return [key, value.trimEnd()] as const
 }).pipe(Parser.context("key-value pair"), Parser.named("key-value pair"))
 

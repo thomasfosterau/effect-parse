@@ -4,7 +4,7 @@
  *
  * @since 0.0.0
  */
-import * as P from "effect/Predicate"
+import * as Predicate from "effect/Predicate"
 import type { SearchResult, Sink } from "../search/searcher.ts"
 
 /**
@@ -108,17 +108,17 @@ export interface Printer {
  *
  * @since 0.0.0
  */
-export const statsText = (t: Totals): string => {
-  const total = Number(process.hrtime.bigint() - t.startNanos) / 1e9
+export const statsText = (target: Totals): string => {
+  const total = Number(process.hrtime.bigint() - target.startNanos) / 1e9
   return [
     "",
-    `${t.matches} matches`,
-    `${t.matchedLines} matched lines`,
-    `${t.filesWithMatches} files contained matches`,
-    `${t.filesSearched} files searched`,
-    `${t.bytesPrinted} bytes printed`,
-    `${t.bytesSearched} bytes searched`,
-    `${(t.searchNanos / 1e9).toFixed(6)} seconds spent searching`,
+    `${target.matches} matches`,
+    `${target.matchedLines} matched lines`,
+    `${target.filesWithMatches} files contained matches`,
+    `${target.filesSearched} files searched`,
+    `${target.bytesPrinted} bytes printed`,
+    `${target.bytesSearched} bytes searched`,
+    `${(target.searchNanos / 1e9).toFixed(6)} seconds spent searching`,
     `${total.toFixed(6)} seconds`,
     ""
   ].join("\n")
@@ -141,19 +141,19 @@ export const parseTemplate = (template: string, names: ReadonlyArray<string | un
   const parts: Array<string | number> = []
   const re = /\$(\$|\{([^}]*)\}|([_0-9A-Za-z]+))/g
   let last = 0
-  for (const m of template.matchAll(re)) {
-    parts.push(template.slice(last, m.index))
-    last = m.index + m[0].length
-    if (m[1] === "$") {
+  for (const match of template.matchAll(re)) {
+    parts.push(template.slice(last, match.index))
+    last = match.index + match[0].length
+    if (match[1] === "$") {
       parts.push("$")
       continue
     }
-    const ref = m[2] ?? m[3] ?? ""
+    const ref = match[2] ?? match[3] ?? ""
     const index = /^\d+$/.test(ref) ? Number(ref) : names.indexOf(ref)
     if (index >= 0 && index < names.length) parts.push(index)
   }
   parts.push(template.slice(last))
-  return parts.filter((p) => p !== "")
+  return parts.filter((part) => part !== "")
 }
 
 const encoder = new TextEncoder()
@@ -172,20 +172,20 @@ export const expand = (
 ): Uint8Array => {
   const chunks: Array<Uint8Array> = []
   for (const part of template) {
-    if (P.isString(part)) {
+    if (Predicate.isString(part)) {
       chunks.push(encoder.encode(part))
       continue
     }
-    const s = part === 0 ? start : (groups?.[2 * part] ?? -1)
-    const e = part === 0 ? end : (groups?.[2 * part + 1] ?? -1)
-    if (s >= 0 && e >= s) chunks.push(buffer.subarray(s, e))
+    const currentStart = part === 0 ? start : (groups?.[2 * part] ?? -1)
+    const currentEnd = part === 0 ? end : (groups?.[2 * part + 1] ?? -1)
+    if (currentStart >= 0 && currentEnd >= currentStart) chunks.push(buffer.subarray(currentStart, currentEnd))
   }
-  const total = chunks.reduce((n, c) => n + c.length, 0)
+  const total = chunks.reduce((result, chunk) => result + chunk.length, 0)
   const out = new Uint8Array(total)
   let offset = 0
-  for (const c of chunks) {
-    out.set(c, offset)
-    offset += c.length
+  for (const chunk of chunks) {
+    out.set(chunk, offset)
+    offset += chunk.length
   }
   return out
 }

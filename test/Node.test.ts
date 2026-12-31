@@ -11,26 +11,26 @@ const tags = (root: ParserLike): Partial<Record<Node["_tag"], number>> => {
   const seen = new WeakSet<ParserLike>()
 
   const out: Partial<Record<Node["_tag"], number>> = {}
-  const visit = (p: ParserLike) => {
-    if (seen.has(p)) return
-    seen.add(p)
-    const node = nodeOf(p)
+  const visit = (parserLike: ParserLike) => {
+    if (seen.has(parserLike)) return
+    seen.add(parserLike)
+    const node = nodeOf(parserLike)
     out[node._tag] = (out[node._tag] ?? 0) + 1
-    children(node).forEach((c) => visit(c))
+    children(node).forEach((current) => visit(current))
   }
   visit(root)
   return out
 }
 
-const tagOf = (p: ParserLike): Node["_tag"] => nodeOf(p)._tag
+const tagOf = (parserLike: ParserLike): Node["_tag"] => nodeOf(parserLike)._tag
 
 describe("parser descriptions", () => {
   it("describes the JSON grammars completely", () => {
     ;[Json.json, jsonGrammar(Text.string), jsonGrammar(Text.utf8)].forEach((root) => {
-      const t = tags(root)
-      expect(t.Opaque).toBeUndefined()
-      expect(t.Dispatch).toBe(2)
-      expect(t.Suspend).toBeGreaterThan(0)
+      const tagsResult = tags(root)
+      expect(tagsResult.Opaque).toBeUndefined()
+      expect(tagsResult.Dispatch).toBe(2)
+      expect(tagsResult.Suspend).toBeGreaterThan(0)
     })
   })
 
@@ -49,18 +49,21 @@ describe("parser descriptions", () => {
   })
 
   it("keeps the description through named and pipe", () => {
-    const p = Token.literal("a").pipe(Parser.named("a"))
-    expect(nodeOf(p)).toEqual({ _tag: "Literal", literal: "a", caseless: false, encoding: undefined })
+    const parser = Token.literal("a").pipe(Parser.named("a"))
+    expect(nodeOf(parser)).toEqual({ _tag: "Literal", literal: "a", caseless: false, encoding: undefined })
     expect(tagOf(Ascii.decUint)).toBe("MapOrFail")
   })
 
   it("records sequencing outputs", () => {
-    const a = Token.literal("a")
-    const b = Token.literal("b")
-    expect(nodeOf(Parser.preceded(a, b))).toMatchObject({ _tag: "Seq", output: 1 })
-    expect(nodeOf(Parser.terminated(a, b))).toMatchObject({ _tag: "Seq", output: 0 })
-    expect(nodeOf(Parser.separatedPair(a, b, a))).toMatchObject({ _tag: "Seq", output: [0, 2] })
-    expect(nodeOf(Parser.repeat(a, { min: 1 }))).toMatchObject({ _tag: "Repeat", min: 1, max: Infinity })
+    const firstParser = Token.literal("a")
+    const secondParser = Token.literal("b")
+    expect(nodeOf(Parser.preceded(firstParser, secondParser))).toMatchObject({ _tag: "Seq", output: 1 })
+    expect(nodeOf(Parser.terminated(firstParser, secondParser))).toMatchObject({ _tag: "Seq", output: 0 })
+    expect(nodeOf(Parser.separatedPair(firstParser, secondParser, firstParser))).toMatchObject({
+      _tag: "Seq",
+      output: [0, 2]
+    })
+    expect(nodeOf(Parser.repeat(firstParser, { min: 1 }))).toMatchObject({ _tag: "Repeat", min: 1, max: Infinity })
   })
 
   it("records the encoding of Text parsers", () => {

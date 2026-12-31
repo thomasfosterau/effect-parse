@@ -1,7 +1,7 @@
 import * as Fs from "node:fs"
 import * as Os from "node:os"
 import * as Path from "node:path"
-import * as P from "effect/Predicate"
+import * as Predicate from "effect/Predicate"
 import * as Result from "effect/Result"
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test"
 import * as Corpus from "../bench/corpus.ts"
@@ -44,8 +44,8 @@ const erg = (
       cwd: root,
       stdoutIsTty: false,
       stdout: fd,
-      stderr: (m) => {
-        stderr += m
+      stderr: (message) => {
+        stderr += message
       },
       stdin: { readable: options.input !== undefined, read: () => encoder.encode(options.input ?? "") },
       workerUrl: undefined
@@ -54,7 +54,7 @@ const erg = (
     Fs.closeSync(fd)
   }
   // Without a worker URL the search runs on this thread, synchronously.
-  return { stdout: Fs.readFileSync(out, "utf8"), stderr, status: P.isNumber(status) ? status : -1 }
+  return { stdout: Fs.readFileSync(out, "utf8"), stderr, status: Predicate.isNumber(status) ? status : -1 }
 }
 
 // Command lines checked against ripgrep 14 byte for byte (stdout and exit
@@ -223,8 +223,8 @@ const cases: ReadonlyArray<ReadonlyArray<string>> = [
 
 describe.skipIf(!Differential.hasRipgrep())("against ripgrep 14.1", () => {
   it("prints exactly what ripgrep prints", () => {
-    for (const c of cases) {
-      const args = ["--sort", "path", ...c]
+    for (const coefficients of cases) {
+      const args = ["--sort", "path", ...coefficients]
       const expected = Differential.rg(args, root)
       const actual = erg(args)
       expect(Differential.normalizeTimings(actual.stdout), `rg ${args.join(" ")}`).toBe(
@@ -235,24 +235,28 @@ describe.skipIf(!Differential.hasRipgrep())("against ripgrep 14.1", () => {
   })
 
   it("searches standard input like ripgrep", () => {
-    for (const [c, input] of [
+    for (const [coefficients, input] of [
       [["-n", "b"], "a\nb\nc\n"],
       [["-c", "x"], "x\nx\n"],
       [["-", "keep.log", "-l", "parser"], "parser\n"]
     ] as const) {
-      expect(erg(c, { input }).stdout, c.join(" ")).toBe(Differential.rg(c, root, {}, input).stdout)
+      expect(erg(coefficients, { input }).stdout, coefficients.join(" ")).toBe(
+        Differential.rg(coefficients, root, {}, input).stdout
+      )
     }
   })
 
   it("reads RIPGREP_CONFIG_PATH like ripgrep", () => {
     const config = Path.join(scratch, "rgrc")
     Fs.writeFileSync(config, "# comment\n--ignore-case\n-n\n")
-    for (const c of [
+    for (const coefficients of [
       ["sherlock", "crlf.txt"],
       ["--no-config", "sherlock", "crlf.txt"]
     ]) {
       const env = { RIPGREP_CONFIG_PATH: config }
-      expect(erg(c, { env }).stdout, c.join(" ")).toBe(Differential.rg(c, root, env).stdout)
+      expect(erg(coefficients, { env }).stdout, coefficients.join(" ")).toBe(
+        Differential.rg(coefficients, root, env).stdout
+      )
     }
   })
 })
@@ -269,8 +273,8 @@ const ergParallel = async (argv: ReadonlyArray<string>): Promise<Outcome> => {
       cwd: root,
       stdoutIsTty: false,
       stdout: fd,
-      stderr: (m) => {
-        stderr += m
+      stderr: (message) => {
+        stderr += message
       },
       stdin: { readable: false, read: () => new Uint8Array() },
       workerUrl: new URL("../src/worker.ts", import.meta.url)
@@ -287,7 +291,7 @@ const built = Fs.existsSync(Path.join(import.meta.dirname, "..", "..", "..", "di
 
 describe.skipIf(!built)("in parallel", () => {
   it("prints what one thread prints, in the same order", async () => {
-    for (const c of [
+    for (const coefficients of [
       ["-n", "parser"],
       ["--heading", "-n", "Holmes"],
       ["-C1", "Watson"],
@@ -299,10 +303,12 @@ describe.skipIf(!built)("in parallel", () => {
       ["nothing-matches-this"],
       ["x", "missing.txt", "src"]
     ]) {
-      const one = await ergParallel(["-j1", ...c])
-      const many = await ergParallel(["-j4", ...c])
-      expect(Differential.normalizeTimings(many.stdout), c.join(" ")).toBe(Differential.normalizeTimings(one.stdout))
-      expect(many.status, c.join(" ")).toBe(one.status)
+      const one = await ergParallel(["-j1", ...coefficients])
+      const many = await ergParallel(["-j4", ...coefficients])
+      expect(Differential.normalizeTimings(many.stdout), coefficients.join(" ")).toBe(
+        Differential.normalizeTimings(one.stdout)
+      )
+      expect(many.status, coefficients.join(" ")).toBe(one.status)
     }
   })
 })
@@ -364,7 +370,7 @@ describe("erg", () => {
       // 140 000 bytes from a few hundred: within the limit it is searched, over it it is an error, not an allocation
       expect(packed.length, name).toBeLessThan(2000)
       expect(
-        Result.map(Input.decompress(name, packed), (b) => b.length),
+        Result.map(Input.decompress(name, packed), (bytes) => bytes.length),
         name
       ).toEqual(Result.succeed(text.length))
       const over = Input.decompress(name, packed, 4096)

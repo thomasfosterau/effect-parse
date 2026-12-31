@@ -4,11 +4,14 @@ import { describe, expect, it } from "@effect/vitest"
 import { Parser, Token } from "../src/index.js"
 import { expectFailure, expectSuccess, peek } from "./utils.js"
 
-const partial = <A, E>(p: Parser.Parser<A, E, never, any>, input: any) => {
-  const r = Parser.parsePartial(p, input)
-  return Result.isSuccess(r) ? r.success : { _tag: "Error", offset: r.failure.offset }
+const partial = <A, E>(parser: Parser.Parser<A, E, never, any>, input: any) => {
+  const result = Parser.parsePartial(parser, input)
+  return Result.isSuccess(result) ? result.success : { _tag: "Error", offset: result.failure.offset }
 }
-const incomplete = (n?: number) => ({ _tag: "Incomplete", needed: n === undefined ? Option.none() : Option.some(n) })
+const incomplete = (count?: number) => ({
+  _tag: "Incomplete",
+  needed: count === undefined ? Option.none() : Option.some(count)
+})
 const done = <A>(value: A, offset: number) => ({ _tag: "Done", value, offset })
 const bytes = (...xs: Array<number>) => new Uint8Array(xs)
 
@@ -17,7 +20,12 @@ describe("Token", () => {
   it.each([
     ["ranges", [Token.range("a", "z"), Token.range("é", "ü")], "ézaü", "A"],
     ["a string", "aé\u0100😀", "aé\u0100😀", "b"],
-    ["a string and a predicate", ["a", (c: string) => c === "b" || c === "\u0100"], "ab\u0100", "c"]
+    [
+      "a string and a predicate",
+      ["a", (character: string) => character === "b" || character === "\u0100"],
+      "ab\u0100",
+      "c"
+    ]
   ] as const)("scans long runs of %s as it does short ones", (_, set, members, other) => {
     const inside = Token.takeWhile(set)
     const outside = Token.takeTill(set)
@@ -68,22 +76,22 @@ describe("Token", () => {
     })
 
     it("bytes", () => {
-      const p = Token.literal(bytes(1, 2))
-      expect(peek(p, bytes(1, 2, 3))).toEqual(Result.succeed([bytes(3), bytes(1, 2)]))
-      expectFailure(p, bytes(1, 3))
+      const parser = Token.literal(bytes(1, 2))
+      expect(peek(parser, bytes(1, 2, 3))).toEqual(Result.succeed([bytes(3), bytes(1, 2)]))
+      expectFailure(parser, bytes(1, 3))
     })
 
     it("token arrays", () => {
-      const p = Token.literal(["let", "x"])
-      expectSuccess(p, ["let", "x"], ["let", "x"])
+      const parser = Token.literal(["let", "x"])
+      expectSuccess(parser, ["let", "x"], ["let", "x"])
     })
 
     it("string literals match byte input as UTF-8", () => {
       // SAFETY: a string literal also matches byte input, as its UTF-8 bytes
       // (`Token.literalImpl`), which is what this test checks; the overloads
       // type it for string input only.
-      const p = Token.literal("é") as Parser.Parser<any, never, never, any>
-      expectSuccess(p, new TextEncoder().encode("é"), new TextEncoder().encode("é"))
+      const parser = Token.literal("é") as Parser.Parser<any, never, never, any>
+      expectSuccess(parser, new TextEncoder().encode("é"), new TextEncoder().encode("é"))
     })
   })
 
@@ -96,7 +104,7 @@ describe("Token", () => {
     })
 
     it("ranges, predicates and unions", () => {
-      const ident = Token.oneOf([Token.range("a", "z"), "_", (c: string) => c === "$"])
+      const ident = Token.oneOf([Token.range("a", "z"), "_", (character: string) => character === "$"])
       expectSuccess(ident, "q", "q")
       expectSuccess(ident, "_", "_")
       expectSuccess(ident, "$", "$")
@@ -109,17 +117,17 @@ describe("Token", () => {
     })
 
     it("bytes", () => {
-      const p = Token.oneOf<Uint8Array>([0x01, Token.range(0x30, 0x39), "x"])
-      expectSuccess(p, bytes(0x35), 0x35)
-      expectSuccess(p, bytes(0x78), 0x78)
-      expectFailure(p, bytes(0x02))
+      const parser = Token.oneOf<Uint8Array>([0x01, Token.range(0x30, 0x39), "x"])
+      expectSuccess(parser, bytes(0x35), 0x35)
+      expectSuccess(parser, bytes(0x78), 0x78)
+      expectFailure(parser, bytes(0x02))
     })
 
     it("arrays", () => {
       type Tok = "(" | ")" | "x"
-      const p = Token.oneOf<ReadonlyArray<Tok>>(["(", ")"])
-      expectSuccess(p, ["("], "(")
-      expectFailure(p, ["x"])
+      const parser = Token.oneOf<ReadonlyArray<Tok>>(["(", ")"])
+      expectSuccess(parser, ["("], "(")
+      expectFailure(parser, ["x"])
     })
 
     it("error messages", () => {
@@ -152,11 +160,11 @@ describe("Token", () => {
     })
 
     it("ranges (winnow take_while_m_n tests)", () => {
-      const p = Token.takeWhile(alpha, { min: 3, max: 6 })
-      expect(peek(p, "latin123")).toEqual(Result.succeed(["123", "latin"]))
-      expect(peek(p, "lengthy")).toEqual(Result.succeed(["y", "length"]))
-      expectFailure(p, "ab12")
-      expectFailure(p, "")
+      const parser = Token.takeWhile(alpha, { min: 3, max: 6 })
+      expect(peek(parser, "latin123")).toEqual(Result.succeed(["123", "latin"]))
+      expect(peek(parser, "lengthy")).toEqual(Result.succeed(["y", "length"]))
+      expectFailure(parser, "ab12")
+      expectFailure(parser, "")
     })
 
     it("partial (winnow partial take_while tests)", () => {
@@ -171,8 +179,8 @@ describe("Token", () => {
     })
 
     it("bytes", () => {
-      const p = Token.takeWhile<Uint8Array>((b) => b < 10)
-      expect(peek(p, bytes(1, 2, 30))).toEqual(Result.succeed([bytes(30), bytes(1, 2)]))
+      const parser = Token.takeWhile<Uint8Array>((bound) => bound < 10)
+      expect(peek(parser, bytes(1, 2, 30))).toEqual(Result.succeed([bytes(30), bytes(1, 2)]))
     })
 
     it("reports the offending position", () => {
@@ -183,11 +191,11 @@ describe("Token", () => {
 
   describe("codePoints", () => {
     const seen: Array<unknown> = []
-    const isNameStart = Token.codePoints("name start", (c) => {
-      seen.push(c)
-      return c === 0x5f || (c >= 0x61 && c <= 0x7a) || c >= 0xc0
+    const isNameStart = Token.codePoints("name start", (code) => {
+      seen.push(code)
+      return code === 0x5f || (code >= 0x61 && code <= 0x7a) || code >= 0xc0
     })
-    const isAstral = Token.codePoints("astral", (c) => c > 0xffff, [[0x10000, 0x10ffff]])
+    const isAstral = Token.codePoints("astral", (code) => code > 0xffff, [[0x10000, 0x10ffff]])
 
     it("receives code points, for BMP and astral characters", () => {
       seen.length = 0
@@ -200,7 +208,9 @@ describe("Token", () => {
     })
 
     it("inside arrays, next to strings, ranges and string predicates", () => {
-      const name = Token.takeWhile([isNameStart, Token.range("0", "9"), (c: string) => c === "-"], { min: 1 })
+      const name = Token.takeWhile([isNameStart, Token.range("0", "9"), (character: string) => character === "-"], {
+        min: 1
+      })
       expect(peek(name, "x-1😀 y")).toEqual(Result.succeed([" y", "x-1😀"]))
       expect(peek(Token.takeTill([isAstral, " "]), "ab😀")).toEqual(Result.succeed(["😀", "ab"]))
       expectFailure(name, " ")
@@ -217,11 +227,11 @@ describe("Token", () => {
     })
 
     it("leaves the given function unmarked", () => {
-      const f = (c: string) => c === "a"
+      const transform = (character: string) => character === "a"
       // SAFETY: a deliberate type lie: `codePoints` must leave the function it
       // is given unmarked whatever its parameter type, and never calls it here.
-      Token.codePoints("a", f as never)
-      expectSuccess(Token.oneOf(f), "a", "a")
+      Token.codePoints("a", transform as never)
+      expectSuccess(Token.oneOf(transform), "a", "a")
     })
   })
 
@@ -229,7 +239,7 @@ describe("Token", () => {
     it("receive whole characters, astral ones included", () => {
       const seen: Array<string> = []
       expectSuccess(
-        Token.takeWhile((c: string) => (seen.push(c), true)),
+        Token.takeWhile((character: string) => (seen.push(character), true)),
         "aé😀\ud800",
         "aé😀\ud800"
       )
@@ -251,8 +261,8 @@ describe("Token", () => {
     })
 
     it("bytes", () => {
-      const p = Token.takeUntil(bytes(0, 0))
-      expect(peek(p, bytes(1, 0, 2, 0, 0))).toEqual(Result.succeed([bytes(0, 0), bytes(1, 0, 2)]))
+      const until = Token.takeUntil(bytes(0, 0))
+      expect(peek(until, bytes(1, 0, 2, 0, 0))).toEqual(Result.succeed([bytes(0, 0), bytes(1, 0, 2)]))
     })
 
     it("partial", () => {
@@ -263,10 +273,10 @@ describe("Token", () => {
 
   describe("takeUntilAny", () => {
     it("stops at the first occurrence of any literal", () => {
-      const p = Token.takeUntilAny(["world", "lo"])
-      expect(peek(p, "Hello world")).toEqual(Result.succeed(["lo world", "Hel"]))
+      const untilAny = Token.takeUntilAny(["world", "lo"])
+      expect(peek(untilAny, "Hello world")).toEqual(Result.succeed(["lo world", "Hel"]))
       expect(peek(Token.takeUntilAny(["x", ""]), "abc")).toEqual(Result.succeed(["abc", ""]))
-      expectFailure(p, "Help")
+      expectFailure(untilAny, "Help")
       expectFailure(Token.takeUntilAny([]), "abc")
     })
 
@@ -277,10 +287,12 @@ describe("Token", () => {
     })
 
     it("bytes, searching forwards over one input", () => {
-      const p = Parser.repeat(
+      const parser = Parser.repeat(
         Parser.terminated(Token.takeUntilAny([bytes(0, 0), bytes(2)]), Token.anyToken<Uint8Array>())
       )
-      expect(peek(p, bytes(1, 0, 0, 2, 3, 2, 0))).toEqual(Result.succeed([bytes(0), [bytes(1), bytes(0), bytes(3)]]))
+      expect(peek(parser, bytes(1, 0, 0, 2, 3, 2, 0))).toEqual(
+        Result.succeed([bytes(0), [bytes(1), bytes(0), bytes(3)]])
+      )
     })
 
     it("partial", () => {
@@ -298,9 +310,9 @@ describe("Token", () => {
   })
 
   describe("built on every run", () => {
-    const message = (p: Parser.Parser<any, any, never, any>, input: any) => {
-      const r = Parser.parse(p, input)
-      return Result.isFailure(r) ? r.failure.message : r.success
+    const message = (parser: Parser.Parser<any, any, never, any>, input: any) => {
+      const result = Parser.parse(parser, input)
+      return Result.isFailure(result) ? result.failure.message : result.success
     }
 
     it("parsers built inside Parser.gen behave like hoisted ones", () => {
@@ -308,12 +320,13 @@ describe("Token", () => {
         const sign = yield* Parser.opt(Token.oneOf("+-"))
         const digits = yield* Token.takeWhile("0123456789", { min: 1 })
         yield* Token.literal(";")
+
         return [sign, digits]
       })
       const sign = Parser.opt(Token.oneOf("+-"))
       const digits = Token.takeWhile("0123456789", { min: 1 })
       const semi = Token.literal(";")
-      const reference = Parser.map(Parser.seq(sign, digits, semi), ([s, d]) => [s, d])
+      const reference = Parser.map(Parser.seq(sign, digits, semi), ([option, text]) => [option, text])
       Array.from({ length: 3 }).forEach(() => {
         ;["-12;", "12;", "+;", "12,", "x"].forEach((input) => {
           expect(message(inline, input)).toEqual(message(reference, input))
@@ -339,8 +352,8 @@ describe("Token", () => {
     })
 
     it("shares nothing that changes behaviour across input kinds", () => {
-      const p = Token.oneOf("ab")
-      expectSuccess(p, "b", "b")
+      const parser = Token.oneOf("ab")
+      expectSuccess(parser, "b", "b")
       expectSuccess(Token.oneOf<Uint8Array>("ab"), bytes(0x61), 0x61)
       expectSuccess(Token.literal("é"), "é", "é")
       expectSuccess(
@@ -354,12 +367,12 @@ describe("Token", () => {
 
     it("stays correct with many distinct literals and sets", () => {
       const first = Token.takeWhile("ab")
-      Array.from({ length: 3000 }).forEach((_, i) => {
-        const s = `k${i}`
-        expectSuccess(Token.literal(s), s, s)
-        expect(String(Token.literal(s))).toBe(`Parser("${s}")`)
-        expect(peek(Token.takeWhile(s), `${s}${s}!`)).toEqual(Result.succeed(["!", `${s}${s}`]))
-        expect(String(Token.oneOf(s))).toBe(`Parser(one of "${s}")`)
+      Array.from({ length: 3000 }).forEach((_, index) => {
+        const text = `k${index}`
+        expectSuccess(Token.literal(text), text, text)
+        expect(String(Token.literal(text))).toBe(`Parser("${text}")`)
+        expect(peek(Token.takeWhile(text), `${text}${text}!`)).toEqual(Result.succeed(["!", `${text}${text}`]))
+        expect(String(Token.oneOf(text))).toBe(`Parser(one of "${text}")`)
       })
       expect(peek(first, "abbac")).toEqual(Result.succeed(["c", "abba"]))
     })

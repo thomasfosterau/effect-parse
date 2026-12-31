@@ -51,9 +51,9 @@ interface Case {
 }
 
 const cases: Array<Case> = []
-const lines = (n: number, line: (i: number) => string, eol = "\n"): string =>
-  Array.from({ length: n }, (_, i) => line(i)).join(eol)
-const total = (inputs: ReadonlyArray<string>): number => inputs.reduce((n, s) => n + s.length, 0)
+const lines = (amount: number, line: (i: number) => string, eol = "\n"): string =>
+  Array.from({ length: amount }, (_, index) => line(index)).join(eol)
+const total = (inputs: ReadonlyArray<string>): number => inputs.reduce((result, input) => result + input.length, 0)
 /** Parses each of many short inputs, as a caller decoding one field at a time does. */
 const each = <A>(inputs: ReadonlyArray<string>, parse: (input: string) => Result.Result<A, unknown>): number => {
   let ok = 0
@@ -67,14 +67,14 @@ const sync =
 
 // ---- effect-bib -------------------------------------------------------------
 
-const bibtex = lines(1500, (i) =>
+const bibtex = lines(1500, (index) =>
   [
-    `@article{key${i},`,
-    `  author = {M{\\"u}ller, J{\\"o}rg and van der Berg, Anna and {The ${i} Consortium}},`,
-    `  title = {On the {B}ehaviour of \\emph{parsers} at scale, part ${i}: caf\\'e \\& na{\\"\\i}ve inputs},`,
-    `  journal = jacm # { (Series ${i % 7})},`,
-    `  year = ${1990 + (i % 35)}, month = mar, volume = {${i % 90}}, number = ${1 + (i % 12)},`,
-    `  pages = {${i}--${i + 17}}, doi = {10.1000/xyz.${i}},`,
+    `@article{key${index},`,
+    `  author = {M{\\"u}ller, J{\\"o}rg and van der Berg, Anna and {The ${index} Consortium}},`,
+    `  title = {On the {B}ehaviour of \\emph{parsers} at scale, part ${index}: caf\\'e \\& na{\\"\\i}ve inputs},`,
+    `  journal = jacm # { (Series ${index % 7})},`,
+    `  year = ${1990 + (index % 35)}, month = mar, volume = {${index % 90}}, number = ${1 + (index % 12)},`,
+    `  pages = {${index}--${index + 17}}, doi = {10.1000/xyz.${index}},`,
     `  abstract = "A study of nested {braces {and} quotes}, with $O(n \\log n)$ mathematics."`,
     `}`
   ].join("\n")
@@ -84,30 +84,31 @@ cases.push({
   group: "effect-bib",
   name: "parseBibtex, 1500 entries",
   size: bibtexDoc.length,
-  run: () => parseBibtex(bibtexDoc, { mode: "lenient" }).filter((o) => o.outcome === "parsed").length,
+  run: () =>
+    parseBibtex(bibtexDoc, { mode: "lenient" }).filter((parseOutcome) => parseOutcome.outcome === "parsed").length,
   expected: 1500
 })
 
 // ---- effect-ical ------------------------------------------------------------
 
-const pad = (n: number, width = 2) => String(n).padStart(width, "0")
-const day = (i: number) => `2026${pad(1 + (i % 12))}${pad(1 + (i % 28))}`
-const vevent = (i: number) =>
+const pad = (amount: number, width = 2) => String(amount).padStart(width, "0")
+const day = (index: number) => `2026${pad(1 + (index % 12))}${pad(1 + (index % 28))}`
+const vevent = (index: number) =>
   [
     "BEGIN:VEVENT",
-    `UID:event-${i}@example.org`,
-    `DTSTAMP:${day(i)}T120000Z`,
-    `DTSTART;TZID=Australia/Sydney:${day(i)}T${pad(i % 24)}3000`,
-    `DTEND;TZID=Australia/Sydney:${day(i)}T${pad((i + 1) % 24)}3000`,
-    `SUMMARY;LANGUAGE=en-AU:Réunion ${i}\\, planning\\; notes`,
+    `UID:event-${index}@example.org`,
+    `DTSTAMP:${day(index)}T120000Z`,
+    `DTSTART;TZID=Australia/Sydney:${day(index)}T${pad(index % 24)}3000`,
+    `DTEND;TZID=Australia/Sydney:${day(index)}T${pad((index + 1) % 24)}3000`,
+    `SUMMARY;LANGUAGE=en-AU:Réunion ${index}\\, planning\\; notes`,
     `DESCRIPTION:A long description that is folded over several content lines\\n`,
     ` so that unfolding is exercised\\, with escaped commas\\, semicolons\\; and`,
-    ` a backslash \\\\ in entry ${i}.`,
-    `LOCATION:Room ${i % 40}\\, Level ${i % 9}`,
-    `ATTENDEE;CN="Doe, Jane";ROLE=REQ-PARTICIPANT;RSVP=TRUE:mailto:jane${i}@example.org`,
-    `RRULE:FREQ=WEEKLY;INTERVAL=${1 + (i % 4)};BYDAY=MO,WE,FR;COUNT=${5 + (i % 20)}`,
-    `CATEGORIES:WORK,PLANNING,Q${1 + (i % 4)}`,
-    `X-CUSTOM-${i % 5};X-PARAM=^'quoted^' value:opaque ${i}`,
+    ` a backslash \\\\ in entry ${index}.`,
+    `LOCATION:Room ${index % 40}\\, Level ${index % 9}`,
+    `ATTENDEE;CN="Doe, Jane";ROLE=REQ-PARTICIPANT;RSVP=TRUE:mailto:jane${index}@example.org`,
+    `RRULE:FREQ=WEEKLY;INTERVAL=${1 + (index % 4)};BYDAY=MO,WE,FR;COUNT=${5 + (index % 20)}`,
+    `CATEGORIES:WORK,PLANNING,Q${1 + (index % 4)}`,
+    `X-CUSTOM-${index % 5};X-PARAM=^'quoted^' value:opaque ${index}`,
     "BEGIN:VALARM",
     "ACTION:DISPLAY",
     "TRIGGER:-PT15M",
@@ -118,17 +119,17 @@ const vevent = (i: number) =>
 const calendar = `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//bench//EN\r\n${lines(1200, vevent, "\r\n")}\r\nEND:VCALENDAR\r\n`
 const vcards = lines(
   1500,
-  (i) =>
+  (index) =>
     [
       "BEGIN:VCARD",
       "VERSION:4.0",
-      `FN:Jörg Müller ${i}`,
+      `FN:Jörg Müller ${index}`,
       `N:Müller;Jörg;Maria,Karl;Dr.;PhD`,
-      `EMAIL;TYPE=work;PREF=1:jorg${i}@example.org`,
-      `TEL;VALUE=uri;TYPE="voice,cell":tel:+61-4${pad(i % 100)}-555-${pad(i % 10000, 4)}`,
+      `EMAIL;TYPE=work;PREF=1:jorg${index}@example.org`,
+      `TEL;VALUE=uri;TYPE="voice,cell":tel:+61-4${pad(index % 100)}-555-${pad(index % 10000, 4)}`,
       `ADR;TYPE=home;LABEL="1 Main St\\nSydney":;;1 Main St;Sydney;NSW;2000;Australia`,
-      `NOTE:Met at conference ${i}\\, follow up\\; see notes`,
-      `X-SOCIAL;TYPE=mastodon:https://example.social/@jorg${i}`,
+      `NOTE:Met at conference ${index}\\, follow up\\; see notes`,
+      `X-SOCIAL;TYPE=mastodon:https://example.social/@jorg${index}`,
       "END:VCARD"
     ].join("\r\n"),
   "\r\n"
@@ -138,7 +139,11 @@ cases.push(
     group: "effect-ical",
     name: "parseResult, 1200 events",
     size: calendar.length,
-    run: () => Result.match(parseCalendar(calendar), { onFailure: () => -1, onSuccess: (c) => c.events?.length ?? 0 }),
+    run: () =>
+      Result.match(parseCalendar(calendar), {
+        onFailure: () => -1,
+        onSuccess: (vCalendar) => vCalendar.events?.length ?? 0
+      }),
     expected: 1200
   },
   {
@@ -160,12 +165,12 @@ cases.push(
 // ---- effect-rdf -------------------------------------------------------------
 
 const triple: ReadonlyArray<(s: string, i: number) => string> = [
-  (s) => `${s} <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://schema.org/Thing> .`,
-  (s, i) => `${s} <http://schema.org/name> "Élément nº${i} — \\"quoted\\" \\u00E9"@fr-CA .`,
-  (s, i) => `${s} <http://schema.org/price> "${i * 1.25}"^^<http://www.w3.org/2001/XMLSchema#decimal> .`,
-  (s, i) => `_:b${i} <http://schema.org/about> ${s} . # a comment`
+  (text) => `${text} <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://schema.org/Thing> .`,
+  (text, index) => `${text} <http://schema.org/name> "Élément nº${index} — \\"quoted\\" \\u00E9"@fr-CA .`,
+  (text, index) => `${text} <http://schema.org/price> "${index * 1.25}"^^<http://www.w3.org/2001/XMLSchema#decimal> .`,
+  (text, index) => `_:b${index} <http://schema.org/about> ${text} . # a comment`
 ]
-const ntriples = lines(6000, (i) => triple[i % 4]?.(`<http://example.org/resource/item-${i}>`, i) ?? "")
+const ntriples = lines(6000, (index) => triple[index % 4]?.(`<http://example.org/resource/item-${index}>`, index) ?? "")
 const turtle = `@prefix ex: <http://example.org/> .
 @prefix schema: <http://schema.org/> .
 @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
@@ -173,33 +178,33 @@ const turtle = `@prefix ex: <http://example.org/> .
 
 ${lines(
   1500,
-  (i) => `ex:item${i} a schema:Product, schema:Thing ;
-  schema:name "Item ${i}"@en, """A long
-multi-line "description" of item ${i}"""@en-AU ;
-  schema:price ${i}.25 ; schema:position ${i} ; schema:inStock ${i % 2 === 0} ;
-  schema:weight "1.5e${i % 9}"^^xsd:double ;
-  schema:offers [ a schema:Offer ; schema:seller <seller/${i % 50}> ; schema:validFrom "2026-01-0${1 + (i % 9)}"^^xsd:date ] ;
-  schema:tags ( "a" "b" ex:tag${i % 30} ${i} ) .`
+  (index) => `ex:item${index} a schema:Product, schema:Thing ;
+  schema:name "Item ${index}"@en, """A long
+multi-line "description" of item ${index}"""@en-AU ;
+  schema:price ${index}.25 ; schema:position ${index} ; schema:inStock ${index % 2 === 0} ;
+  schema:weight "1.5e${index % 9}"^^xsd:double ;
+  schema:offers [ a schema:Offer ; schema:seller <seller/${index % 50}> ; schema:validFrom "2026-01-0${1 + (index % 9)}"^^xsd:date ] ;
+  schema:tags ( "a" "b" ex:tag${index % 30} ${index} ) .`
 )}
 `
 const sparqlQueries = Array.from(
   { length: 150 },
-  (_, i) => `PREFIX schema: <http://schema.org/>
+  (_, index) => `PREFIX schema: <http://schema.org/>
 PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
 SELECT DISTINCT ?item ?name (COUNT(?offer) AS ?offers) (AVG(?price) AS ?avg)
 WHERE {
   ?item a schema:Product ; schema:name ?name ; schema:price ?price .
   OPTIONAL { ?item schema:offers ?offer . ?offer schema:seller/schema:name ?seller }
-  { ?item schema:position ${i} } UNION { ?item schema:tags/rdf:rest*/rdf:first "tag${i}" }
-  FILTER (?price > ${i}.5 && (LANG(?name) = "en" || REGEX(STR(?name), "^Item ${i}", "i")) && !BOUND(?missing))
+  { ?item schema:position ${index} } UNION { ?item schema:tags/rdf:rest*/rdf:first "tag${index}" }
+  FILTER (?price > ${index}.5 && (LANG(?name) = "en" || REGEX(STR(?name), "^Item ${index}", "i")) && !BOUND(?missing))
   BIND (CONCAT(?name, " (", STR(?price * 1.1), ")") AS ?label)
   VALUES ?kind { schema:Product schema:Thing }
   FILTER NOT EXISTS { ?item schema:discontinued true }
 }
 GROUP BY ?item ?name
-HAVING (COUNT(?offer) >= ${i % 5})
+HAVING (COUNT(?offer) >= ${index % 5})
 ORDER BY DESC(?avg) ?name
-LIMIT ${10 + i} OFFSET ${i}`
+LIMIT ${10 + index} OFFSET ${index}`
 )
 const shexc = `PREFIX ex: <http://example.org/>
 PREFIX schema: <http://schema.org/>
@@ -207,13 +212,13 @@ PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
 
 ${lines(
   400,
-  (i) => `ex:Shape${i} EXTRA a {
+  (index) => `ex:Shape${index} EXTRA a {
   a [ schema:Product schema:Thing ] ;
-  schema:name xsd:string MINLENGTH 1 MAXLENGTH ${10 + i} + ;
+  schema:name xsd:string MINLENGTH 1 MAXLENGTH ${10 + index} + ;
   schema:price xsd:decimal MININCLUSIVE 0 ? ;
   ( schema:gtin /^[0-9]{8,14}$/ | schema:sku LITERAL ) ;
-  schema:offers @ex:Shape${(i + 1) % 400} * ;
-  ^schema:isRelatedTo IRI {0,${1 + (i % 9)}}
+  schema:offers @ex:Shape${(index + 1) % 400} * ;
+  ^schema:isRelatedTo IRI {0,${1 + (index % 9)}}
 } AND NOT { schema:discontinued [ true ] }`
 )}
 `
@@ -232,7 +237,11 @@ cases.push(
     group: "effect-rdf",
     name: "Turtle.parseQuads, 1500 subjects",
     size: turtle.length,
-    run: () => Result.match(sync(Turtle.parseQuads)(turtle), { onFailure: failed, onSuccess: (r) => r.quads.length }),
+    run: () =>
+      Result.match(sync(Turtle.parseQuads)(turtle), {
+        onFailure: failed,
+        onSuccess: (quadsResult) => quadsResult.quads.length
+      }),
     expected: 1500 * 21
   },
   {
@@ -246,7 +255,8 @@ cases.push(
     group: "effect-rdf",
     name: "ShExC.parse, 400 shapes",
     size: shexc.length,
-    run: () => Result.match(sync(ShExC.parse)(shexc), { onFailure: failed, onSuccess: (s) => s.shapes?.length ?? 0 }),
+    run: () =>
+      Result.match(sync(ShExC.parse)(shexc), { onFailure: failed, onSuccess: (schema) => schema.shapes?.length ?? 0 }),
     expected: 400
   }
 )
@@ -256,13 +266,13 @@ cases.push(
 const entries = (org: string) =>
   lines(
     2500,
-    (i) => `  <entry xml:lang="en">
-    <!-- entry ${i} -->
-    <id>urn:uuid:${pad(i, 8)}-0000-4000-8000-000000000000</id>
-    <title type="text">Entry ${i} &amp; friends &#x2014; ${org}</title>
+    (index) => `  <entry xml:lang="en">
+    <!-- entry ${index} -->
+    <id>urn:uuid:${pad(index, 8)}-0000-4000-8000-000000000000</id>
+    <title type="text">Entry ${index} &amp; friends &#x2014; ${org}</title>
     <dc:creator>Jörg Müller</dc:creator>
-    <link rel="alternate" type="text/html" href="https://example.org/posts/${i}?a=1&amp;b=2"/>
-    <content type="html"><![CDATA[<p>Body of <b>entry</b> ${i}</p>]]></content>
+    <link rel="alternate" type="text/html" href="https://example.org/posts/${index}?a=1&amp;b=2"/>
+    <content type="html"><![CDATA[<p>Body of <b>entry</b> ${index}</p>]]></content>
     <?render mode="fast"?>
   </entry>`
   )
@@ -286,28 +296,28 @@ const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>
 <style>p > b { color: red }</style><script>if (a < b && c > d) { run("</p>") }</script></head><body>
 ${lines(
   2000,
-  (i) => `<section id=s${i} class="card wide"><h2>Section ${i} &mdash; caf&eacute;</h2>
-<p>Unclosed paragraph with <b>bold <i>and nested</b> misnesting</i> &copy ${i}
-<ul><li>one<li>two &amp; three<li><a href="/item?id=${i}&ref=bench">link</a></ul>
-<table><tr><td>a<td>b<tr><td colspan=2>c</table><img src="/img/${i}.png" alt="">
+  (index) => `<section id=s${index} class="card wide"><h2>Section ${index} &mdash; caf&eacute;</h2>
+<p>Unclosed paragraph with <b>bold <i>and nested</b> misnesting</i> &copy ${index}
+<ul><li>one<li>two &amp; three<li><a href="/item?id=${index}&ref=bench">link</a></ul>
+<table><tr><td>a<td>b<tr><td colspan=2>c</table><img src="/img/${index}.png" alt="">
 <svg viewBox="0 0 10 10"><path d="M0 0L10 10"/><title>icon</title></svg></section>`
 )}
 </body></html>`
 const xqueries = Array.from(
   { length: 150 },
-  (_, i) => `declare namespace atom = "http://www.w3.org/2005/Atom";
-declare variable $min as xs:integer external := ${i};
+  (_, index) => `declare namespace atom = "http://www.w3.org/2005/Atom";
+declare variable $min as xs:integer external := ${index};
 declare function local:label($e as element(), $n as xs:integer) as xs:string {
   concat(normalize-space($e/atom:title), " #", string($n), if ($n mod 2 = 0) then " (even)" else ())
 };
 for $entry at $pos in //atom:entry[@xml:lang = "en"][position() > $min]
 let $links := $entry/atom:link[@rel = ("alternate", "self")]/@href ! string(.)
-where exists($links) and not(starts-with($entry/atom:id, "urn:x-${i}"))
+where exists($links) and not(starts-with($entry/atom:id, "urn:x-${index}"))
 group by $creator := $entry/*:creator/string()
 order by count($entry) descending, $creator ascending empty least
 return <author name="{ $creator }" entries="{ count($entry) }">{
-  for $e in subsequence($entry, 1, ${1 + (i % 5)})
-  return <item pos="{ $pos[1] }">{ local:label($e, ${i}) }, { map { "k": [1, 2, ${i}] }?k?* => sum() }</item>
+  for $e in subsequence($entry, 1, ${1 + (index % 5)})
+  return <item pos="{ $pos[1] }">{ local:label($e, ${index}) }, { map { "k": [1, 2, ${index}] }?k?* => sum() }</item>
 }</author>`
 )
 // 26 events an entry (its tags, text, comment, CDATA and PI), and the declaration, the root and the text around them
@@ -343,7 +353,11 @@ cases.push(
     group: "effect-xml",
     name: "Xml.parse, feed",
     size: feed.length,
-    run: () => Result.match(sync(Xml.parse)(feed), { onFailure: failed, onSuccess: (d) => d.root.elements.length }),
+    run: () =>
+      Result.match(sync(Xml.parse)(feed), {
+        onFailure: failed,
+        onSuccess: (xmlDocument) => xmlDocument.root.elements.length
+      }),
     expected: 2500
   },
   {
@@ -353,7 +367,7 @@ cases.push(
     run: () =>
       Result.match(sync(Html.parseDocument)(html), {
         onFailure: failed,
-        onSuccess: (d) => d.documentElement.descendants("section").length
+        onSuccess: (htmlDocument) => htmlDocument.documentElement.descendants("section").length
       }),
     expected: 2000
   },
@@ -361,7 +375,7 @@ cases.push(
     group: "effect-xml",
     name: "XQuery.compile, 150 modules",
     size: total(xqueries),
-    run: () => each(xqueries, (q) => XQuery.compile(q)),
+    run: () => each(xqueries, (query) => XQuery.compile(query)),
     expected: 150
   }
 )
@@ -369,36 +383,37 @@ cases.push(
 // ---- effect-ext -------------------------------------------------------------
 
 const robotsLine: ReadonlyArray<(i: number) => string> = [
-  (i) => `\nUser-agent: Bot${i}/1.0 # crawler ${i}`,
+  (index) => `\nUser-agent: Bot${index}/1.0 # crawler ${index}`,
   () => `User-Agent: *`,
-  (i) => `Crawl-delay: ${1 + (i % 30)}`,
-  (i) => `Allow: /public/${i}/*.html$`,
-  (i) => `Sitemap: https://example.org/sitemaps/${i}.xml`,
-  (i) => `# a comment line about section ${i}`,
-  (i) => `not a directive at all ${i}`,
-  (i) => `Disallow: /private/${i}/?session=*&page=${i}`
+  (index) => `Crawl-delay: ${1 + (index % 30)}`,
+  (index) => `Allow: /public/${index}/*.html$`,
+  (index) => `Sitemap: https://example.org/sitemaps/${index}.xml`,
+  (index) => `# a comment line about section ${index}`,
+  (index) => `not a directive at all ${index}`,
+  (index) => `Disallow: /private/${index}/?session=*&page=${index}`
 ]
-const robots = lines(4000, (i) => robotsLine[i % 8]?.(i) ?? "")
+const robots = lines(4000, (index) => robotsLine[index % 8]?.(index) ?? "")
 const timestamps = Array.from(
   { length: 3000 },
-  (_, i) =>
-    `20${pad(i % 100)}-${pad(1 + (i % 12))}-${pad(1 + (i % 28))}T${pad(i % 24)}:${pad(i % 60)}:${pad((i * 7) % 60)}${
-      i % 3 === 0 ? "Z" : i % 3 === 1 ? `.${pad(i % 1000, 3)}+10:30` : `.${pad(i % 1000000, 6)}-08:00`
+  (_, index) =>
+    `20${pad(index % 100)}-${pad(1 + (index % 12))}-${pad(1 + (index % 28))}T${pad(index % 24)}:${pad(index % 60)}:${pad((index * 7) % 60)}${
+      index % 3 === 0 ? "Z" : index % 3 === 1 ? `.${pad(index % 1000, 3)}+10:30` : `.${pad(index % 1000000, 6)}-08:00`
     }`
 )
 const crons = Array.from(
   { length: 3000 },
-  (_, i) =>
-    `${i % 60} ${i % 2 === 0 ? `*/${1 + (i % 12)}` : `${i % 12},${12 + (i % 12)}`} 1-${1 + (i % 28)} JAN,MAR,DEC MON-FRI`
+  (_, index) =>
+    `${index % 60} ${index % 2 === 0 ? `*/${1 + (index % 12)}` : `${index % 12},${12 + (index % 12)}`} 1-${1 + (index % 28)} JAN,MAR,DEC MON-FRI`
 )
 const rrules = Array.from(
   { length: 3000 },
-  (_, i) =>
-    `FREQ=${["DAILY", "WEEKLY", "MONTHLY", "YEARLY"][i % 4]};INTERVAL=${1 + (i % 6)};BYDAY=${i % 4 < 2 ? "MO,TU,FR" : "MO,+2TU,-1FR"};BYMONTH=1,6,${1 + (i % 12)};BYHOUR=${i % 24};WKST=SU;UNTIL=20${pad(26 + (i % 60))}1231T235959Z`
+  (_, index) =>
+    `FREQ=${["DAILY", "WEEKLY", "MONTHLY", "YEARLY"][index % 4]};INTERVAL=${1 + (index % 6)};BYDAY=${index % 4 < 2 ? "MO,TU,FR" : "MO,+2TU,-1FR"};BYMONTH=1,6,${1 + (index % 12)};BYHOUR=${index % 24};WKST=SU;UNTIL=20${pad(26 + (index % 60))}1231T235959Z`
 )
 const durations = Array.from(
   { length: 3000 },
-  (_, i) => `P${i % 9}Y${i % 12}M${i % 28}DT${i % 24}H${i % 60}M${i % 60}.${pad(i % 1000, 3)}S`
+  (_, index) =>
+    `P${index % 9}Y${index % 12}M${index % 28}DT${index % 24}H${index % 60}M${index % 60}.${pad(index % 1000, 3)}S`
 )
 cases.push(
   {
@@ -442,26 +457,27 @@ cases.push(
 
 const [filter = "", roundsArg = "20"] = process.argv.slice(2)
 const rounds = Number(roundsArg)
-const selected = cases.filter((c) => `${c.group} / ${c.name}`.includes(filter))
+const selected = cases.filter((current) => `${current.group} / ${current.name}`.includes(filter))
 
 // Every case must parse its whole document before it is timed
-for (const c of selected) {
-  const found = c.run()
-  if (found !== c.expected) throw new Error(`${c.group} / ${c.name}: found ${found}, expected ${c.expected}`)
+for (const current of selected) {
+  const found = current.run()
+  if (found !== current.expected)
+    throw new Error(`${current.group} / ${current.name}: found ${found}, expected ${current.expected}`)
 }
 
 const best = bestOf(selected, rounds)
 
 console.log(`best of ${rounds} interleaved runs\n`)
 let group = ""
-for (const c of selected) {
-  if (c.group !== group) {
-    group = c.group
+for (const current of selected) {
+  if (current.group !== group) {
+    group = current.group
     console.log(group)
   }
-  const ms = best.get(c) ?? Infinity
-  const mchars = c.size / 1e6 / (ms / 1000)
+  const ms = best.get(current) ?? Infinity
+  const mchars = current.size / 1e6 / (ms / 1000)
   console.log(
-    `  ${c.name.padEnd(42)} ${(c.size / 1e3).toFixed(0).padStart(5)} K chars ${ms.toFixed(2).padStart(8)} ms ${mchars.toFixed(1).padStart(6)} M chars/s`
+    `  ${current.name.padEnd(42)} ${(current.size / 1e3).toFixed(0).padStart(5)} K chars ${ms.toFixed(2).padStart(8)} ms ${mchars.toFixed(1).padStart(6)} M chars/s`
   )
 }

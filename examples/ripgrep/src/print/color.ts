@@ -52,16 +52,17 @@ const names: ReadonlyMap<string, number> = new Map([
 const parseColor = (value: string): Color | undefined => {
   const named = names.get(value)
   if (named !== undefined) return { _tag: "Named", n: named }
-  const num = (s: string) =>
-    /^0x[0-9a-f]+$/i.test(s) ? Number.parseInt(s.slice(2), 16) : /^\d+$/.test(s) ? Number(s) : Number.NaN
+  const num = (text: string) =>
+    /^0x[0-9a-f]+$/i.test(text) ? Number.parseInt(text.slice(2), 16) : /^\d+$/.test(text) ? Number(text) : Number.NaN
   const parts = value.split(",")
   if (parts.length === 3) {
-    const [r = -1, g = -1, b = -1] = parts.map(num)
-    if ([r, g, b].every((x) => x >= 0 && x <= 255)) return { _tag: "Rgb", r, g, b }
+    const [radius = -1, gain = -1, bound = -1] = parts.map(num)
+    if ([radius, gain, bound].every((xValue) => xValue >= 0 && xValue <= 255))
+      return { _tag: "Rgb", r: radius, g: gain, b: bound }
     return undefined
   }
-  const n = num(value)
-  return n >= 0 && n <= 255 ? { _tag: "Ansi256", n } : undefined
+  const count = num(value)
+  return count >= 0 && count <= 255 ? { _tag: "Ansi256", n: count } : undefined
 }
 
 /**
@@ -88,18 +89,18 @@ export const parseSpecs = (specs: ReadonlyArray<string>): Map<ColorTarget, Spec>
 const targets: ReadonlyArray<ColorTarget> = ["path", "line", "column", "match", "highlight"]
 
 const styles: ReadonlyMap<string, (x: Spec) => void> = new Map([
-  ["bold", (x) => (x.bold = true)],
-  ["nobold", (x) => (x.bold = false)],
-  ["intense", (x) => (x.intense = true)],
-  ["nointense", (x) => (x.intense = false)],
-  ["underline", (x) => (x.underline = true)],
-  ["nounderline", (x) => (x.underline = false)]
+  ["bold", (spec) => (spec.bold = true)],
+  ["nobold", (spec) => (spec.bold = false)],
+  ["intense", (spec) => (spec.intense = true)],
+  ["nointense", (spec) => (spec.intense = false)],
+  ["underline", (spec) => (spec.underline = true)],
+  ["nounderline", (spec) => (spec.underline = false)]
 ])
 
 /** Applies one `{type}:{attribute}:{value}` spec; returns ripgrep's message for a malformed one. */
 const applySpec = (table: Map<ColorTarget, Spec>, spec: string): string | undefined => {
   const [name = "", attribute = "", value] = spec.split(":")
-  const target = targets.find((t) => t === name)
+  const target = targets.find((colorTarget) => colorTarget === name)
   if (target === undefined)
     return `unrecognized output type '${name}'. Choose from: path, line, column, match, highlight.`
   if (attribute === "none") {
@@ -107,18 +108,18 @@ const applySpec = (table: Map<ColorTarget, Spec>, spec: string): string | undefi
     return undefined
   }
   if (value === undefined) return `invalid color spec '${spec}': expected {type}:{attribute}:{value}`
-  const s = table.get(target) ?? blank()
-  table.set(target, s)
-  return applyAttribute(s, attribute, value)
+  const state = table.get(target) ?? blank()
+  table.set(target, state)
+  return applyAttribute(state, attribute, value)
 }
 
-const applyAttribute = (s: Spec, attribute: string, value: string): string | undefined => {
+const applyAttribute = (spec: Spec, attribute: string, value: string): string | undefined => {
   if (attribute === "style") {
     const set = styles.get(value)
     if (set === undefined) {
       return `unrecognized style attribute '${value}'. Choose from: nobold, bold, nointense, intense, nounderline, underline.`
     }
-    set(s)
+    set(spec)
     return undefined
   }
   if (attribute !== "fg" && attribute !== "bg") {
@@ -127,22 +128,22 @@ const applyAttribute = (s: Spec, attribute: string, value: string): string | und
   const color = parseColor(value)
   if (color === undefined)
     return `unrecognized color name '${value}'. Choose from: black, blue, green, red, cyan, magenta, yellow, white`
-  if (attribute === "fg") s.fg = color
-  else s.bg = color
+  if (attribute === "fg") spec.fg = color
+  else spec.bg = color
   return undefined
 }
 
 const intenseCodes = [8, 9, 10, 11, 12, 13, 14, 15]
 
-const colorCode = (fg: boolean, c: Color, intense: boolean): string => {
+const colorCode = (fg: boolean, color: Color, intense: boolean): string => {
   const base = fg ? 38 : 48
-  switch (c._tag) {
+  switch (color._tag) {
     case "Named":
-      return intense ? `\x1b[${base};5;${intenseCodes[c.n]}m` : `\x1b[${fg ? 3 : 4}${c.n}m`
+      return intense ? `\x1b[${base};5;${intenseCodes[color.n]}m` : `\x1b[${fg ? 3 : 4}${color.n}m`
     case "Ansi256":
-      return `\x1b[${base};5;${c.n}m`
+      return `\x1b[${base};5;${color.n}m`
     case "Rgb":
-      return `\x1b[${base};2;${c.r};${c.g};${c.b}m`
+      return `\x1b[${base};2;${color.r};${color.g};${color.b}m`
   }
 }
 
@@ -152,12 +153,12 @@ const colorCode = (fg: boolean, c: Color, intense: boolean): string => {
  *
  * @since 0.0.0
  */
-export const start = (s: Spec): string =>
+export const start = (spec: Spec): string =>
   "\x1b[0m" +
-  (s.bold ? "\x1b[1m" : "") +
-  (s.underline ? "\x1b[4m" : "") +
-  (s.fg === undefined ? "" : colorCode(true, s.fg, s.intense)) +
-  (s.bg === undefined ? "" : colorCode(false, s.bg, s.intense))
+  (spec.bold ? "\x1b[1m" : "") +
+  (spec.underline ? "\x1b[4m" : "") +
+  (spec.fg === undefined ? "" : colorCode(true, spec.fg, spec.intense)) +
+  (spec.bg === undefined ? "" : colorCode(false, spec.bg, spec.intense))
 
 /**
  * The sequence that ends coloured text.

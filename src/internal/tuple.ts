@@ -24,14 +24,14 @@ const maxLiteral = 8
 
 /** A step that runs `steps` in order and returns their outputs as an array, or {@link Fail}. */
 export const tupleStep = (steps: ReadonlyArray<Step>): ((state: State<any>) => Array<unknown> | Fail) => {
-  const n = steps.length
-  if (n <= maxLiteral) return arrayAt(literals, n)(steps)
+  const count = steps.length
+  if (count <= maxLiteral) return arrayAt(literals, count)(steps)
   return (state) => {
-    const out = new Array<unknown>(n)
-    for (let i = 0; i < n; i++) {
-      const a = arrayAt(steps, i)(state)
-      if (a === Fail) return Fail
-      out[i] = a
+    const out = new Array<unknown>(count)
+    for (let index = 0; index < count; index++) {
+      const arrayAtResult = arrayAt(steps, index)(state)
+      if (arrayAtResult === Fail) return Fail
+      out[index] = arrayAtResult
     }
     return out
   }

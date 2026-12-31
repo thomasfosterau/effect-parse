@@ -1,5 +1,5 @@
 /** Lays a description out as railroad diagrams. */
-import * as Arr from "effect/Array"
+import * as Array from "effect/Array"
 import * as Option from "effect/Option"
 import type { Description, RailroadJson, RailroadNode, Repeat, Term } from "../../Grammar.js"
 import type { Input } from "../../Input.js"
@@ -57,9 +57,9 @@ const repeat = ({ max, min, separator, term }: Repeat): RailroadNode => {
 const node = (term: Term): RailroadNode => {
   switch (term._tag) {
     case "Seq":
-      return Arr.isReadonlyArrayEmpty(term.terms) ? skip : { type: "Sequence", items: term.terms.map(node) }
+      return Array.isReadonlyArrayEmpty(term.terms) ? skip : { type: "Sequence", items: term.terms.map(node) }
     case "Alt":
-      return Arr.isReadonlyArrayEmpty(term.terms)
+      return Array.isReadonlyArrayEmpty(term.terms)
         ? comment("never matches")
         : { type: "Choice", items: term.terms.map(node) }
     case "Optional":

@@ -72,7 +72,7 @@ export const tagNoCase = Ascii.caseless
  * @since 0.1.0
  * @category character
  */
-export const char = <const C extends string>(c: C): Parser.Parser<C> => Token.literal(c)
+export const char = <const C extends string>(current: C): Parser.Parser<C> => Token.literal(current)
 
 /**
  * Matches any character (nom's `anychar`).
@@ -151,12 +151,12 @@ export const takeWhile1 = <I extends Input = string>(
  * @category bytes
  */
 export const takeWhileMN = <I extends Input = string>(
-  m: number,
-  n: number,
+  size: number,
+  total: number,
   predicate: (token: TokenOf<I>) => boolean
 ): Parser.Parser<Slice<NoInfer<I>>, never, never, NoInfer<I>> =>
   // SAFETY: a predicate over the input's tokens is a member of `TokenSet<I>` for each input kind
-  Token.takeWhile<I>(predicate as Token.TokenSet<I>, { min: m, max: n })
+  Token.takeWhile<I>(predicate as Token.TokenSet<I>, { min: size, max: total })
 
 /**
  * @since 0.1.0
@@ -367,16 +367,16 @@ export const many1 = <A, E, R, I extends Input>(
 ): Parser.Parser<[A, ...Array<A>], E, R, I> => Parser.repeat(parser, { min: 1 })
 
 /**
- * Between `m` and `n` times (nom's `many_m_n`).
+ * Between `size` and `total` times (nom's `many_m_n`).
  *
  * @since 0.1.0
  * @category multi
  */
 export const manyMN = <A, E, R, I extends Input>(
-  m: number,
-  n: number,
+  size: number,
+  total: number,
   parser: Parser.Parser<A, E, R, I>
-): Parser.Parser<Array<A>, E, R, I> => Parser.repeat(parser, { min: m, max: n })
+): Parser.Parser<Array<A>, E, R, I> => Parser.repeat(parser, { min: size, max: total })
 
 /**
  * Exactly `count` times (nom's `count`).
@@ -433,8 +433,8 @@ export const separatedList1 = <S, E2, R2, I2 extends Input, A, E, R, I extends I
 export const foldMany0 = <A, E, R, I extends Input, B>(
   parser: Parser.Parser<A, E, R, I>,
   init: () => B,
-  f: (acc: B, a: A) => B
-): Parser.Parser<B, E, R, I> => Parser.fold(parser, { init, f })
+  transform: (acc: B, a: A) => B
+): Parser.Parser<B, E, R, I> => Parser.fold(parser, { init, f: transform })
 
 /**
  * Folds one or more (nom's `fold_many1`).
@@ -445,22 +445,22 @@ export const foldMany0 = <A, E, R, I extends Input, B>(
 export const foldMany1 = <A, E, R, I extends Input, B>(
   parser: Parser.Parser<A, E, R, I>,
   init: () => B,
-  f: (acc: B, a: A) => B
-): Parser.Parser<B, E, R, I> => Parser.fold(parser, { init, f, range: { min: 1 } })
+  transform: (acc: B, a: A) => B
+): Parser.Parser<B, E, R, I> => Parser.fold(parser, { init, f: transform, range: { min: 1 } })
 
 /**
- * Folds between `m` and `n` times (nom's `fold_many_m_n`).
+ * Folds between `size` and `total` times (nom's `fold_many_m_n`).
  *
  * @since 0.1.0
  * @category multi
  */
 export const foldManyMN = <A, E, R, I extends Input, B>(
-  m: number,
-  n: number,
+  size: number,
+  total: number,
   parser: Parser.Parser<A, E, R, I>,
   init: () => B,
-  f: (acc: B, a: A) => B
-): Parser.Parser<B, E, R, I> => Parser.fold(parser, { init, f, range: { min: m, max: n } })
+  transform: (acc: B, a: A) => B
+): Parser.Parser<B, E, R, I> => Parser.fold(parser, { init, f: transform, range: { min: size, max: total } })
 
 /**
  * nom's `length_data`.
@@ -534,8 +534,8 @@ export const permutation = Parser.permutation
  */
 export const map = <A, E, R, I extends Input, B>(
   parser: Parser.Parser<A, E, R, I>,
-  f: (a: A) => B
-): Parser.Parser<B, E, R, I> => Parser.map(parser, f)
+  transform: (a: A) => B
+): Parser.Parser<B, E, R, I> => Parser.map(parser, transform)
 
 /**
  * nom's `map_res`: the function returns a `Result`.
@@ -545,8 +545,8 @@ export const map = <A, E, R, I extends Input, B>(
  */
 export const mapRes = <A, E, R, I extends Input, B, E2>(
   parser: Parser.Parser<A, E, R, I>,
-  f: (a: A) => Result.Result<B, E2>
-): Parser.Parser<B, E | E2, R, I> => Parser.tryMap(parser, f)
+  transform: (a: A) => Result.Result<B, E2>
+): Parser.Parser<B, E | E2, R, I> => Parser.tryMap(parser, transform)
 
 /**
  * nom's `map_opt`: the function returns an `Option`.
@@ -556,8 +556,8 @@ export const mapRes = <A, E, R, I extends Input, B, E2>(
  */
 export const mapOpt = <A, E, R, I extends Input, B>(
   parser: Parser.Parser<A, E, R, I>,
-  f: (a: A) => Option.Option<B>
-): Parser.Parser<B, E, R, I> => Parser.filterMap(parser, f)
+  transform: (a: A) => Option.Option<B>
+): Parser.Parser<B, E, R, I> => Parser.filterMap(parser, transform)
 
 /**
  * nom's `map_parser`.
@@ -578,8 +578,8 @@ export const mapParser = <A extends Input, E, R, I extends Input, B, E2, R2>(
  */
 export const flatMap = <A, E, R, I extends Input, B, E2, R2, I2 extends Input>(
   parser: Parser.Parser<A, E, R, I>,
-  f: (a: A) => Parser.Parser<B, E2, R2, I2>
-): Parser.Parser<B, E | E2, R | R2, I & I2> => Parser.flatMap(parser, f)
+  transform: (a: A) => Parser.Parser<B, E2, R2, I2>
+): Parser.Parser<B, E | E2, R | R2, I & I2> => Parser.flatMap(parser, transform)
 
 /**
  * nom's `value` (note the value comes first).
@@ -619,7 +619,8 @@ export const recognize = Parser.taken
  */
 export const consumed = <A, E, R, I extends Input>(
   parser: Parser.Parser<A, E, R, I>
-): Parser.Parser<[Slice<I>, A], E, R, I> => Parser.map(Parser.withTaken(parser), ([a, s]) => [s, a])
+): Parser.Parser<[Slice<I>, A], E, R, I> =>
+  Parser.map(Parser.withTaken(parser), ([innerValue, slice]) => [slice, innerValue])
 
 /** @since 0.1.0 @category combinator */
 export const opt = Parser.opt

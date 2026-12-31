@@ -7,7 +7,7 @@
  * written only as a reference. Rules are identified by their node and name,
  * as a `Parser.named` copy shares its node with the original.
  */
-import * as P from "effect/Predicate"
+import * as Predicate from "effect/Predicate"
 import type { Node, ParserLike } from "../node.js"
 import { children, describedNode, isNamed, labelOf, nodeOf } from "../node.js"
 import { bodyOf, maxVisited, reachable } from "../leftmost.js"
@@ -20,7 +20,7 @@ const maxRules = 1_000
 /** What a parser shares with its `Parser.named` copies: its node, or its step when nothing describes it. */
 type Identity = Node | ParserLike["step"]
 
-const idOf = (p: ParserLike): Identity => describedNode(p) ?? p.step
+const idOf = (parserLike: ParserLike): Identity => describedNode(parserLike) ?? parserLike.step
 
 /** A parser that is a reference to a rule. */
 interface Reference {
@@ -52,30 +52,30 @@ export interface Rules {
   readonly isReference: (p: ParserLike) => boolean
 }
 
-/** The rule `p` names by itself: `undefined` for a parser that is a rule only because a `suspend` stands for it. */
-const namedReference = (p: ParserLike): Reference | undefined => {
-  const node = nodeOf(p)
+/** The rule `parserLike` names by itself: `undefined` for a parser that is a rule only because a `suspend` stands for it. */
+const namedReference = (parserLike: ParserLike): Reference | undefined => {
+  const node = nodeOf(parserLike)
   if (node._tag === "Suspend" && node.rule !== undefined) {
-    return { id: node, name: labelOf(p), body: node.rule.body(), own: false }
+    return { id: node, name: labelOf(parserLike), body: node.rule.body(), own: false }
   }
-  if (isNamed(p)) return { id: idOf(p), name: labelOf(p), body: p, own: true }
-  return node._tag === "Syntax" && node.named ? { id: node, name: node.kind, body: p, own: true } : undefined
+  if (isNamed(parserLike)) return { id: idOf(parserLike), name: labelOf(parserLike), body: parserLike, own: true }
+  return node._tag === "Syntax" && node.named ? { id: node, name: node.kind, body: parserLike, own: true } : undefined
 }
 
 /** The parser that a `suspend`, or a `suspend` of one, stands for; `undefined` when they only stand for each other. */
-const suspended = (p: ParserLike): ParserLike | undefined => {
+const suspended = (parserLike: ParserLike): ParserLike | undefined => {
   const seen = new Set<Node>()
-  let target = p
-  for (let node = nodeOf(p); node._tag === "Suspend" && node.rule === undefined; node = nodeOf(target)) {
-    if (seen.has(node) || (target !== p && isNamed(target))) break
+  let target = parserLike
+  for (let node = nodeOf(parserLike); node._tag === "Suspend" && node.rule === undefined; node = nodeOf(target)) {
+    if (seen.has(node) || (target !== parserLike && isNamed(target))) break
     seen.add(node)
     target = bodyOf(node)
   }
   return seen.has(nodeOf(target)) && !isNamed(target) ? undefined : target
 }
 
-const isSuspend = (p: ParserLike): boolean => {
-  const node = nodeOf(p)
+const isSuspend = (parserLike: ParserLike): boolean => {
+  const node = nodeOf(parserLike)
   return node._tag === "Suspend" && node.rule === undefined
 }
 
@@ -105,13 +105,13 @@ const keepsLabel: ReadonlySet<Node["_tag"]> = /*#__PURE__*/ new Set<Node["_tag"]
 
 /** The parser inside `node` whose label its errors carry. */
 const labelSource = (node: Node): ParserLike | undefined => {
-  if (node._tag === "Seq") return P.isNumber(node.output) ? arrayAt(node.parsers, node.output) : undefined
+  if (node._tag === "Seq") return Predicate.isNumber(node.output) ? arrayAt(node.parsers, node.output) : undefined
   return "self" in node && keepsLabel.has(node._tag) ? node.self : undefined
 }
 
-/** The label the errors of `p` carry: that of its `expected` or `context`, through the combinators that keep it. */
-const labelled = (p: ParserLike, isReference: (p: ParserLike) => boolean): string | undefined => {
-  for (let next: ParserLike | undefined = p; next !== undefined;) {
+/** The label the errors of `parserLike` carry: that of its `expected` or `context`, through the combinators that keep it. */
+const labelled = (parserLike: ParserLike, isReference: (p: ParserLike) => boolean): string | undefined => {
+  for (let next: ParserLike | undefined = parserLike; next !== undefined;) {
     const node = nodeOf(next)
     if (node._tag === "Expected") return node.description
     if (node._tag === "Context") return node.label
@@ -131,18 +131,18 @@ export const walk = (
   const seen = new Set<Node>()
   const stack: Array<readonly [p: ParserLike, own: boolean]> = [[rule.body, rule.own]]
   for (let item = stack.pop(); item !== undefined && seen.size < maxVisited; item = stack.pop()) {
-    const [p, own] = item
-    const node = nodeOf(p)
-    if (!own && isReference(p)) {
-      visit(p, node, true)
+    const [parserLike, own] = item
+    const node = nodeOf(parserLike)
+    if (!own && isReference(parserLike)) {
+      visit(parserLike, node, true)
       continue
     }
     if (seen.has(node)) continue
     seen.add(node)
     // A `suspend` the user named refers to what it stands for
     const next = node._tag === "Suspend" ? [bodyOf(node)] : children(node)
-    visit(p, node, false)
-    for (let i = next.length - 1; i >= 0; i--) stack.push([arrayAt(next, i), false])
+    visit(parserLike, node, false)
+    for (let index = next.length - 1; index >= 0; index--) stack.push([arrayAt(next, index), false])
   }
 }
 
@@ -168,9 +168,9 @@ export const uniquely = (separator: string = "_"): ((name: string) => string) =>
   const taken = new Map<string, number>()
   return (name) => {
     let unique = name
-    let n = taken.get(name) ?? 1
-    while (taken.has(unique)) unique = `${name}${separator}${++n}`
-    taken.set(name, n)
+    let count = taken.get(name) ?? 1
+    while (taken.has(unique)) unique = `${name}${separator}${++count}`
+    taken.set(name, count)
     taken.set(unique, 1)
     return unique
   }
@@ -179,18 +179,23 @@ export const uniquely = (separator: string = "_"): ((name: string) => string) =>
 /** Finds the rules reachable from `root`, and names them. */
 export const rulesOf = (root: ParserLike): Rules => {
   const targets = suspendedIds(root)
-  const unnamed = (p: ParserLike): Reference => ({ id: idOf(p), name: undefined, body: p, own: true })
-  const reference = (p: ParserLike): Reference | undefined => {
-    const named = namedReference(p)
+  const unnamed = (parserLike: ParserLike): Reference => ({
+    id: idOf(parserLike),
+    name: undefined,
+    body: parserLike,
+    own: true
+  })
+  const reference = (parserLike: ParserLike): Reference | undefined => {
+    const named = namedReference(parserLike)
     if (named !== undefined) return named
-    if (isSuspend(p)) {
-      const target = suspended(p)
+    if (isSuspend(parserLike)) {
+      const target = suspended(parserLike)
       // A `suspend` that stands for itself matches nothing, and is left as it is
-      return target === undefined || target === p ? undefined : (namedReference(target) ?? unnamed(target))
+      return target === undefined || target === parserLike ? undefined : (namedReference(target) ?? unnamed(target))
     }
-    return targets.has(idOf(p)) ? unnamed(p) : undefined
+    return targets.has(idOf(parserLike)) ? unnamed(parserLike) : undefined
   }
-  const isReference = (p: ParserLike): boolean => reference(p) !== undefined
+  const isReference = (parserLike: ParserLike): boolean => reference(parserLike) !== undefined
 
   const found = new Map<Identity, Map<string | undefined, Found>>()
   const order: Array<Found> = []
@@ -206,8 +211,8 @@ export const rulesOf = (root: ParserLike): Rules => {
   find(start ?? unnamed(root), undefined)
   // Breadth first, so that each path is the shortest: `order` grows while it is read
   for (const rule of order) {
-    walk(rule, isReference, (p) => {
-      const ref = reference(p)
+    walk(rule, isReference, (parserLike) => {
+      const ref = reference(parserLike)
       if (ref !== undefined) find(ref, rule)
     })
   }
@@ -245,8 +250,8 @@ export const rulesOf = (root: ParserLike): Rules => {
     start: arrayAt(all, 0),
     all,
     isReference,
-    refer: (p) => {
-      const ref = reference(p)
+    refer: (parserLike) => {
+      const ref = reference(parserLike)
       const rule = ref === undefined ? undefined : found.get(ref.id)?.get(ref.name)
       return rule === undefined ? undefined : rules.get(rule)
     }

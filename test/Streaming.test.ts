@@ -3,8 +3,8 @@
  * exactly the result of parsing the whole input at once, however it is
  * split, while parsing as the chunks arrive.
  */
-import * as Arr from "effect/Array"
-import * as P from "effect/Predicate"
+import * as Array from "effect/Array"
+import * as Predicate from "effect/Predicate"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as Formatter from "effect/Formatter"
@@ -38,83 +38,86 @@ import { layouts } from "./layouts.js"
 import { runOfAs } from "./utils.js"
 
 import { at as arrayAt } from "../src/internal/array.js"
-const errorFields = (e: any) => ({
-  offset: e.offset,
-  kind: e.kind,
-  mode: e.mode,
-  expected: e.expected,
-  context: e.context,
-  contextFrames: ParseError.contextFrames(e),
-  cause: e.cause,
-  message: e.message
+const errorFields = (entry: any) => ({
+  offset: entry.offset,
+  kind: entry.kind,
+  mode: entry.mode,
+  expected: entry.expected,
+  context: entry.context,
+  contextFrames: ParseError.contextFrames(entry),
+  cause: entry.cause,
+  message: entry.message
 })
 
-const outcome = (r: Result.Result<unknown, any>) =>
-  Result.isSuccess(r) ? { ok: true, value: r.success } : { ok: false, error: errorFields(r.failure) }
+const outcome = (result: Result.Result<unknown, any>) =>
+  Result.isSuccess(result) ? { ok: true, value: result.success } : { ok: false, error: errorFields(result.failure) }
 
 /** Splits an input into chunks of random sizes (at most `max`). */
 const split = <I extends string | Uint8Array>(input: I, random: () => number, max: number): Array<I> => {
   const out: Array<I> = []
-  const take = (i: number): Array<I> => {
-    if (i >= input.length) return out
-    const n = 1 + Math.floor(random() * max)
+  const take = (index: number): Array<I> => {
+    if (index >= input.length) return out
+    const sum = 1 + Math.floor(random() * max)
     // SAFETY: a slice of a string is a string and of a `Uint8Array` a
     // `Uint8Array`, so it has the input's type.
-    out.push(input.slice(i, i + n) as I)
-    return take(i + n)
+    out.push(input.slice(index, index + sum) as I)
+    return take(index + sum)
   }
   return take(0)
 }
 
 /** Splits an input into chunks of the given sizes, taken in turn and repeated. */
-const splitAt = (input: string, sizes: ReadonlyArray<number>, i = 0, k = 0): Array<string> =>
-  i >= input.length
+const splitAt = (input: string, sizes: ReadonlyArray<number>, index = 0, position = 0): Array<string> =>
+  index >= input.length
     ? []
     : [
-        input.slice(i, i + arrayAt(sizes, k % sizes.length)),
-        ...splitAt(input, sizes, i + arrayAt(sizes, k % sizes.length), k + 1)
+        input.slice(index, index + arrayAt(sizes, position % sizes.length)),
+        ...splitAt(input, sizes, index + arrayAt(sizes, position % sizes.length), position + 1)
       ]
 
 const streamed = (
-  p: Parser.Parser<any, any, never, any>,
+  parser: Parser.Parser<any, any, never, any>,
   chunks: ReadonlyArray<string | Uint8Array>,
   empty?: Input.Input
-) => Effect.result(Stream.fromIterable(chunks).pipe(ParserStream.parseAll(p, { empty })))
+) => Effect.result(Stream.fromIterable(chunks).pipe(ParserStream.parseAll(parser, { empty })))
 
 let checked = 0
 
 const twins = new WeakMap<Parser.Parser.Any, ReadonlyArray<Parser.Parser.Any>>()
 
 /** The parser itself (interpreted) and compiled twins of it, one per backend. */
-const variants = <P extends Parser.Parser.Any>(p: P): ReadonlyArray<P> => {
-  let v = twins.get(p)
-  if (v === undefined) {
-    v = [p, ...(["closure", "jit", "wasm"] as const).map((backend) => Compiler[backend](Parser.named(p, "twin")))]
-    twins.set(p, v)
+const variants = <P extends Parser.Parser.Any>(value: P): ReadonlyArray<P> => {
+  let parsers = twins.get(value)
+  if (parsers === undefined) {
+    parsers = [
+      value,
+      ...(["closure", "jit", "wasm"] as const).map((backend) => Compiler[backend](Parser.named(value, "twin")))
+    ]
+    twins.set(value, parsers)
   }
   // SAFETY: each variant is `p` or `Compiler[backend](Parser.named(p, …))`,
   // which has `p`'s type; only the cache erases it to `Parser.Any`.
-  return v as ReadonlyArray<P>
+  return parsers as ReadonlyArray<P>
 }
 
 /** Checks that streaming `input` in chunks gives the result of parsing it whole, interpreted and compiled. */
 const same = <I extends string | Uint8Array>(
-  p: Parser.Parser<any, any, never, I>,
+  parser: Parser.Parser<any, any, never, I>,
   input: I,
   seed: number
 ): Effect.Effect<void> => {
-  const expected = outcome(Parser.parse(p, input))
+  const expected = outcome(Parser.parse(parser, input))
   const random = rng(seed)
-  const empty = P.isString(input) ? "" : new Uint8Array(0)
+  const empty = Predicate.isString(input) ? "" : new Uint8Array(0)
   return Effect.forEach(
     [1, 3, 17, 4096],
     (max) => {
       const chunks = split(input, random, max)
       return Effect.forEach(
-        variants(p),
-        (v, i) =>
-          Effect.map(streamed(v, chunks, empty), (result) => {
-            expect(outcome(result), `variant ${i}, chunks of up to ${max}`).toEqual(expected)
+        variants(parser),
+        (variant, index) =>
+          Effect.map(streamed(variant, chunks, empty), (result) => {
+            expect(outcome(result), `variant ${index}, chunks of up to ${max}`).toEqual(expected)
             checked++
           }),
         { concurrency: 1, discard: true }
@@ -126,15 +129,19 @@ const same = <I extends string | Uint8Array>(
 
 /** Runs `same` over each input in turn. */
 const sameAll = <I extends string | Uint8Array>(
-  p: Parser.Parser<any, any, never, I>,
+  parser: Parser.Parser<any, any, never, I>,
   inputs: Iterable<I>
-): Effect.Effect<void> => Effect.forEach(inputs, (input, i) => same(p, input, i), { concurrency: 1, discard: true })
+): Effect.Effect<void> =>
+  Effect.forEach(inputs, (input, index) => same(parser, input, index), { concurrency: 1, discard: true })
 
 const jsonDocs = (() => {
   const random = rng(5)
-  const docs = Array.from({ length: 30 }, () => ` ${randomJson(random)} `)
+  const docs = globalThis.Array.from({ length: 30 }, () => ` ${randomJson(random)} `)
   docs.push("[1,,2]", '{"a": "unterminated}', '"\\x"', "", " ", "[", '{"a" 1}', "[1] x", '"\\ud800\\u0041"')
-  return [...docs, ...docs.slice(0, 12).flatMap((d, i) => mutations(d, '{}[],:"\\0123456789.e-tfnul é😀', 10, i))]
+  return [
+    ...docs,
+    ...docs.slice(0, 12).flatMap((doc, index) => mutations(doc, '{}[],:"\\0123456789.e-tfnul é😀', 10, index))
+  ]
 })()
 
 describe("streaming parses", () => {
@@ -153,9 +160,9 @@ describe("streaming parses", () => {
       const expected = outcome(Parser.parse(Json.json, input))
       return Effect.forEach(
         variants(Json.json),
-        (v, i) =>
-          Effect.map(streamed(v, chunks, ""), (result) => {
-            assert.deepStrictEqual(outcome(result), expected, `variant ${i}`)
+        (variant, index) =>
+          Effect.map(streamed(variant, chunks, ""), (result) => {
+            assert.deepStrictEqual(outcome(result), expected, `variant ${index}`)
           }),
         { concurrency: 1, discard: true }
       )
@@ -167,30 +174,30 @@ describe("streaming parses", () => {
     ["Text.string", Text.string],
     ["Text.utf8", Text.utf8],
     ["Text.utf16le", Text.utf16le]
-  ])("json-text with %s", ([, T]) =>
+  ])("json-text with %s", ([, textParsers]) =>
     sameAll(
-      jsonGrammar(T),
-      jsonDocs.map((doc) => T.encoding.encode(doc))
+      jsonGrammar(textParsers),
+      jsonDocs.map((doc) => textParsers.encoding.encode(doc))
     )
   )
 
   it.effect.each<[name: string, T: Text.TextParsers<any>]>([
     ["Text.string", Text.string],
     ["Text.utf8", Text.utf8]
-  ])("json-fast with %s (objects built with fromEntries)", ([, T]) => {
+  ])("json-fast with %s (objects built with fromEntries)", ([, textParsers]) => {
     const keys = ['{"__proto__": 1, "a": [2], "1": 3, "a": 4}', '{"b": {"__proto__": {"0": null}}, "2": 0, "c": 1}']
     return sameAll(
-      JsonFast.jsonGrammar(T),
-      [...jsonDocs, ...keys].map((doc) => T.encoding.encode(doc))
+      JsonFast.jsonGrammar(textParsers),
+      [...jsonDocs, ...keys].map((doc) => textParsers.encoding.encode(doc))
     )
   })
 
   it.effect("json-text on malformed bytes", () => {
     const random = rng(8)
     const base = Encoding.utf8.encode('["aé😀", {"k": "v\\n"}, 12, [true]]')
-    const inputs = Array.from({ length: 100 }, (_, i) => {
+    const inputs = globalThis.Array.from({ length: 100 }, (_, index) => {
       const bytes = base.slice()
-      bytes[Math.floor(random() * bytes.length)] = arrayAt([0x80, 0xc3, 0xf0, 0xff, 0x22, 0x5c], i % 6)
+      bytes[Math.floor(random() * bytes.length)] = arrayAt([0x80, 0xc3, 0xf0, 0xff, 0x22, 0x5c], index % 6)
       return bytes
     })
     return sameAll(jsonGrammar(Text.utf8), inputs)
@@ -218,11 +225,11 @@ describe("streaming parses", () => {
       )
       const sums = ["1 + 2*3 - 4 / 2", " 2* (  3 + 4 ) ", "1 +", "(1 + 2"]
       yield* Effect.forEach(
-        [...sums, ...sums.flatMap((d, j) => mutations(d, "0123456789+-*/() ", 10, j))],
-        (input, i) =>
+        [...sums, ...sums.flatMap((sum, index) => mutations(sum, "0123456789+-*/() ", 10, index))],
+        (input, index) =>
           Effect.andThen(
-            same(Arithmetic.evaluate, input, i),
-            same(Sexpr.program, `(+ ${input.replace(/[^0-9 ]/g, " ")})`, i)
+            same(Arithmetic.evaluate, input, index),
+            same(Sexpr.program, `(+ ${input.replace(/[^0-9 ]/g, " ")})`, index)
           ),
         { concurrency: 1, discard: true }
       )
@@ -230,27 +237,39 @@ describe("streaming parses", () => {
   )
 
   it.effect("repetitions of every kind", () => {
-    const a = Token.literal("a")
-    const b = Token.literal("b")
+    const firstParser = Token.literal("a")
+    const secondParser = Token.literal("b")
     const grammars: ReadonlyArray<Parser.Parser<any, any, never, string>> = [
-      Parser.repeat(Parser.alt(Token.literal("ab"), a)),
-      Parser.fold(Parser.alt(a, b), { init: () => "", f: (acc, x) => acc + x }),
-      Parser.fold(Parser.alt(a, b), { init: () => "", f: (acc, x) => acc + x, while: (acc) => acc.length < 4 }),
-      Parser.separated(Parser.repeat(a, { min: 1 }), b, { min: 2, max: 5 }),
-      Parser.separatedFoldl1(Ascii.digit1, Token.literal("+"), (l, _, r) => `(${l}+${r})`),
+      Parser.repeat(Parser.alt(Token.literal("ab"), firstParser)),
+      Parser.fold(Parser.alt(firstParser, secondParser), { init: () => "", f: (acc, text) => acc + text }),
+      Parser.fold(Parser.alt(firstParser, secondParser), {
+        init: () => "",
+        f: (acc, text) => acc + text,
+        while: (acc) => acc.length < 4
+      }),
+      Parser.separated(Parser.repeat(firstParser, { min: 1 }), secondParser, { min: 2, max: 5 }),
+      Parser.separatedFoldl1(Ascii.digit1, Token.literal("+"), (line, _, raw) => `(${line}+${raw})`),
       Parser.terminated(Ascii.escaped(Token.takeTill('\\"'), "\\", Token.oneOf('\\"n')), Token.literal('"')),
       Parser.terminated(Ascii.takeEscaped(Ascii.alpha1, "\\", Token.oneOf("an")), Token.literal(";")),
-      Parser.repeat(Parser.separated(a, b), { min: 1, max: 3 }),
+      Parser.repeat(Parser.separated(firstParser, secondParser), { min: 1, max: 3 }),
       // Repetitions of a character set whose values are unused scan as runs
       Parser.taken(
         Parser.repeat(Parser.alt(Token.oneOf("ab"), Parser.seq(Token.literal("\\"), Token.any)), { min: 1 })
       ),
       Parser.terminated(Parser.taken(Parser.repeat(Token.oneOf("ab"), { min: 1, max: 4 })), Token.literal(";")),
       Parser.repeat(
-        Parser.seqWith([a, Parser.mapSpan(Parser.repeat(b), (bs, s, e) => e - s - bs.length)], (x, n) => x + n)
+        Parser.seqWith(
+          [firstParser, Parser.mapSpan(Parser.repeat(secondParser), (bs, start, end) => end - start - bs.length)],
+          (text, count) => text + count
+        )
       ),
-      Parser.repeat(Parser.preceded(Parser.quiet(Parser.repeat(Parser.alt(b, Token.literal("c")))), a)),
-      Parser.alt(Parser.seq(Parser.repeat(a), b), Parser.seq(Parser.repeat(a), Token.literal("c"))),
+      Parser.repeat(
+        Parser.preceded(Parser.quiet(Parser.repeat(Parser.alt(secondParser, Token.literal("c")))), firstParser)
+      ),
+      Parser.alt(
+        Parser.seq(Parser.repeat(firstParser), secondParser),
+        Parser.seq(Parser.repeat(firstParser), Token.literal("c"))
+      ),
       // Objects built directly: a checkpoint holds the object so far and its deferred keys
       Parser.fromEntries(
         Parser.separated(
@@ -260,7 +279,10 @@ describe("streaming parses", () => {
       ),
       Parser.fromEntries(
         Parser.repeat(
-          Parser.seq(Parser.alt(a.pipe(Parser.as("__proto__")), Token.oneOf("b1")), Parser.opt(Token.literal("n"))),
+          Parser.seq(
+            Parser.alt(firstParser.pipe(Parser.as("__proto__")), Token.oneOf("b1")),
+            Parser.opt(Token.literal("n"))
+          ),
           { min: 1, max: 3 }
         )
       ),
@@ -274,25 +296,35 @@ describe("streaming parses", () => {
         ) as Parser.Parser<Array<[any, unknown]>>
       ),
       Parser.repeat(
-        Parser.alt(Parser.alt(Token.literal("ab"), b, Token.literal("c")), Token.literal("+"), Ascii.digit1)
+        Parser.alt(Parser.alt(Token.literal("ab"), secondParser, Token.literal("c")), Token.literal("+"), Ascii.digit1)
       ),
       // Branches led by a lookahead are dispatched on what follows it
       Parser.repeat(
         Parser.alt(
           Parser.preceded(Parser.not(Token.literal("ab")), Token.literal("a+")),
-          Parser.preceded(Parser.not(Parser.preceded(b, Parser.cut(Token.literal("c")))), b),
-          Parser.seq(Parser.not(Token.literal("1")), a),
+          Parser.preceded(Parser.not(Parser.preceded(secondParser, Parser.cut(Token.literal("c")))), secondParser),
+          Parser.seq(Parser.not(Token.literal("1")), firstParser),
           Token.oneOf("1;")
         )
       ),
-      Parser.repeat(Parser.permutation(Parser.alt(Token.literal("ab"), b), Parser.alt(a, Token.literal("c")))),
+      Parser.repeat(
+        Parser.permutation(Parser.alt(Token.literal("ab"), secondParser), Parser.alt(firstParser, Token.literal("c")))
+      ),
       Expression.make({
         operand: Parser.alt(Ascii.digit1, Token.literal("ab")),
         operators: [
-          Expression.prefix(Parser.alt(Token.literal("+"), Token.literal("n")), 3, (_, x) => `-${x}`),
-          Expression.postfix(Token.literal(";"), 4, (x) => `${x};`),
-          Expression.infixLeft(Parser.alt(a, Token.literal("+")), 1, (l, _, r) => `(${l}+${r})`),
-          Expression.infixLeft(Parser.alt(b, Token.literal("c")), 2, (l, _, r) => `(${l}*${r})`)
+          Expression.prefix(Parser.alt(Token.literal("+"), Token.literal("n")), 3, (_, item) => `-${item}`),
+          Expression.postfix(Token.literal(";"), 4, (item) => `${item};`),
+          Expression.infixLeft(
+            Parser.alt(firstParser, Token.literal("+")),
+            1,
+            (left, _, result) => `(${left}+${result})`
+          ),
+          Expression.infixLeft(
+            Parser.alt(secondParser, Token.literal("c")),
+            2,
+            (left, _, result) => `(${left}*${result})`
+          )
         ]
       })
     ]
@@ -300,11 +332,11 @@ describe("streaming parses", () => {
     const alphabet = 'ab+1\\"n;c'
     return Effect.forEach(
       grammars,
-      (p) =>
+      (grammar) =>
         sameAll(
-          p,
-          Array.from({ length: 300 }, () =>
-            Array.from(
+          grammar,
+          globalThis.Array.from({ length: 300 }, () =>
+            globalThis.Array.from(
               { length: Math.floor(random() * 12) },
               () => alphabet[Math.floor(random() * alphabet.length)]
             ).join("")
@@ -323,10 +355,10 @@ describe("streaming parses", () => {
     const random = rng(13)
     return Effect.forEach(
       grammars,
-      (p) =>
+      (grammar) =>
         sameAll(
-          p,
-          Array.from({ length: 60 }, () =>
+          grammar,
+          globalThis.Array.from({ length: 60 }, () =>
             Uint8Array.from({ length: Math.floor(random() * 40) }, () => Math.floor(random() * 256))
           )
         ),
@@ -357,7 +389,7 @@ describe("streaming parses", () => {
     const lists = ["a;bn;1", "an;b;1n;a;b", "1;an;b;bn;1;a;a"]
     const runs = ["abn1", "pnap1bpn", "anbnpp1an"]
     return Effect.andThen(
-      Effect.forEach(lists, (input, i) => Effect.andThen(same(plain, input, i), same(objects, input, i)), {
+      Effect.forEach(lists, (input, index) => Effect.andThen(same(plain, input, index), same(objects, input, index)), {
         concurrency: 1,
         discard: true
       }),
@@ -367,8 +399,8 @@ describe("streaming parses", () => {
 
   it.effect("withFastPath defers at the end of a partial input", () => {
     const grammar = Parser.terminated(Token.takeWhile("a", { min: 1 }), Token.literal("b"))
-    const p = Parser.repeat(Parser.withFastPath(grammar, runOfAs))
-    return sameAll(p, ["ab", "aabab", "aaaab" + "ab".repeat(20), "aba", "b"])
+    const parser = Parser.repeat(Parser.withFastPath(grammar, runOfAs))
+    return sameAll(parser, ["ab", "aabab", "aaaab" + "ab".repeat(20), "aba", "b"])
   })
 
   it.effect("takeTill searches across chunk boundaries", () => {
@@ -379,15 +411,15 @@ describe("streaming parses", () => {
       )
     )
     const plain = Parser.repeat(Parser.terminated(Token.takeTill(",\r\n", { min: 1 }), Token.literal(",")))
-    const x = (n: number) => "ab😀".repeat(n).slice(0, n)
+    const callback = (count: number) => "ab😀".repeat(count).slice(0, count)
     return Effect.forEach(
       [0, 1, 7, 8, 9, 16, 17, 200],
-      (n, i) =>
+      (count, index) =>
         Effect.all(
           [
-            same(quoted, `"${x(n)}","${x(n)}"\n"${x(n)}",`, i),
-            same(quoted, `"${x(n)}","${x(n)}`, i),
-            same(plain, `${x(n)},${x(n)},${x(n)}`, i)
+            same(quoted, `"${callback(count)}","${callback(count)}"\n"${callback(count)}",`, index),
+            same(quoted, `"${callback(count)}","${callback(count)}`, index),
+            same(plain, `${callback(count)},${callback(count)},${callback(count)}`, index)
           ],
           { concurrency: 1, discard: true }
         ),
@@ -398,7 +430,7 @@ describe("streaming parses", () => {
   it("scans resume where they ran out of input", () => {
     // Every chunking (chunks of one unit included) splits the runs at every
     // offset: inside a UTF-8 sequence or a surrogate pair, and through a delimiter
-    const x = (n: number) => "aé😀b".repeat(n).slice(0, n)
+    const callback = (count: number) => "aé😀b".repeat(count).slice(0, count)
     const field = (tag: string, scan: Parser.Parser<string>) => Parser.preceded(Token.literal(tag), scan)
     const tokens = Parser.repeat(
       Parser.alt(
@@ -409,26 +441,29 @@ describe("streaming parses", () => {
         field("l", Parser.terminated(Ascii.tillLineEnding, Ascii.lineEnding))
       )
     )
-    const inputs = [0, 1, 2, 5, 9, 10, 40].flatMap((n) => [
-      `w${x(n)}t${x(n)};u${x(n)}--${x(n)}-->l${x(n)}\r\n`,
-      `t${x(n)}`,
-      `u${x(n)}--`,
-      `y${x(n)}:${x(n)}!!${x(n)}`,
-      `l${x(n)}\r`,
-      `w${x(n)}`
+    const inputs = [0, 1, 2, 5, 9, 10, 40].flatMap((count) => [
+      `w${callback(count)}t${callback(count)};u${callback(count)}--${callback(count)}-->l${callback(count)}\r\n`,
+      `t${callback(count)}`,
+      `u${callback(count)}--`,
+      `y${callback(count)}:${callback(count)}!!${callback(count)}`,
+      `l${callback(count)}\r`,
+      `w${callback(count)}`
     ])
-    inputs.forEach((input, i) => same(tokens, input, i))
+    inputs.forEach((input, index) => same(tokens, input, index))
     const encodings: ReadonlyArray<Text.TextParsers<any>> = [Text.string, Text.utf8, Text.utf16le]
-    encodings.forEach((T) => {
+    encodings.forEach((encoding) => {
       const text = Parser.repeat(
         Parser.alt(
-          Parser.preceded(T.literal("w"), T.takeWhile([Token.range("a", "z"), "é", "😀"], { min: 2, max: 9 })),
-          Parser.preceded(T.literal("t"), Parser.terminated(T.takeTill(";"), T.literal(";"))),
-          Parser.preceded(T.literal("u"), Parser.terminated(T.takeUntil("-->"), T.literal("-->"))),
-          Parser.preceded(T.literal("l"), Parser.terminated(T.tillLineEnding, T.lineEnding))
+          Parser.preceded(
+            encoding.literal("w"),
+            encoding.takeWhile([Token.range("a", "z"), "é", "😀"], { min: 2, max: 9 })
+          ),
+          Parser.preceded(encoding.literal("t"), Parser.terminated(encoding.takeTill(";"), encoding.literal(";"))),
+          Parser.preceded(encoding.literal("u"), Parser.terminated(encoding.takeUntil("-->"), encoding.literal("-->"))),
+          Parser.preceded(encoding.literal("l"), Parser.terminated(encoding.tillLineEnding, encoding.lineEnding))
         )
       )
-      inputs.forEach((input, i) => same(text, T.encoding.encode(input.replace(/^y.*/, "t;")), i))
+      inputs.forEach((input, index) => same(text, encoding.encoding.encode(input.replace(/^y.*/, "t;")), index))
     })
   })
 
@@ -461,7 +496,7 @@ describe("incremental parsing", () => {
           Token.literal("]")
         )
         if (backend !== "interpreted") Compiler[backend](list)
-        const doc = `[${Array.from({ length: 2000 }, (_, i) => i).join(",")}]`
+        const doc = `[${globalThis.Array.from({ length: 2000 }, (_, index) => index).join(",")}]`
         const chunks = split(doc, rng(1), 16)
         expect(yield* Stream.fromIterable(chunks).pipe(ParserStream.parseAll(list))).toHaveLength(2000)
         // Each element is parsed about once, not once per chunk
@@ -485,7 +520,7 @@ describe("incremental parsing", () => {
           Ascii.multispace0
         )
         if (backend !== "interpreted") Compiler[backend](doc)
-        const input = `[${Array.from({ length: 100 }, (_, i) => i).join(",")}]  `
+        const input = `[${globalThis.Array.from({ length: 100 }, (_, index) => index).join(",")}]  `
         expect(yield* Stream.make(input).pipe(ParserStream.parseAll(doc))).toHaveLength(100)
         expect(parsed).toBe(100)
       })
@@ -503,7 +538,7 @@ describe("incremental parsing", () => {
           Text.utf8.literal('"')
         )
         if (backend !== "interpreted") Compiler[backend](string)
-        const text = Array.from({ length: 500 }, (_, i) => `segment ${i}\\"`).join("")
+        const text = globalThis.Array.from({ length: 500 }, (_, index) => `segment ${index}\\"`).join("")
         const bytes = new TextEncoder().encode(`"${text}"`)
         const chunks = split(bytes, rng(2), 32)
         const value = yield* Stream.fromIterable(chunks).pipe(ParserStream.parseAll(string))
@@ -522,7 +557,7 @@ describe("incremental parsing", () => {
         Text.utf8.literal('"')
       )
       if (backend !== "interpreted") Compiler[backend](string)
-      const text = Array.from({ length: 500 }, (_, i) => `segment ${i}\\"`).join("")
+      const text = globalThis.Array.from({ length: 500 }, (_, index) => `segment ${index}\\"`).join("")
       const bytes = new TextEncoder().encode(`"${text}"`)
       const chunks = split(bytes, rng(3), 32)
       const value = yield* Stream.fromIterable(chunks).pipe(ParserStream.parseAll(string))
@@ -535,23 +570,23 @@ describe("incremental parsing", () => {
     Effect.gen(function* () {
       // Code points above the compilers' tables, so the compiled scans call the predicate too
       let reads = 0
-      const text = Text.utf8.takeWhile((c: string) => {
+      const text = Text.utf8.takeWhile((character: string) => {
         reads++
-        return c !== "\n"
+        return character !== "\n"
       })
       const value = Parser.terminated(text, Text.utf8.literal("\n"))
       if (backend !== "interpreted") Compiler[backend](value)
-      const n = 100_000
-      const bytes = new TextEncoder().encode(`${"é".repeat(n)}\n`)
+      const count = 100_000
+      const bytes = new TextEncoder().encode(`${"é".repeat(count)}\n`)
       const chunks = split(bytes, rng(4), 1024)
       const all = yield* Stream.fromIterable(chunks).pipe(ParserStream.parseAll(value))
-      expect(all).toHaveLength(n)
+      expect(all).toHaveLength(count)
       // The first attempt of a compiled scan reads its run twice, compiled and then interpreted
-      expect(reads).toBeLessThan(n * 1.5)
+      expect(reads).toBeLessThan(count * 1.5)
       reads = 0
       const many = yield* Stream.fromIterable(chunks).pipe(ParserStream.parseMany(value), Stream.runCollect)
       expect(many).toEqual([all])
-      expect(reads).toBeLessThan(n * 1.5)
+      expect(reads).toBeLessThan(count * 1.5)
     })
   )
 
@@ -564,15 +599,18 @@ describe("incremental parsing", () => {
         const body = "x-".repeat(5000)
         const parts = ["<!--" + body, "-", "-", ">"]
         // Every chunk ends inside the delimiter or right before it
-        const splits = Arr.map(parts, (_, cut) =>
-          Arr.filter([parts.slice(0, cut + 1).join(""), parts.slice(cut + 1).join("")], (c) => c !== "")
+        const splits = Array.map(parts, (_, cut) =>
+          Array.filter(
+            [parts.slice(0, cut + 1).join(""), parts.slice(cut + 1).join("")],
+            (character) => character !== ""
+          )
         )
         const values = yield* Effect.forEach(
           splits,
           (chunks) => Stream.fromIterable(chunks).pipe(ParserStream.parseAll(comment)),
           { concurrency: 1 }
         )
-        expect(values).toEqual(Arr.map(splits, () => body))
+        expect(values).toEqual(Array.map(splits, () => body))
       })
   )
 
@@ -591,9 +629,11 @@ describe("incremental parsing", () => {
       )
       const list = Parser.separated(element, Text.utf8.literal(","))
       let controller!: ReadableStreamDefaultController<Uint8Array>
-      const body = new ReadableStream<Uint8Array>({ start: (c) => void (controller = c) })
+      const body = new ReadableStream<Uint8Array>({
+        start: (defaultController) => void (controller = defaultController)
+      })
       const result = yield* Effect.forkChild(ParserStream.parseReadable(body, list))
-      const encode = (s: string) => new TextEncoder().encode(s)
+      const encode = (text: string) => new TextEncoder().encode(text)
       controller.enqueue(encode("1,2,3,"))
       controller.enqueue(encode("4,5,6,7"))
       // The elements received so far are parsed before the stream ends: wait
@@ -627,11 +667,11 @@ describe("chunk input kinds", () => {
             const many = yield* Effect.flip(
               Stream.fromIterable(chunks).pipe(ParserStream.parseMany(parser), Stream.runCollect)
             )
-            assert(P.isTagged(many, "ChunkKindError"))
+            assert(Predicate.isTagged(many, "ChunkKindError"))
             expect(many).toMatchObject({ expected, actual })
 
             const all = yield* Effect.flip(Stream.fromIterable(chunks).pipe(ParserStream.parseAll(parser)))
-            assert(P.isTagged(all, "ChunkKindError"))
+            assert(Predicate.isTagged(all, "ChunkKindError"))
             expect(all).toMatchObject({ expected, actual })
           }),
         { concurrency: 1, discard: true }
@@ -674,7 +714,7 @@ describe("parseReadable and parseResponse", () => {
     Effect.gen(function* () {
       const body = new ReadableStream<Uint8Array>({
         // How `fetch` reports a dropped connection
-        pull: (c) => c.error(new TypeError("connection reset"))
+        pull: (defaultController) => defaultController.error(new TypeError("connection reset"))
       })
       const exit = yield* Effect.result(ParserStream.parseReadable(body, json))
       expect(Result.isFailure(exit) && exit.failure._tag).toBe("ReadError")
@@ -685,15 +725,15 @@ describe("parseReadable and parseResponse", () => {
 describe("buffer limits and linear re-parsing", () => {
   const line = Parser.terminated(Token.takeTill("\n"), Token.literal("\n"))
   const byteLine = Parser.terminated(Text.utf8.takeTill("\n"), Text.utf8.literal("\n"))
-  const encode = (s: string) => new TextEncoder().encode(s)
+  const encode = (text: string) => new TextEncoder().encode(text)
 
   it.effect("parseMany fails with a BufferLimitError when an unfinished value outgrows the limit", () =>
     Effect.gen(function* () {
-      const chunks = Arr.replicate("x".repeat(10), 20)
+      const chunks = Array.replicate("x".repeat(10), 20)
       const error = yield* Effect.flip(
         Stream.fromIterable(chunks).pipe(ParserStream.parseMany(line, { maxBufferSize: 64 }), Stream.runCollect)
       )
-      assert(P.isTagged(error, "BufferLimitError"))
+      assert(Predicate.isTagged(error, "BufferLimitError"))
       expect(error.limit).toBe(64)
       expect(error.size).toBe(70)
       expect(error.message).toBe("the input is larger than maxBufferSize: 70 tokens, limit 64")
@@ -731,7 +771,7 @@ describe("buffer limits and linear re-parsing", () => {
       const all = yield* Effect.flip(
         Stream.make("ab\n", "cd\n", "ef\n").pipe(ParserStream.parseAll(Parser.repeat(line), { maxBufferSize: 8 }))
       )
-      assert(P.isTagged(all, "BufferLimitError"))
+      assert(Predicate.isTagged(all, "BufferLimitError"))
       expect(all).toMatchObject({ limit: 8, size: 9 })
       expect(
         yield* Stream.make("ab\n", "cd\n", "ef\n").pipe(
@@ -760,7 +800,7 @@ describe("buffer limits and linear re-parsing", () => {
       const error = yield* Effect.flip(
         ParserStream.parseResponse(response, Parser.repeat(byteLine), { maxBufferSize: 1024 })
       )
-      assert(P.isTagged(error, "BufferLimitError"))
+      assert(Predicate.isTagged(error, "BufferLimitError"))
       expect(error).toMatchObject({ limit: 1024, size: 1_000_000 })
       expect(response.bodyUsed).toBe(false)
       // A length that is absent, malformed or of an encoded body decides nothing: the bytes read do
@@ -801,22 +841,22 @@ describe("buffer limits and linear re-parsing", () => {
   )
 
   it.effect.each([
-    ["string", (s: string): string | Uint8Array => s],
-    ["bytes", (s: string): string | Uint8Array => encode(s)]
+    ["string", (text: string): string | Uint8Array => text],
+    ["bytes", (text: string): string | Uint8Array => encode(text)]
   ] as const)("a value that never completes is re-parsed in linear time (%s)", ([kind, make]) =>
     Effect.gen(function* () {
       // 2 MiB in 1 KiB chunks with no newline took 10 s: every chunk parsed the value again from its start
       let scanned = 0
-      const scan = (c: string | number) => {
+      const scan = (current: string | number) => {
         scanned++
-        return c !== "\n"
+        return current !== "\n"
       }
       const counting =
         kind === "string"
           ? Parser.terminated(Token.takeWhile(scan), Token.literal("\n"))
           : Parser.terminated(Text.utf8.takeWhile(scan), Text.utf8.literal("\n"))
       const chunk = make("x".repeat(1024))
-      const chunks: Array<string | Uint8Array> = Arr.replicate(chunk, 2048)
+      const chunks: Array<string | Uint8Array> = Array.replicate(chunk, 2048)
       chunks.push(make("\n"))
       // SAFETY: the chunks are all strings or all `Uint8Array`s, matching the parser given with them
       const out = yield* Stream.fromIterable(chunks).pipe(
@@ -849,18 +889,22 @@ describe("buffer limits and linear re-parsing", () => {
         Parser.separated(Text.utf8.takeTill(",\n"), Text.utf8.literal(",")),
         Text.utf8.literal("\n")
       )
-      const x = (n: number) => "aé😀b".repeat(n).slice(0, n)
-      const whole = encode([0, 1, 3, 70, 900].map((n) => `${x(n)},${x(n + 1)},\n`).join("") + `${x(50)}\n`)
+      const callback = (count: number) => "aé😀b".repeat(count).slice(0, count)
+      const whole = encode(
+        [0, 1, 3, 70, 900].map((count) => `${callback(count)},${callback(count + 1)},\n`).join("") + `${callback(50)}\n`
+      )
       const expected = outcome(Parser.parse(Parser.repeat(record), whole))
-      const cases = Arr.flatMap(variants(record), (v, i) => Arr.map([1, 3, 64, 4096], (max) => ({ v, i, max })))
+      const cases = Array.flatMap(variants(record), (variant, index) =>
+        Array.map([1, 3, 64, 4096], (max) => ({ v: variant, i: index, max }))
+      )
       yield* Effect.forEach(
         cases,
-        ({ i, max, v }) =>
+        ({ i: index, max, v: parser }) =>
           Stream.fromIterable(split(whole, rng(max), max)).pipe(
-            ParserStream.parseMany(v),
+            ParserStream.parseMany(parser),
             Stream.runCollect,
             Effect.map((out) =>
-              expect({ ok: true, value: out }, `variant ${i}, chunks of up to ${max}`).toEqual(expected)
+              expect({ ok: true, value: out }, `variant ${index}, chunks of up to ${max}`).toEqual(expected)
             )
           ),
         { concurrency: 1 }
@@ -882,12 +926,12 @@ describe("buffer limits and linear re-parsing", () => {
     const frame = Binary.lengthTake(Binary.u8)
     const random = rng(7)
     const whole = new Uint8Array(8000)
-    const fill = (i: number): void => {
-      if (i >= whole.length) return
-      const n = Math.min(Math.floor(random() * 200), whole.length - i - 1)
-      whole[i] = n
-      whole.fill(1 + Math.floor(random() * 250), i + 1, i + 1 + n)
-      fill(i + 1 + n)
+    const fill = (index: number): void => {
+      if (index >= whole.length) return
+      const smallest = Math.min(Math.floor(random() * 200), whole.length - index - 1)
+      whole[index] = smallest
+      whole.fill(1 + Math.floor(random() * 250), index + 1, index + 1 + smallest)
+      fill(index + 1 + smallest)
     }
     fill(0)
     const expected = Parser.parseSync(Parser.repeat(frame), whole).map((frame) => frame.slice())

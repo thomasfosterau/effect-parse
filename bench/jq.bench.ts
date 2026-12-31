@@ -31,7 +31,7 @@ import * as Jq from "../examples/jq.ts"
 const items = Number(process.env.JQ_BENCH_ITEMS ?? 100_000)
 const runs = Number(process.env.JQ_BENCH_RUNS ?? 3)
 const allBackends: ReadonlyArray<Jq.Backend> = ["jit", "wasm", "closure", "interpreted"]
-const isBackend = (name: string): name is Jq.Backend => allBackends.some((b) => b === name)
+const isBackend = (name: string): name is Jq.Backend => allBackends.some((allBackend) => allBackend === name)
 const backends = (process.env.JQ_BENCH_BACKENDS ?? allBackends.join(",")).split(",").filter(isBackend)
 
 try {
@@ -46,14 +46,14 @@ const file = join(dir, "data.json")
 writeFileSync(
   file,
   JSON.stringify(
-    Array.from({ length: items }, (_, i) => ({
-      id: i,
-      name: `item ${i}`,
-      label: `élément nº${i} — 項目 😀`,
-      tags: ["a", "b", "c"].slice(0, (i % 3) + 1),
-      price: i * 1.25,
-      active: i % 2 === 0,
-      nested: { x: i, y: [1, 2, 3], z: null },
+    Array.from({ length: items }, (_, index) => ({
+      id: index,
+      name: `item ${index}`,
+      label: `élément nº${index} — 項目 😀`,
+      tags: ["a", "b", "c"].slice(0, (index % 3) + 1),
+      price: index * 1.25,
+      active: index % 2 === 0,
+      nested: { x: index, y: [1, 2, 3], z: null },
       desc: 'Lorem ipsum dolor sit amet, "quoted" \\ text\n'
     })),
     null,
@@ -78,17 +78,17 @@ const cases: ReadonlyArray<readonly [string, ReadonlyArray<string>, string]> = [
 const cli = fileURLToPath(new URL("../examples/jq-cli.ts", import.meta.url))
 const decoder = new TextDecoder()
 
-const time = (f: () => void): number => {
-  const t = performance.now()
-  f()
-  return performance.now() - t
+const time = (transform: () => void): number => {
+  const nowValue = performance.now()
+  transform()
+  return performance.now() - nowValue
 }
-const best = (f: () => number): number => {
-  let b = Infinity
-  for (let i = 0; i < runs; i++) b = Math.min(b, f())
-  return b
+const best = (transform: () => number): number => {
+  let currentInfinity = Infinity
+  for (let index = 0; index < runs; index++) currentInfinity = Math.min(currentInfinity, transform())
+  return currentInfinity
 }
-const ms = (n: number) => `${n.toFixed(0).padStart(6)} ms`
+const ms = (count: number) => `${count.toFixed(0).padStart(6)} ms`
 const ratio = (ours: number, theirs: number) => `${(ours / theirs).toFixed(2)}x`.padStart(6)
 
 let mismatches = 0
@@ -107,7 +107,7 @@ for (const [name, flags, filter] of cases) {
     let core = Infinity
     const wall = best(() =>
       time(() => {
-        const r = spawnSync(
+        const spawnSyncResult = spawnSync(
           process.execPath,
           [
             "--experimental-strip-types",
@@ -122,12 +122,12 @@ for (const [name, flags, filter] of cases) {
           ],
           { maxBuffer: 1 << 30 }
         )
-        if (r.stdout.toString() !== expected) {
+        if (spawnSyncResult.stdout.toString() !== expected) {
           mismatches++
           console.log(`  ${backend}: output differs from jq's`)
         }
-        const t = /read ([\d.]+) ms, run ([\d.]+) ms, write ([\d.]+) ms/.exec(r.stderr.toString())
-        if (t !== null) core = Math.min(core, Number(t[1]) + Number(t[2]) + Number(t[3]))
+        const match = /read ([\d.]+) ms, run ([\d.]+) ms, write ([\d.]+) ms/.exec(spawnSyncResult.stderr.toString())
+        if (match !== null) core = Math.min(core, Number(match[1]) + Number(match[2]) + Number(match[3]))
       })
     )
     const warm = best(() => time(() => Jq.run(program, decoder.decode(bytes), { ...options, backend })))

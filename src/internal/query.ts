@@ -8,8 +8,8 @@
  * inside them ({@link Hit}), found once. Searches stop early because a match
  * that fails with fewer children left cannot succeed with fewer still.
  */
-import * as Arr from "effect/Array"
-import * as P from "effect/Predicate"
+import * as Array from "effect/Array"
+import * as Predicate from "effect/Predicate"
 import * as Result from "effect/Result"
 import * as Ascii from "../Ascii.js"
 import type { Encoding } from "../Encoding.js"
@@ -69,13 +69,13 @@ export interface Capture<I extends Input> {
 type Captures<I extends Input> = ReadonlyArray<Capture<I>>
 
 /** Whether a match is kept, given the text of the nodes captured under a name. */
-type Predicate = (textsOf: (name: string) => ReadonlyArray<string>) => boolean
+type QueryPredicate = (textsOf: (name: string) => ReadonlyArray<string>) => boolean
 
 /** A top-level pattern with its predicates. */
 interface Definition {
   readonly index: number
   readonly pattern: Pattern
-  readonly predicates: ReadonlyArray<Predicate>
+  readonly predicates: ReadonlyArray<QueryPredicate>
 }
 
 /** A parsed query. */
@@ -94,9 +94,9 @@ const toSteps = (children: ReadonlyArray<Pattern>): ReadonlyArray<Step> => {
     if (child.quantifier === "") {
       steps.push({ run, required: child })
       run = []
-    } else if (child.quantifier === "+" || Arr.isReadonlyArrayNonEmpty(child.names)) run.push(child)
+    } else if (child.quantifier === "+" || Array.isReadonlyArrayNonEmpty(child.names)) run.push(child)
   }
-  if (Arr.isArrayNonEmpty(run)) steps.push({ run, required: undefined })
+  if (Array.isArrayNonEmpty(run)) steps.push({ run, required: undefined })
   return steps
 }
 
@@ -137,37 +137,40 @@ interface Problem {
 
 const problem = (at: number, message: string): Result.Result<never, Problem> => Result.fail({ at, message })
 
-const textual = (expected: boolean, args: ReadonlyArray<Argument>): Predicate => {
+const textual = (expected: boolean, args: ReadonlyArray<Argument>): QueryPredicate => {
   const left = arrayAt(args, 0).text
   const right = arrayAt(args, 1)
   return (textsOf) => {
     const others = right.isCapture ? textsOf(right.text) : [right.text]
-    return textsOf(left).every((a) => others.every((b) => (a === b) === expected))
+    return textsOf(left).every((value) => others.every((other) => (value === other) === expected))
   }
 }
 
-const matching = (expected: boolean, args: ReadonlyArray<Argument>): Result.Result<Predicate, Problem> => {
+const matching = (expected: boolean, args: ReadonlyArray<Argument>): Result.Result<QueryPredicate, Problem> => {
   const name = arrayAt(args, 0).text
   const source = arrayAt(args, 1)
   if (source.isCapture) return problem(source.at, "expected a regular expression in a string")
   return Result.try({
     try: () => new RegExp(source.text, "u"),
-    catch: (e): Problem => ({ at: source.at, message: P.isError(e) ? e.message : "invalid regular expression" })
-  }).pipe(Result.map((regExp) => (textsOf) => textsOf(name).every((s) => regExp.test(s) === expected)))
+    catch: (entry): Problem => ({
+      at: source.at,
+      message: Predicate.isError(entry) ? entry.message : "invalid regular expression"
+    })
+  }).pipe(Result.map((regExp) => (textsOf) => textsOf(name).every((state) => regExp.test(state) === expected)))
 }
 
-const membership = (args: ReadonlyArray<Argument>): Result.Result<Predicate, Problem> => {
+const membership = (args: ReadonlyArray<Argument>): Result.Result<QueryPredicate, Problem> => {
   const [first, ...rest] = args
   const name = first?.text ?? ""
   const capture = rest.find((arg) => arg.isCapture)
   if (capture !== undefined) return problem(capture.at, "expected a string")
   const allowed = new Set(rest.map((arg) => arg.text))
-  return Result.succeed((textsOf) => textsOf(name).every((s) => allowed.has(s)))
+  return Result.succeed((textsOf) => textsOf(name).every((state) => allowed.has(state)))
 }
 
 const predicateNames = "#eq?, #not-eq?, #match?, #not-match? or #any-of?"
 
-const toPredicate = (call: PredicateCall, names: ReadonlyArray<string>): Result.Result<Predicate, Problem> => {
+const toPredicate = (call: PredicateCall, names: ReadonlyArray<string>): Result.Result<QueryPredicate, Problem> => {
   const { args, name } = call
   const isAnyOf = name === "any-of?"
   if (!isAnyOf && !["eq?", "not-eq?", "match?", "not-match?"].includes(name)) {
@@ -185,7 +188,7 @@ const toPredicate = (call: PredicateCall, names: ReadonlyArray<string>): Result.
   return name.endsWith("match?") ? matching(expected, args) : Result.succeed(textual(expected, args))
 }
 
-const isNameChar = (c: string): boolean => /[\w.-]/.test(c)
+const isNameChar = (character: string): boolean => /[\w.-]/.test(character)
 
 /** The characters that an escape in a string stands for; any other character stands for itself. */
 const escapes: ReadonlyMap<string, string> = /*#__PURE__*/ new Map([
@@ -198,9 +201,9 @@ const escapes: ReadonlyMap<string, string> = /*#__PURE__*/ new Map([
 type QueryParser<A> = Parser.Parser<A, string>
 
 /** Fails where `problem` is, once a construct has parsed. */
-const checked = <A, B>(self: QueryParser<A>, f: (a: A) => Result.Result<B, Problem>): QueryParser<B> =>
-  Parser.flatMap(self, (a): QueryParser<B> => {
-    const result = f(a)
+const checked = <A, B>(self: QueryParser<A>, transform: (a: A) => Result.Result<B, Problem>): QueryParser<B> =>
+  Parser.flatMap(self, (value): QueryParser<B> => {
+    const result = transform(value)
     return Result.isSuccess(result)
       ? Parser.succeed(result.success)
       : Parser.cut(Parser.failAt(result.failure.at, result.failure.message))
@@ -210,8 +213,8 @@ const buildGrammar = (): QueryParser<ReadonlyArray<Definition>> => {
   const trivia = Parser.quiet(
     Parser.repeat(Parser.alt(Ascii.multispace1, Parser.preceded(Token.literal(";"), Token.takeTill("\n"))))
   )
-  const lexeme = <A>(p: QueryParser<A>): QueryParser<A> => Parser.terminated(p, trivia)
-  const punct = (s: string) => lexeme(Token.literal(s))
+  const lexeme = <A>(queryParser: QueryParser<A>): QueryParser<A> => Parser.terminated(queryParser, trivia)
+  const punct = (state: string) => lexeme(Token.literal(state))
   // `.` and `-` can't come first: a lone `.` is an anchor, which is not supported
   const word = (label: string) =>
     Parser.preceded(Parser.not(Token.oneOf(".-")), Token.takeWhile(isNameChar, { min: 1 })).pipe(Parser.expected(label))
@@ -219,9 +222,9 @@ const buildGrammar = (): QueryParser<ReadonlyArray<Definition>> => {
   const string = Parser.delimited(
     Token.literal('"'),
     Ascii.escaped(
-      Token.takeTill((c: string) => c === '"' || c === "\\" || c === "\n"),
+      Token.takeTill((character: string) => character === '"' || character === "\\" || character === "\n"),
       "\\",
-      Parser.map(Token.any, (c) => escapes.get(c) ?? c)
+      Parser.map(Token.any, (character) => escapes.get(character) ?? character)
     ),
     Parser.cut(Token.literal('"'))
   ).pipe(lexeme, Parser.expected("string"))
@@ -236,9 +239,11 @@ const buildGrammar = (): QueryParser<ReadonlyArray<Definition>> => {
     Parser.cut(
       Parser.seq(
         Parser.location,
-        lexeme(Token.takeWhile((c: string) => isNameChar(c) || c === "?" || c === "!", { min: 1 })).pipe(
-          Parser.expected("predicate name")
-        ),
+        lexeme(
+          Token.takeWhile((character: string) => isNameChar(character) || character === "?" || character === "!", {
+            min: 1
+          })
+        ).pipe(Parser.expected("predicate name")),
         Parser.repeat(argument),
         punct(")")
       )
@@ -249,8 +254,8 @@ const buildGrammar = (): QueryParser<ReadonlyArray<Definition>> => {
   const items = Parser.repeat(Parser.alt(predicate, pattern))
   /** The patterns of a node or group, and all the predicates in it. */
   const contents = Parser.map(items, (list) => {
-    const patterns = list.flatMap((item) => (P.isTagged(item, "Parsed") ? [item] : []))
-    const calls = list.flatMap((item) => (P.isTagged(item, "Parsed") ? item.calls : [item]))
+    const patterns = list.flatMap((item) => (Predicate.isTagged(item, "Parsed") ? [item] : []))
+    const calls = list.flatMap((item) => (Predicate.isTagged(item, "Parsed") ? item.calls : [item]))
     return { patterns, calls }
   })
 
@@ -265,7 +270,7 @@ const buildGrammar = (): QueryParser<ReadonlyArray<Definition>> => {
       form: {
         kind: name === "_" ? undefined : name,
         named: true,
-        steps: toSteps(patterns.map((p) => p.pattern)),
+        steps: toSteps(patterns.map((parsed) => parsed.pattern)),
         alternatives: undefined
       },
       calls
@@ -277,11 +282,11 @@ const buildGrammar = (): QueryParser<ReadonlyArray<Definition>> => {
   const alternatives = checked(
     Parser.preceded(punct("["), Parser.cut(Parser.terminated(Parser.repeat(pattern, { min: 1 }), punct("]")))),
     (list): Result.Result<Formed, Problem> => {
-      const quantified = list.find((p) => p.pattern.quantifier !== "")
+      const quantified = list.find((parsed) => parsed.pattern.quantifier !== "")
       return quantified === undefined
         ? Result.succeed({
-            form: { kind: undefined, named: undefined, steps: [], alternatives: list.map((p) => p.pattern) },
-            calls: list.flatMap((p) => p.calls)
+            form: { kind: undefined, named: undefined, steps: [], alternatives: list.map((parsed) => parsed.pattern) },
+            calls: list.flatMap((parsed) => parsed.calls)
           })
         : problem(quantified.quantifierAt, "an alternative cannot have a quantifier: put it after the `]`")
     }
@@ -304,7 +309,7 @@ const buildGrammar = (): QueryParser<ReadonlyArray<Definition>> => {
       const inner =
         form.alternatives ??
         form.steps.flatMap(({ required, run }) => (required === undefined ? run : [...run, required]))
-      const names = Arr.dedupe([...captures, ...inner.flatMap((p) => p.names)])
+      const names = Array.dedupe([...captures, ...inner.flatMap((part) => part.names)])
       return {
         _tag: "Parsed",
         at,
@@ -336,7 +341,7 @@ const buildGrammar = (): QueryParser<ReadonlyArray<Definition>> => {
         : problem(quantifierAt, "a top-level pattern cannot have a quantifier")
   )
   return Parser.preceded(trivia, Parser.repeat(definition)).pipe(
-    Parser.map((list) => list.map((d, index) => ({ ...d, index })))
+    Parser.map((list) => list.map((data, index) => ({ ...data, index })))
   )
 }
 
@@ -347,7 +352,7 @@ export const compile = (source: string) =>
   Parser.parse((grammar ??= buildGrammar()), source).pipe(
     Result.map((definitions): Compiled => ({
       definitions,
-      names: Arr.dedupe(definitions.flatMap((d) => d.pattern.names)),
+      names: Array.dedupe(definitions.flatMap((definition) => definition.pattern.names)),
       byKind: new Map()
     }))
   )
@@ -360,24 +365,25 @@ export const compile = (source: string) =>
 const accepts = (pattern: Pattern, green: Green, field: string | undefined): boolean => {
   if (pattern.field !== undefined && pattern.field !== field) return false
   const form = pattern.form
-  if (form.alternatives !== undefined) return form.alternatives.some((p) => accepts(p, green, field))
+  if (form.alternatives !== undefined)
+    return form.alternatives.some((alternative) => accepts(alternative, green, field))
   return (
     (form.kind === undefined || form.kind === green.kind) &&
     (form.named === undefined || form.named === green.named) &&
-    (Arr.isReadonlyArrayEmpty(form.steps) || Arr.isReadonlyArrayNonEmpty(green.children))
+    (Array.isReadonlyArrayEmpty(form.steps) || Array.isReadonlyArrayNonEmpty(green.children))
   )
 }
 
 /** Whether a pattern can match some node of a kind. */
 const acceptsKind = ({ form }: Pattern, kind: string): boolean =>
   form.alternatives !== undefined
-    ? form.alternatives.some((p) => acceptsKind(p, kind))
+    ? form.alternatives.some((alternative) => acceptsKind(alternative, kind))
     : form.kind === undefined || form.kind === kind
 
 const definitionsFor = (query: Compiled, kind: string): ReadonlyArray<Definition> => {
   let found = query.byKind.get(kind)
   if (found === undefined) {
-    found = query.definitions.filter((d) => acceptsKind(d.pattern, kind))
+    found = query.definitions.filter((definition) => acceptsKind(definition.pattern, kind))
     query.byKind.set(kind, found)
   }
   return found
@@ -393,12 +399,12 @@ class Hit<I extends Input> {
   ) {}
 
   /** The `i`th match, or `undefined` when there are fewer. */
-  match(i: number): Captures<I> | undefined {
-    if (i === this.found.length) {
+  match(index: number): Captures<I> | undefined {
+    if (index === this.found.length) {
       const next = this.rest.next()
       if (next.done !== true) this.found.push(next.value)
     }
-    return this.found[i]
+    return this.found[index]
   }
 }
 
@@ -414,8 +420,11 @@ const lowerBound = (hits: ReadonlyArray<Hit<any>>, index: number): number => {
   return lo
 }
 
-const sameCaptures = (a: Captures<any>, b: Captures<any>): boolean =>
-  a.length === b.length && a.every((c, i) => c.name === arrayAt(b, i).name && c.node === arrayAt(b, i).node)
+const sameCaptures = (left: Captures<any>, right: Captures<any>): boolean =>
+  left.length === right.length &&
+  left.every(
+    (capture, index) => capture.name === arrayAt(right, index).name && capture.node === arrayAt(right, index).node
+  )
 
 /** The search for one pattern's child patterns among the children of one node. */
 class ChildSearch<I extends Input> {
@@ -431,11 +440,11 @@ class ChildSearch<I extends Input> {
     if (known !== undefined) return known
     const { children, fields } = this.node.green
     const out: Array<Hit<I>> = []
-    for (let i = 0; i < children.length; i++) {
-      if (!accepts(pattern, arrayAt(children, i), fields?.[i])) continue
-      const found = matchesAt(pattern, this.node.childView(i))
+    for (let index = 0; index < children.length; index++) {
+      if (!accepts(pattern, arrayAt(children, index), fields?.[index])) continue
+      const found = matchesAt(pattern, this.node.childView(index))
       const first = found.next()
-      if (first.done !== true) out.push(new Hit(i, first.value, [first.value], found))
+      if (first.done !== true) out.push(new Hit(index, first.value, [first.value], found))
     }
     this.hits.set(pattern, out)
     return out
@@ -447,11 +456,11 @@ class ChildSearch<I extends Input> {
    * there are too few.
    */
   private fill(run: ReadonlyArray<Pattern>, from: number, to: number): Captures<I> | undefined {
-    const limits = new Array<number>(run.length)
+    const limits = new globalThis.Array<number>(run.length)
     let limit = to
-    for (let k = run.length - 1; k >= 0; k--) {
-      limits[k] = limit
-      const pattern = arrayAt(run, k)
+    for (let position = run.length - 1; position >= 0; position--) {
+      limits[position] = limit
+      const pattern = arrayAt(run, position)
       if (pattern.quantifier !== "+") continue
       const hits = this.hitsOf(pattern)
       const last = lowerBound(hits, limit) - 1
@@ -460,14 +469,14 @@ class ChildSearch<I extends Input> {
     }
     const out: Array<Capture<I>> = []
     let start = from
-    for (let k = 0; k < run.length; k++) {
-      const pattern = arrayAt(run, k)
+    for (let position = 0; position < run.length; position++) {
+      const pattern = arrayAt(run, position)
       const hits = this.hitsOf(pattern)
-      const end = lowerBound(hits, numberAt(limits, k))
-      let i = lowerBound(hits, start)
-      const stop = pattern.quantifier === "?" ? Math.min(end, i + 1) : end
-      for (; i < stop; i++) {
-        const hit = arrayAt(hits, i)
+      const end = lowerBound(hits, numberAt(limits, position))
+      let index = lowerBound(hits, start)
+      const stop = pattern.quantifier === "?" ? Math.min(end, index + 1) : end
+      for (; index < stop; index++) {
+        const hit = arrayAt(hits, index)
         out.push(...hit.first)
         start = hit.index + 1
       }
@@ -484,12 +493,12 @@ class ChildSearch<I extends Input> {
     const hits = this.hitsOf(required)
     // What the last match of `required` without captures came with: another that adds nothing new is not a new match
     let bare: Captures<I> | undefined
-    for (let h = lowerBound(hits, from); h < hits.length; h++) {
-      const hit = arrayAt(hits, h)
+    for (let step = lowerBound(hits, from); step < hits.length; step++) {
+      const hit = arrayAt(hits, step)
       const filled = this.fill(run, from, hit.index)
       if (filled === undefined) continue
-      for (let i = 0, own = hit.match(0); own !== undefined; own = hit.match(++i)) {
-        if (Arr.isReadonlyArrayEmpty(own)) {
+      for (let index = 0, own = hit.match(0); own !== undefined; own = hit.match(++index)) {
+        if (Array.isReadonlyArrayEmpty(own)) {
           if (bare !== undefined && sameCaptures(bare, filled)) continue
           bare = filled
         }
@@ -498,13 +507,13 @@ class ChildSearch<I extends Input> {
     }
   }
 
-  /** The matches of the steps from `k` on, among the children from `from` on. */
-  *matches(k: number, from: number): Generator<Captures<I>, void, undefined> {
-    if (k === this.steps.length) {
+  /** The matches of the steps from `position` on, among the children from `from` on. */
+  *matches(position: number, from: number): Generator<Captures<I>, void, undefined> {
+    if (position === this.steps.length) {
       yield []
       return
     }
-    const { required, run } = arrayAt(this.steps, k)
+    const { required, run } = arrayAt(this.steps, position)
     if (required === undefined) {
       const filled = this.fill(run, from, this.node.childCount)
       if (filled !== undefined) yield filled
@@ -512,7 +521,7 @@ class ChildSearch<I extends Input> {
     }
     for (const { captures, next } of this.starts(run, required, from)) {
       let any = false
-      for (const rest of this.matches(k + 1, next)) {
+      for (const rest of this.matches(position + 1, next)) {
         any = true
         yield [...captures, ...rest]
       }
@@ -527,7 +536,7 @@ function* matchesAt<I extends Input>(pattern: Pattern, node: SyntaxNode<I>): Gen
   const own = pattern.captures.map((name): Capture<I> => ({ name, node }))
   const form = pattern.form
   if (form.alternatives === undefined) {
-    if (Arr.isReadonlyArrayEmpty(form.steps)) yield own
+    if (Array.isReadonlyArrayEmpty(form.steps)) yield own
     else for (const inner of new ChildSearch(node, form.steps).matches(0, 0)) yield [...own, ...inner]
     return
   }
@@ -558,7 +567,7 @@ const pushChildren = <I extends Input>(
   stack: Array<SyntaxNode<I>>
 ): void => {
   const { children, offsets } = node.green
-  const startOf = (i: number) => node.start + numberAt(offsets, i)
+  const startOf = (index: number) => node.start + numberAt(offsets, index)
   // The last child that starts at or before `to`
   let lo = 0
   let hi = children.length
@@ -567,14 +576,17 @@ const pushChildren = <I extends Input>(
     if (startOf(mid) <= to) lo = mid + 1
     else hi = mid
   }
-  for (let i = lo - 1; i >= 0; i--) {
-    const start = startOf(i)
-    const end = start + arrayAt(children, i).width
+  for (let index = lo - 1; index >= 0; index--) {
+    const start = startOf(index)
+    const end = start + arrayAt(children, index).width
     if (end < from) return
     if (!overlaps(start, end, from, to)) continue
-    const child = arrayAt(children, i)
-    if (Arr.isReadonlyArrayNonEmpty(child.children) || Arr.isReadonlyArrayNonEmpty(definitionsFor(query, child.kind)))
-      stack.push(node.childView(i))
+    const child = arrayAt(children, index)
+    if (
+      Array.isReadonlyArrayNonEmpty(child.children) ||
+      Array.isReadonlyArrayNonEmpty(definitionsFor(query, child.kind))
+    )
+      stack.push(node.childView(index))
   }
 }
 
@@ -587,7 +599,7 @@ export interface Match<I extends Input> {
 /** The input a node spans, as predicates compare it. */
 const textOf = (node: SyntaxNode<any>, encoding: Encoding<Uint8Array>): string => {
   const input: Input = node.tree.input
-  if (P.isString(input)) return input.slice(node.start, node.end)
+  if (Predicate.isString(input)) return input.slice(node.start, node.end)
   if (input instanceof Uint8Array) return text.lenientText(encoding, input, node.start, node.end)
   return input.slice(node.start, node.end).join("")
 }
@@ -610,7 +622,8 @@ export function* run<I extends Input>(
     for (const { index, pattern, predicates } of definitionsFor(query, node.kind)) {
       if (!accepts(pattern, node.green, node.fieldName)) continue
       for (const captures of matchesAt(pattern, node)) {
-        const textsOf = (name: string) => captures.flatMap((c) => (c.name === name ? [textOf(c.node, encoding)] : []))
+        const textsOf = (name: string) =>
+          captures.flatMap((capture) => (capture.name === name ? [textOf(capture.node, encoding)] : []))
         if (predicates.every((predicate) => predicate(textsOf))) yield { pattern: index, captures }
       }
     }

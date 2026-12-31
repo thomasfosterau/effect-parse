@@ -1,6 +1,6 @@
 import { Input } from "@thomasfosterau/effect-parse"
 import { Buffer } from "node:buffer"
-import * as Arr from "effect/Array"
+import * as Array from "effect/Array"
 import * as Order from "effect/Order"
 import * as Result from "effect/Result"
 import { describe, expect, it } from "vite-plus/test"
@@ -22,15 +22,15 @@ const first = (pattern: string, haystack: string, backend: Compile.Backend, extr
   const parsed = success(Syntax.parse(pattern, flags | extraFlags))
   const matcher = Compile.compile(parsed.regex, parsed.names.length, 0x0a, { captures: true, backend, multiline: true })
   const bytes = encoder.encode(haystack)
-  const m = matcher.find(new Input.State(bytes), 0)
-  if (m === undefined) return undefined
+  const match = matcher.find(new Input.State(bytes), 0)
+  if (match === undefined) return undefined
   const groups: Array<string | undefined> = []
-  for (let g = 0; g < parsed.names.length; g++) {
-    const s = m.groups?.[2 * g] ?? -1
-    const e = m.groups?.[2 * g + 1] ?? -1
-    groups.push(s < 0 ? undefined : decoder.decode(bytes.subarray(s, e)))
+  for (let group = 0; group < parsed.names.length; group++) {
+    const firstGroup = match.groups?.[2 * group] ?? -1
+    const secondGroup = match.groups?.[2 * group + 1] ?? -1
+    groups.push(firstGroup < 0 ? undefined : decoder.decode(bytes.subarray(firstGroup, secondGroup)))
   }
-  return { text: decoder.decode(bytes.subarray(m.start, m.end)), start: m.start, groups }
+  return { text: decoder.decode(bytes.subarray(match.start, match.end)), start: match.start, groups }
 }
 
 // [pattern, haystack, expected first match (undefined: none)], with Rust's
@@ -146,7 +146,8 @@ describe("matcher", () => {
     const matcher = Compile.compile(parsed.regex, 1, 0x0a, { captures: false, backend: "jit", multiline: true })
     const state = new Input.State(encoder.encode("foo boo"))
     const starts: Array<number> = []
-    for (let m = matcher.find(state, 0); m !== undefined; m = matcher.find(state, m.end)) starts.push(m.start)
+    for (let match = matcher.find(state, 0); match !== undefined; match = matcher.find(state, match.end))
+      starts.push(match.start)
     expect(starts).toEqual([1, 2, 5, 6])
     expect(matcher.matchAt(state, 1)).toBe(2)
     expect(matcher.matchAt(state, 0)).toBe(-1)
@@ -176,9 +177,9 @@ describe("syntax helpers", () => {
   })
 
   it("computes minimum lengths", () => {
-    const len = (p: string) => {
-      const r = Syntax.parse(p, flags)
-      return Result.isSuccess(r) ? Ast.minLength(r.success.regex) : -1
+    const len = (path: string) => {
+      const result = Syntax.parse(path, flags)
+      return Result.isSuccess(result) ? Ast.minLength(result.success.regex) : -1
     }
     expect(len("abc")).toBe(3)
     expect(len("a*")).toBe(0)
@@ -203,12 +204,12 @@ describe("character sets", () => {
   })
 
   it("folds case simply, as Rust does", () => {
-    expect(Arr.sort(CharSet.caseVariants(0x6b), Order.Number)).toEqual([0x4b, 0x6b, 0x212a])
+    expect(Array.sort(CharSet.caseVariants(0x6b), Order.Number)).toEqual([0x4b, 0x6b, 0x212a])
     expect(CharSet.has(CharSet.caseFold(CharSet.of(0xdf)), 0x1e9e)).toBe(true)
   })
 
   it("precomputes the Unicode tables this Node computes", () => {
-    const word = ["Alphabetic", "M", "Nd", "Pc", "Join_Control"].map((p) => CharSet.unicodeProperty(p) ?? [])
+    const word = ["Alphabetic", "M", "Nd", "Pc", "Join_Control"].map((path) => CharSet.unicodeProperty(path) ?? [])
     expect(CharSet.unicodeWord()).toEqual(CharSet.union(...word))
     expect(CharSet.unicodeDigit()).toEqual(CharSet.unicodeProperty("Nd"))
     expect(CharSet.unicodeSpace()).toEqual(CharSet.unicodeProperty("White_Space"))
@@ -235,7 +236,7 @@ const randomLines = (lines: ReadonlyArray<string>): string => {
     seed = (seed * 1103515245 + 12345) % 2147483648
     return seed / 2147483648
   }
-  return Array.from({ length: 12000 }, () => {
+  return globalThis.Array.from({ length: 12000 }, () => {
     const line = lines[Math.floor(random() * lines.length)] ?? ""
     return random() < 0.02 ? line.repeat(400) : line
   }).join("\n")
@@ -244,13 +245,13 @@ const randomLines = (lines: ReadonlyArray<string>): string => {
 /** The DFA's hits, one line at a time. */
 const lineByLine = (dfa: LineDfa | undefined, bytes: Buffer): Array<number> => {
   const hits: Array<number> = []
-  for (let p = 0; p <= bytes.length;) {
-    const nl = bytes.indexOf(0x0a, p)
-    const hit = dfa?.find(bytes, p, nl < 0 ? bytes.length : nl) ?? -1
+  for (let position = 0; position <= bytes.length;) {
+    const nl = bytes.indexOf(0x0a, position)
+    const hit = dfa?.find(bytes, position, nl < 0 ? bytes.length : nl) ?? -1
     // A line that reads to the end of the input reports a match there, as the empty line after it does.
     if (hit >= 0 && hits.at(-1) !== hit) hits.push(hit)
     if (nl < 0) break
-    p = nl + 1
+    position = nl + 1
   }
   return hits
 }
@@ -338,14 +339,14 @@ describe("line DFA", () => {
   it("finds matches in the same lines with the line search as with the match search", () => {
     const banned = CharSet.of(0x0a)
     const bytes = Buffer.from(`${randomLines(lines)}\n`)
-    const lineOf = (o: number) => (o === 0 ? 0 : bytes.lastIndexOf(0x0a, o - 1) + 1)
+    const lineOf = (offset: number) => (offset === 0 ? 0 : bytes.lastIndexOf(0x0a, offset - 1) + 1)
     const linesBy = (search: (state: Input.State<Uint8Array>, from: number) => Compile.Match | undefined) => {
       const found: Array<number> = []
       const state = new Input.State<Uint8Array>(bytes)
-      for (let m = search(state, 0); m !== undefined;) {
-        found.push(lineOf(m.start))
-        const nl = bytes.indexOf(0x0a, m.start)
-        m = nl < 0 ? undefined : search(state, nl + 1)
+      for (let match = search(state, 0); match !== undefined;) {
+        found.push(lineOf(match.start))
+        const nl = bytes.indexOf(0x0a, match.start)
+        match = nl < 0 ? undefined : search(state, nl + 1)
       }
       return found
     }
@@ -368,9 +369,9 @@ describe("line DFA", () => {
     const all = (matcher: Compile.Matcher) => {
       const found: Array<string> = []
       const state = new Input.State<Uint8Array>(bytes)
-      for (let m = matcher.find(state, 0); m !== undefined;) {
-        found.push(`${m.start}-${m.end}`)
-        m = matcher.find(state, m.end === m.start ? m.end + 1 : m.end)
+      for (let match = matcher.find(state, 0); match !== undefined;) {
+        found.push(`${match.start}-${match.end}`)
+        match = matcher.find(state, match.end === match.start ? match.end + 1 : match.end)
       }
       return found
     }

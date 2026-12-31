@@ -11,7 +11,7 @@
 import * as Match from "effect/Match"
 import { Ascii, Expression, Parser, Token } from "@thomasfosterau/effect-parse"
 
-const ws = <A, E>(p: Parser.Parser<A, E>) => Parser.delimited(Ascii.space0, p, Ascii.space0)
+const ws = <A, E>(parser: Parser.Parser<A, E>) => Parser.delimited(Ascii.space0, parser, Ascii.space0)
 
 // -----------------------------------------------------------------------------
 // Direct evaluation
@@ -25,10 +25,14 @@ const parens: Parser.Parser<number, string> = Parser.delimited(
 
 const factor: Parser.Parser<number, string> = ws(Parser.alt(Ascii.decInt, parens))
 
-const term = Parser.separatedFoldl1(factor, Token.oneOf("*/"), (l, op, r) => (op === "*" ? l * r : l / r))
+const term = Parser.separatedFoldl1(factor, Token.oneOf("*/"), (left, op, right) =>
+  op === "*" ? left * right : left / right
+)
 
-export const evaluate: Parser.Parser<number, string> = Parser.separatedFoldl1(term, Token.oneOf("+-"), (l, op, r) =>
-  op === "+" ? l + r : l - r
+export const evaluate: Parser.Parser<number, string> = Parser.separatedFoldl1(
+  term,
+  Token.oneOf("+-"),
+  (left, op, right) => (op === "+" ? left + right : left - right)
 )
 
 // -----------------------------------------------------------------------------
@@ -62,12 +66,12 @@ export const ast: Parser.Parser<Expr, string> = Expression.make({
 })
 
 /** Renders an expression with explicit parentheses, as winnow's example does. */
-export const show = (e: Expr): string =>
-  Match.valueTags(e, {
-    Value: (v) => String(v.value),
-    Neg: (n) => `-${show(n.expr)}`,
-    Paren: (p) => `(${show(p.expr)})`,
-    Binary: (b) => `${b.op} ${show(b.left)} ${show(b.right)}`
+export const show = (expr: Expr): string =>
+  Match.valueTags(expr, {
+    Value: (value) => String(value.value),
+    Neg: (neg) => `-${show(neg.expr)}`,
+    Paren: (paren) => `(${show(paren.expr)})`,
+    Binary: (other) => `${other.op} ${show(other.left)} ${show(other.right)}`
   })
 
 // -----------------------------------------------------------------------------
@@ -96,21 +100,21 @@ export const lex: Parser.Parser<Array<Tok>, string> = Parser.preceded(
 
 type Tokens = ReadonlyArray<Tok>
 
-const kind = <K extends Tok["kind"]>(k: K) =>
-  Token.oneOf<Tokens>((t) => t.kind === k).pipe(
+const kind = <K extends Tok["kind"]>(value: K) =>
+  Token.oneOf<Tokens>((target) => target.kind === value).pipe(
     // SAFETY: `oneOf` matched only a token whose `kind` is `k`.
-    Parser.map((t) => t as Extract<Tok, { kind: K }>),
-    Parser.expected(k)
+    Parser.map((target) => target as Extract<Tok, { kind: K }>),
+    Parser.expected(value)
   )
 
 const oper = (ops: string) =>
   kind("Oper").pipe(
-    Parser.filter((t) => ops.includes(t.op)),
-    Parser.map((t) => t.op)
+    Parser.filter((target) => ops.includes(target.op)),
+    Parser.map((target) => target.op)
   )
 
 const tokFactor: Parser.Parser<number, never, never, Tokens> = Parser.alt(
-  kind("Value").pipe(Parser.map((t) => t.value)),
+  kind("Value").pipe(Parser.map((value) => value.value)),
   Parser.delimited(
     kind("OpenParen"),
     Parser.suspend(() => tokens),
@@ -118,11 +122,13 @@ const tokFactor: Parser.Parser<number, never, never, Tokens> = Parser.alt(
   )
 )
 
-const tokTerm = Parser.separatedFoldl1(tokFactor, oper("*/"), (l, op, r) => (op === "*" ? l * r : l / r))
+const tokTerm = Parser.separatedFoldl1(tokFactor, oper("*/"), (left, op, right) =>
+  op === "*" ? left * right : left / right
+)
 
 /** The parser over tokens. */
 export const tokens: Parser.Parser<number, never, never, Tokens> = Parser.separatedFoldl1(
   tokTerm,
   oper("+-"),
-  (l, op, r) => (op === "+" ? l + r : l - r)
+  (left, op, right) => (op === "+" ? left + right : left - right)
 )

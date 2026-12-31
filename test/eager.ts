@@ -4,7 +4,7 @@
  * happens. A lazy combinator must report exactly what its eager reference
  * does: the same failure, furthest failure and hint.
  */
-import * as P from "effect/Predicate"
+import * as Predicate from "effect/Predicate"
 import type { Expression } from "../src/index.js"
 import { Input, Parser } from "../src/index.js"
 
@@ -18,20 +18,20 @@ export const eagerPermutation = (...ps: ReadonlyArray<Any>): Any =>
     const done = ps.map(() => false)
     const round = (remaining: number): Array<unknown> | Input.Fail => {
       if (remaining === 0) return out
-      const attempt = (i: number, failure: Input.Failure | undefined): Array<unknown> | Input.Fail => {
-        if (i === ps.length) return state.failWith("Backtrack", failure ?? state.failure)
-        if (done[i]) return attempt(i + 1, failure)
+      const attempt = (index: number, failure: Input.Failure | undefined): Array<unknown> | Input.Fail => {
+        if (index === ps.length) return state.failWith("Backtrack", failure ?? state.failure)
+        if (done[index]) return attempt(index + 1, failure)
         const start = state.pos
-        const a = arrayAt(ps, i).step(state)
-        if (a !== Input.Fail) {
-          out[i] = a
-          done[i] = true
+        const stepResult = arrayAt(ps, index).step(state)
+        if (stepResult !== Input.Fail) {
+          out[index] = stepResult
+          done[index] = true
           return round(remaining - 1)
         }
         if (state.mode !== "Backtrack") return Input.Fail
         const merged = failure === undefined ? state.failure : Input.mergeFailures(failure, state.failure)
         state.rewind(start)
-        return attempt(i + 1, merged)
+        return attempt(index + 1, merged)
       }
       return attempt(0, undefined)
     }
@@ -45,41 +45,47 @@ export const eagerExpression = <A>(options: {
 }): Parser.Parser<A, unknown> => {
   type Op = Expression.Operator<A, unknown>
   const operand = options.operand.step
-  const prefixes = options.operators.filter((o): o is Expression.Prefix<A, unknown> => P.isTagged(o, "Prefix"))
-  const postfixes = options.operators.filter((o): o is Expression.Postfix<A, unknown> => P.isTagged(o, "Postfix"))
-  const infixes = options.operators.filter((o): o is Expression.Infix<A, unknown> => P.isTagged(o, "Infix"))
+  const prefixes = options.operators.filter((operator): operator is Expression.Prefix<A, unknown> =>
+    Predicate.isTagged(operator, "Prefix")
+  )
+  const postfixes = options.operators.filter((operator): operator is Expression.Postfix<A, unknown> =>
+    Predicate.isTagged(operator, "Postfix")
+  )
+  const infixes = options.operators.filter((operator): operator is Expression.Infix<A, unknown> =>
+    Predicate.isTagged(operator, "Infix")
+  )
 
   // Shared by every nested call, as in the original
   let matched: unknown
   let failure: Input.Failure | undefined
   const tryOps = (state: Input.State<string>, ops: ReadonlyArray<Op>, mustConsume: boolean): number => {
     const start = state.pos
-    const go = (i: number): number => {
-      if (i === ops.length) return -1
-      const out = arrayAt(ops, i).parser.step(state)
+    const go = (index: number): number => {
+      if (index === ops.length) return -1
+      const out = arrayAt(ops, index).parser.step(state)
       if (out !== Input.Fail) {
         if (mustConsume && state.pos === start) {
           state.failMessage("Cut", "Assert", "prefix and postfix operators must always consume")
           return -2
         }
         matched = out
-        return i
+        return index
       }
       if (state.mode !== "Backtrack") return -2
       failure = failure === undefined ? state.failure : Input.mergeFailures(failure, state.failure)
       state.rewind(start)
-      return go(i + 1)
+      return go(index + 1)
     }
     return go(0)
   }
 
   const expr = (state: Input.State<string>, minPower: number): A | Input.Fail => {
     failure = undefined
-    const p = tryOps(state, prefixes, true)
-    if (p === -2) return Input.Fail
+    const tryOpsValue = tryOps(state, prefixes, true)
+    if (tryOpsValue === -2) return Input.Fail
     let first: A
-    if (p >= 0) {
-      const op = arrayAt(prefixes, p)
+    if (tryOpsValue >= 0) {
+      const op = arrayAt(prefixes, tryOpsValue)
       const opOut = matched
       const operandValue = expr(state, op.precedence * 2)
       if (operandValue === Input.Fail) return Input.Fail
@@ -102,23 +108,24 @@ export const eagerExpression = <A>(options: {
       return lhs
     }
     const hint = (postfixFailure: Input.Failure | undefined): void => {
-      const f =
+      const currentFailure =
         postfixFailure === undefined
           ? failure
           : failure === undefined
             ? postfixFailure
             : Input.mergeFailures(postfixFailure, failure)
-      if (f !== undefined && f.offset === state.pos) state.setHint(f.offset, f.expected)
+      if (currentFailure !== undefined && currentFailure.offset === state.pos)
+        state.setHint(currentFailure.offset, currentFailure.expected)
     }
     const infix = (lhs: A, start: number): A | Input.Fail => {
       const postfixFailure = failure
-      const i = tryOps(state, infixes, false)
-      if (i === -2) return Input.Fail
-      if (i < 0) {
+      const index = tryOps(state, infixes, false)
+      if (index === -2) return Input.Fail
+      if (index < 0) {
         hint(postfixFailure)
         return lhs
       }
-      const op = arrayAt(infixes, i)
+      const op = arrayAt(infixes, index)
       const leftPower = op.precedence * 2
       if (leftPower < minPower) return stop(lhs, start)
       const opOut = matched
@@ -129,10 +136,10 @@ export const eagerExpression = <A>(options: {
     const loop = (lhs: A): A | Input.Fail => {
       const start = state.pos
       failure = undefined
-      const q = tryOps(state, postfixes, true)
-      if (q === -2) return Input.Fail
-      if (q < 0) return infix(lhs, start)
-      const op = arrayAt(postfixes, q)
+      const quotient = tryOps(state, postfixes, true)
+      if (quotient === -2) return Input.Fail
+      if (quotient < 0) return infix(lhs, start)
+      const op = arrayAt(postfixes, quotient)
       return op.precedence * 2 < minPower ? stop(lhs, start) : loop(op.fold(lhs, matched))
     }
     return loop(first)

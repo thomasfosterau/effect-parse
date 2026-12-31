@@ -3,9 +3,9 @@
  * diagnostics. Both read an input through an {@link Index}, built in one
  * walk and shared by every error of a parse.
  */
-import * as Arr from "effect/Array"
+import * as Array from "effect/Array"
 import * as Order from "effect/Order"
-import * as P from "effect/Predicate"
+import * as Predicate from "effect/Predicate"
 import type { Encoding } from "../Encoding.js"
 import type { Input } from "../Input.js"
 import type { LineColumn } from "../ParseError.js"
@@ -39,8 +39,8 @@ export const indexText = (
   measure: (codePoint: number) => number,
   bareReturns: boolean
 ): Index | undefined => {
-  const enc = P.isString(input) ? text.string : encoding
-  if (enc === undefined || !(P.isString(input) || input instanceof Uint8Array)) return undefined
+  const enc = Predicate.isString(input) ? text.string : encoding
+  if (enc === undefined || !(Predicate.isString(input) || input instanceof Uint8Array)) return undefined
   const starts = [0]
   const ends: Array<number> = []
   const anchors: Array<number> = []
@@ -50,23 +50,23 @@ export const indexText = (
   // The last `\r`, and the offset just after it
   let cr = -1
   let afterCr = -1
-  text.walk(enc, input, 0, input.length, (cp, i, w) => {
+  text.walk(enc, input, 0, input.length, (cp, index, weight) => {
     if (count++ % Stride === 0) {
-      anchors.push(i)
+      anchors.push(index)
       totals.push(total)
     }
     total += measure(cp)
     if (cp === 13) {
-      cr = i
-      afterCr = i + w
+      cr = index
+      afterCr = index + weight
       if (!bareReturns) return
     } else if (cp !== 10) return
-    if (cp === 10 && afterCr === i) {
+    if (cp === 10 && afterCr === index) {
       // The `\n` of a `\r\n`, whose `\r` may have ended the line already
       if (bareReturns) starts.pop()
       else ends.push(cr)
-    } else ends.push(i)
-    starts.push(i + w)
+    } else ends.push(index)
+    starts.push(index + weight)
   })
   ends.push(input.length)
   return { input, encoding: enc, measure, starts, ends, anchors, totals }
@@ -74,7 +74,7 @@ export const indexText = (
 
 /** The units before `offset`. */
 const unitsBefore = (index: Index, offset: number): number => {
-  if (Arr.isReadonlyArrayEmpty(index.anchors)) return 0
+  if (Array.isReadonlyArrayEmpty(index.anchors)) return 0
   const anchor = lastAtMost(index.anchors, offset)
   let units = numberAt(index.totals, anchor)
   text.walk(index.encoding, index.input, numberAt(index.anchors, anchor), offset, (cp) => {
@@ -95,8 +95,8 @@ const characterEnd = (index: Index, offset: number): number => {
   const end = numberAt(index.ends, lastAtMost(index.starts, offset))
   let after = offset
   if (offset < end) {
-    text.walk(index.encoding, index.input, offset, end, (_, i, w) => {
-      after = i + w
+    text.walk(index.encoding, index.input, offset, end, (_, position, weight) => {
+      after = position + weight
       return false
     })
   }
@@ -177,10 +177,10 @@ interface LocatedMark {
 }
 
 /** By position; on a tie the label comes first, so that the error is drawn above it. */
-const byPosition: Order.Order<LocatedMark> = (a, b) =>
-  Order.Number(a.line, b.line) ||
-  Order.Number(a.column, b.column) ||
-  Order.Boolean(a.mark.role === "error", b.mark.role === "error")
+const byPosition: Order.Order<LocatedMark> = (left, right) =>
+  Order.Number(left.line, right.line) ||
+  Order.Number(left.column, right.column) ||
+  Order.Boolean(left.mark.role === "error", right.mark.role === "error")
 
 /** Marks on one line that are close enough to share a window, by ascending column. */
 interface Group {
@@ -189,7 +189,7 @@ interface Group {
 }
 
 const groupMarks = (index: Index, marks: ReadonlyArray<Mark>, window: number): Array<Group> => {
-  const located = Arr.sort(
+  const located = Array.sort(
     marks.map((mark): LocatedMark => {
       const line = lastAtMost(index.starts, mark.offset)
       return { mark, line, column: locate(index, Math.min(mark.offset, numberAt(index.ends, line))).units }
@@ -210,7 +210,7 @@ const groupMarks = (index: Index, marks: ReadonlyArray<Mark>, window: number): A
 
 /** The window of a group's line, and the display column of each mark in it. */
 const drawLine = (index: Index, group: Group, { tabWidth, window }: Layout) => {
-  const columns = group.marks.map((m) => m.column)
+  const columns = group.marks.map((mark) => mark.column)
   const from = Math.max(0, numberAt(columns, 0) - window)
   const to = numberAt(columns, columns.length - 1) + window
   const lineStart = numberAt(index.starts, group.line)
@@ -242,9 +242,9 @@ const offsetOf = (index: Index, start: number, count: number): number => {
   const anchor = lastAtMost(index.totals, target)
   let left = target - numberAt(index.totals, anchor)
   let offset = numberAt(index.anchors, anchor)
-  text.walk(index.encoding, index.input, offset, index.input.length, (_, i, w) => {
+  text.walk(index.encoding, index.input, offset, index.input.length, (_, position, weight) => {
     if (left-- === 0) return false
-    offset = i + w
+    offset = position + weight
   })
   return offset
 }
@@ -269,9 +269,9 @@ export const snippet = (index: Index, marks: ReadonlyArray<Mark>, layout: Layout
     previous = group.line
     const { display, shown } = drawLine(index, group, layout)
     lines.push(`${style("gutter", `${String(group.line + 1).padStart(pad)} |`)} ${shown}`)
-    for (let i = group.marks.length - 1; i >= 0; i--) {
-      const indent = " ".repeat(numberAt(display, i))
-      for (const line of markLines(at(group.marks, i).mark, style)) lines.push(`${margin} ${indent}${line}`)
+    for (let difference = group.marks.length - 1; difference >= 0; difference--) {
+      const indent = " ".repeat(numberAt(display, difference))
+      for (const line of markLines(at(group.marks, difference).mark, style)) lines.push(`${margin} ${indent}${line}`)
     }
   }
   return lines

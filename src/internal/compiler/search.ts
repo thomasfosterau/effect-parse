@@ -4,7 +4,7 @@
  * found with `indexOf`, which V8 runs much faster on long runs. Both
  * compilers use these; the interpreter scans unit by unit.
  */
-import * as Arr from "effect/Array"
+import * as Array from "effect/Array"
 import type { State } from "../../Input.js"
 import type { CharSet } from "./sets.js"
 
@@ -25,9 +25,10 @@ const MaxStops = 3
  */
 export const stopChars = (cs: CharSet): ReadonlyArray<number> | undefined => {
   const ranges = cs.ranges
-  if (ranges === undefined || Arr.isReadonlyArrayEmpty(ranges) || ranges.length > MaxStops) return undefined
-  if (!ranges.every(([a, b]) => a === b && (a < 0xd800 || (a > 0xdfff && a <= 0xffff)))) return undefined
-  return ranges.map(([a]) => a)
+  if (ranges === undefined || Array.isReadonlyArrayEmpty(ranges) || ranges.length > MaxStops) return undefined
+  if (!ranges.every(([first, second]) => first === second && (first < 0xd800 || (first > 0xdfff && first <= 0xffff))))
+    return undefined
+  return ranges.map(([amount]) => amount)
 }
 
 /**
@@ -40,28 +41,28 @@ export class StopCache {
 }
 
 /**
- * The first index from `p` of any of `site.chars` in the input of `s`, or
+ * The first index from `point` of any of `site.chars` in the input of `state`, or
  * `s.end`. The state remembers, for each stop character `i`, the first
  * index at or after `from` where it occurs (`-1` if none), as
  * `[from, at]` at `2 * i` in `s.searches.get(site)`: successive runs over
  * one input then pay a comparison per stop character instead of a search,
  * and one that never occurs is searched for once.
  */
-export const nextStop = (site: StopCache, s: State<string>, p: number): number => {
-  const searches = (s.searches ??= new Map())
+export const nextStop = (site: StopCache, state: State<string>, point: number): number => {
+  const searches = (state.searches ??= new Map())
   let memo = searches.get(site)
   if (memo === undefined) {
     memo = site.chars.flatMap(() => [-1, -1])
     searches.set(site, memo)
   }
-  let best = s.end
-  for (let i = 0; i < site.chars.length; i++) {
-    const from = memo[2 * i] ?? -1
-    let at = memo[2 * i + 1] ?? -1
-    if (from < 0 || p < from || (at >= 0 && at < p)) {
-      at = s.input.indexOf(arrayAt(site.chars, i), p)
-      memo[2 * i] = p
-      memo[2 * i + 1] = at
+  let best = state.end
+  for (let index = 0; index < site.chars.length; index++) {
+    const from = memo[2 * index] ?? -1
+    let at = memo[2 * index + 1] ?? -1
+    if (from < 0 || point < from || (at >= 0 && at < point)) {
+      at = state.input.indexOf(arrayAt(site.chars, index), point)
+      memo[2 * index] = point
+      memo[2 * index + 1] = at
     }
     if (at >= 0 && at < best) best = at
   }

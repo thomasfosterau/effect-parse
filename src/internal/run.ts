@@ -19,16 +19,18 @@ import * as Stack from "./stack.js"
  * with streaming checkpoints) use the resumable build.
  */
 export const runOn = <A>(
-  p: ParserLike,
+  parserLike: ParserLike,
   step: (state: State<any>) => A | Fail,
   state: State<any>,
   diagnostics: boolean = true
 ): A | Fail => {
   if (state.tracer !== undefined || state.recovered !== undefined || state.syntax !== undefined) {
-    return Stack.run(step, state, p)
+    return Stack.run(step, state, parserLike)
   }
-  const compiled = Registry.compiled(p, state.inputKind, state.partial || state.resume !== undefined)
-  return compiled === undefined ? Stack.run(step, state, p) : attempt(p, compiled, step, state, diagnostics)
+  const compiled = Registry.compiled(parserLike, state.inputKind, state.partial || state.resume !== undefined)
+  return compiled === undefined
+    ? Stack.run(step, state, parserLike)
+    : attempt(parserLike, compiled, step, state, diagnostics)
 }
 
 /**
@@ -46,22 +48,22 @@ export const runCompiled = <A>(step: (state: State<any>) => A, guarded: boolean,
  * parser's step to record the failure.
  */
 const attempt = <A>(
-  p: ParserLike,
+  parserLike: ParserLike,
   compiled: Registry.Compiled,
   step: (state: State<any>) => A | Fail,
   state: State<any>,
   diagnostics: boolean
 ): A | Fail => {
-  const c = compiled.step
-  if (c === undefined) return Stack.run(step, state, p)
+  const compiledStep = compiled.step
+  if (compiledStep === undefined) return Stack.run(step, state, parserLike)
   const start = state.pos
-  const a = runCompiled(c, compiled.guarded, state)
-  if (a !== Fail) {
+  const first = runCompiled(compiledStep, compiled.guarded, state)
+  if (first !== Fail) {
     // SAFETY: the compiled step returns what the parser's step returns
-    return a as A
+    return first as A
   }
   state.rewind(start)
-  return diagnostics ? Stack.run(step, state, p) : Fail
+  return diagnostics ? Stack.run(step, state, parserLike) : Fail
 }
 
 /** What `prepare` holds before its first run: nothing compiled. */
@@ -80,7 +82,7 @@ const uncompiled: Registry.Compiled = {
  * previous run.
  */
 export const prepare = <A>(
-  p: ParserLike,
+  parserLike: ParserLike,
   step: (state: State<any>) => A | Fail,
   diagnostics: boolean
 ): ((state: State<any>) => A | Fail) => {
@@ -90,14 +92,14 @@ export const prepare = <A>(
   let compiled = uncompiled
   return (state) => {
     if (state.tracer !== undefined || state.recovered !== undefined || state.syntax !== undefined) {
-      return Stack.run(step, state, p)
+      return Stack.run(step, state, parserLike)
     }
-    const r = state.partial || state.resume !== undefined
-    if (state.inputKind !== kind || r !== resumable) {
-      compiled = Registry.compiled(p, state.inputKind, r) ?? uncompiled
+    const flag = state.partial || state.resume !== undefined
+    if (state.inputKind !== kind || flag !== resumable) {
+      compiled = Registry.compiled(parserLike, state.inputKind, flag) ?? uncompiled
       kind = state.inputKind
-      resumable = r
+      resumable = flag
     }
-    return attempt(p, compiled, step, state, diagnostics)
+    return attempt(parserLike, compiled, step, state, diagnostics)
   }
 }

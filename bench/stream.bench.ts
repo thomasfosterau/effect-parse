@@ -60,10 +60,13 @@ const body = (mbPerSecond: number) => {
 }
 
 const cases: ReadonlyArray<readonly [string, (response: Response) => Promise<Json>]> = [
-  ["Response.json()", (r) => r.json()],
-  ["arrayBuffer() + compiled Text.utf8", async (r) => Parser.parseSync(compiledJson, await r.arrayBuffer())],
-  ["parseResponse, compiled", (r) => Effect.runPromise(ParserStream.parseResponse(r, compiledJson))],
-  ["parseResponse, interpreted", (r) => Effect.runPromise(ParserStream.parseResponse(r, interpretedJson))]
+  ["Response.json()", (response) => response.json()],
+  [
+    "arrayBuffer() + compiled Text.utf8",
+    async (response) => Parser.parseSync(compiledJson, await response.arrayBuffer())
+  ],
+  ["parseResponse, compiled", (response) => Effect.runPromise(ParserStream.parseResponse(response, compiledJson))],
+  ["parseResponse, interpreted", (response) => Effect.runPromise(ParserStream.parseResponse(response, interpretedJson))]
 ]
 
 const expected = JSON.stringify(JSON.parse(doc))
@@ -75,15 +78,15 @@ for (const bandwidth of [10, 25, 100, Infinity]) {
   for (const [name, run] of cases) {
     let bestTotal = Infinity
     let bestAfter = Infinity
-    for (let i = 0; i < 5; i++) {
-      const b = body(bandwidth)
-      const value = await run(new Response(b.stream))
+    for (let index = 0; index < 5; index++) {
+      const bodyResult = body(bandwidth)
+      const value = await run(new Response(bodyResult.stream))
       const end = performance.now()
       // Let the body finish delivering before the next run
-      while (b.lastByte() === 0) await sleep(1)
-      if (i === 0 && JSON.stringify(value) !== expected) throw new Error(`${name}: wrong result`)
-      bestTotal = Math.min(bestTotal, end - b.start)
-      bestAfter = Math.min(bestAfter, Math.max(0, end - b.lastByte()))
+      while (bodyResult.lastByte() === 0) await sleep(1)
+      if (index === 0 && JSON.stringify(value) !== expected) throw new Error(`${name}: wrong result`)
+      bestTotal = Math.min(bestTotal, end - bodyResult.start)
+      bestAfter = Math.min(bestAfter, Math.max(0, end - bodyResult.lastByte()))
     }
     console.log(
       `  ${name.padEnd(36)} ${bestTotal.toFixed(1).padStart(7)} ms total  ${bestAfter.toFixed(1).padStart(6)} ms after the last byte`

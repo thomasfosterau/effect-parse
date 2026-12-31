@@ -50,10 +50,10 @@
  *
  * @since 0.2.0
  */
-import * as Arr from "effect/Array"
+import * as Array from "effect/Array"
 import * as Order from "effect/Order"
-import * as Str from "effect/String"
-import * as P from "effect/Predicate"
+import * as String from "effect/String"
+import * as Predicate from "effect/Predicate"
 import * as Context from "effect/Context"
 import { dual } from "effect/Function"
 import * as Option from "effect/Option"
@@ -149,8 +149,9 @@ export const token: {
 )
 
 const defaultTokenKind = (self: Parser.Any): string => {
-  const n = nodeOf(self)
-  if (P.isTagged(n, "Literal") && P.isString(n.literal) && !n.caseless) return n.literal
+  const nodeOfResult = nodeOf(self)
+  if (Predicate.isTagged(nodeOfResult, "Literal") && Predicate.isString(nodeOfResult.literal) && !nodeOfResult.caseless)
+    return nodeOfResult.literal
   return labelOf(self) ?? "token"
 }
 
@@ -302,8 +303,8 @@ export class Tree<out A, out E = never, I extends Input = string> {
       const visit = (green: Green, start: number) => {
         if (!green.hasError) return
         if (green.error !== undefined) out.push(this.toError(green.error, start))
-        for (let i = 0; i < green.children.length; i++)
-          visit(arrayAt(green.children, i), start + numberAt(green.offsets, i))
+        for (let index = 0; index < green.children.length; index++)
+          visit(arrayAt(green.children, index), start + numberAt(green.offsets, index))
       }
       visit(this.green, 0)
       this.errorList = out
@@ -333,11 +334,11 @@ export class Tree<out A, out E = never, I extends Input = string> {
    */
   lineColumn(offset: number): ParseError.LineColumn {
     const input = this.input
-    if (!P.isString(input)) return ParseError.lineColumn(input, offset, this.encoding)
+    if (!Predicate.isString(input)) return ParseError.lineColumn(input, offset, this.encoding)
     let lines = this.lines
     if (lines === undefined) {
       lines = [0]
-      for (let i = input.indexOf("\n"); i >= 0; i = input.indexOf("\n", i + 1)) lines.push(i + 1)
+      for (let index = input.indexOf("\n"); index >= 0; index = input.indexOf("\n", index + 1)) lines.push(index + 1)
       this.lines = lines
     }
     const at = Math.max(0, Math.min(offset, input.length))
@@ -463,8 +464,8 @@ export class SyntaxNode<I extends Input = string> {
   get children(): ReadonlyArray<SyntaxNode<I>> {
     if (this.childList === undefined) {
       const green = this.green
-      const out = new Array<SyntaxNode<I>>(green.children.length)
-      for (let i = 0; i < out.length; i++) out[i] = this.makeChild(i)
+      const out = new globalThis.Array<SyntaxNode<I>>(green.children.length)
+      for (let index = 0; index < out.length; index++) out[index] = this.makeChild(index)
       this.childList = out
     }
     return this.childList
@@ -482,14 +483,14 @@ export class SyntaxNode<I extends Input = string> {
 
   /** @internal */
   childOrUndefined(index: number): SyntaxNode<I> | undefined {
-    const n = this.green.children.length
-    const i = index < 0 ? n + index : index
-    return i >= 0 && i < n ? this.children[i] : undefined
+    const count = this.green.children.length
+    const sum = index < 0 ? count + index : index
+    return sum >= 0 && sum < count ? this.children[sum] : undefined
   }
 
   /** The named children. */
   get namedChildren(): ReadonlyArray<SyntaxNode<I>> {
-    return this.children.filter((c) => c.named)
+    return this.children.filter((child) => child.named)
   }
 
   /** The named child at `index`. */
@@ -499,15 +500,15 @@ export class SyntaxNode<I extends Input = string> {
 
   /** The first child with the given field name. */
   childByField(name: string): Option.Option<SyntaxNode<I>> {
-    const i = this.green.fields?.indexOf(name) ?? -1
-    return i < 0 ? Option.none() : Option.some(arrayAt(this.children, i))
+    const found = this.green.fields?.indexOf(name) ?? -1
+    return found < 0 ? Option.none() : Option.some(arrayAt(this.children, found))
   }
 
   /** The children with the given field name. */
   childrenByField(name: string): ReadonlyArray<SyntaxNode<I>> {
     const fields = this.green.fields
     if (fields === undefined) return []
-    return this.children.filter((_, i) => fields[i] === name)
+    return this.children.filter((_, index) => fields[index] === name)
   }
 
   /** The next sibling, named or anonymous. */
@@ -533,15 +534,16 @@ export class SyntaxNode<I extends Input = string> {
   /** The next named sibling. */
   get nextNamedSibling(): Option.Option<SyntaxNode<I>> {
     const siblings = this.parentNode?.children ?? []
-    for (let i = this.index + 1; i < siblings.length; i++)
-      if (arrayAt(siblings, i).named) return Option.some(arrayAt(siblings, i))
+    for (let index = this.index + 1; index < siblings.length; index++)
+      if (arrayAt(siblings, index).named) return Option.some(arrayAt(siblings, index))
     return Option.none()
   }
 
   /** The previous named sibling. */
   get previousNamedSibling(): Option.Option<SyntaxNode<I>> {
     const siblings = this.parentNode?.children ?? []
-    for (let i = this.index - 1; i >= 0; i--) if (arrayAt(siblings, i).named) return Option.some(arrayAt(siblings, i))
+    for (let index = this.index - 1; index >= 0; index--)
+      if (arrayAt(siblings, index).named) return Option.some(arrayAt(siblings, index))
     return Option.none()
   }
 
@@ -577,8 +579,8 @@ export class SyntaxNode<I extends Input = string> {
 
   /** @internal */
   childAtOrUndefined(offset: number): SyntaxNode<I> | undefined {
-    const i = this.childIndexAt(offset)
-    return i < 0 ? undefined : this.children[i]
+    const index = this.childIndexAt(offset)
+    return index < 0 ? undefined : this.children[index]
   }
 
   /**
@@ -614,7 +616,7 @@ export class SyntaxNode<I extends Input = string> {
 
   /** The descendants of the given kind, in pre-order. */
   *descendantsOfKind(kind: string): Generator<SyntaxNode<I>, void, undefined> {
-    for (const n of this.descendants()) if (n.kind === kind) yield n
+    for (const descendant of this.descendants()) if (descendant.kind === kind) yield descendant
   }
 
   /** A cursor at this node, which cannot move above it. */
@@ -630,13 +632,15 @@ export class SyntaxNode<I extends Input = string> {
     let out = ""
     const visit = (green: Green, field: string | undefined) => {
       if (green.named || green === this.green) {
-        if (Str.isNonEmpty(out)) out += " "
+        if (String.isNonEmpty(out)) out += " "
         if (field !== undefined) out += `${field}: `
         out += `(${green.kind}`
-        for (let i = 0; i < green.children.length; i++) visit(arrayAt(green.children, i), green.fields?.[i])
+        for (let index = 0; index < green.children.length; index++)
+          visit(arrayAt(green.children, index), green.fields?.[index])
         out += ")"
       } else {
-        for (let i = 0; i < green.children.length; i++) visit(arrayAt(green.children, i), green.fields?.[i])
+        for (let index = 0; index < green.children.length; index++)
+          visit(arrayAt(green.children, index), green.fields?.[index])
       }
     }
     visit(this.green, this.fieldName)
@@ -648,17 +652,23 @@ export class SyntaxNode<I extends Input = string> {
   }
 
   /**
-   * The child at `i`, without building its siblings.
+   * The child at `index`, without building its siblings.
    *
    * @internal
    */
-  childView(i: number): SyntaxNode<I> {
-    return this.childList?.[i] ?? this.makeChild(i)
+  childView(index: number): SyntaxNode<I> {
+    return this.childList?.[index] ?? this.makeChild(index)
   }
 
-  private makeChild(i: number): SyntaxNode<I> {
+  private makeChild(index: number): SyntaxNode<I> {
     const green = this.green
-    return new SyntaxNode(this.tree, arrayAt(green.children, i), this.start + numberAt(green.offsets, i), this, i)
+    return new SyntaxNode(
+      this.tree,
+      arrayAt(green.children, index),
+      this.start + numberAt(green.offsets, index),
+      this,
+      index
+    )
   }
 }
 
@@ -666,9 +676,9 @@ export class SyntaxNode<I extends Input = string> {
 const descendantOf = <I extends Input>(root: SyntaxNode<I>, start: number, end: number): SyntaxNode<I> => {
   let node = root
   while (true) {
-    const i = node.childIndexAt(start)
-    if (i < 0) return node
-    const child = arrayAt(node.children, i)
+    const index = node.childIndexAt(start)
+    if (index < 0) return node
+    const child = arrayAt(node.children, index)
     if (end > child.end) return node
     node = child
   }
@@ -772,12 +782,12 @@ const expectedEof = ["end of input"]
 const run = <A, E, I extends Input>(config: Config, input: I, previous: Previous | undefined): Tree<A, E, I> => {
   const state = new State<I>(input, { context: config.context ?? Context.empty() })
   const builder = new SyntaxBuilder(state, previous)
-  const a = Stack.run(config.inner.step, state, config.inner)
+  const innerValue = Stack.run(config.inner.step, state, config.inner)
   // Text parsers record the encoding when they fail, which they may have done inside reused nodes
   if (state.encoding === undefined && previous !== undefined) state.encoding = previous.encoding
   let fatal: ErrorInfo | undefined
   let value: Option.Option<A> = Option.none()
-  if (a === Fail) {
+  if (innerValue === Fail) {
     fatal = { failure: state.reportedFailure(), mode: state.mode }
   } else if (state.pos < state.end) {
     state.backtrack("Eof", expectedEof)
@@ -785,7 +795,7 @@ const run = <A, E, I extends Input>(config: Config, input: I, previous: Previous
   } else {
     // SAFETY: `config.inner` is the `Parser<A, ...>` given to `parse` or the parser its root `node` wraps, which returns
     // the same `A` (a `reparse` reuses the tree's config)
-    value = Option.some(a as A)
+    value = Option.some(innerValue as A)
   }
   const green = builder.finish(config.kind, Option.getOrUndefined(value), fatal, state.pos)
   return new Tree<A, E, I>(input, value, builder.reused, green, config, state.encoding)
@@ -828,12 +838,12 @@ export const parse: ParseFn = <A, E, R, I extends Input>(
   input: I | Source<I>,
   options?: ParseOptions & { readonly context?: Context.Context<R> }
 ): Tree<A, E, I> => {
-  const n = nodeOf(grammar)
-  const isRoot = P.isTagged(n, "Syntax") && n.kind !== undefined && n.named
+  const nodeOfResult = nodeOf(grammar)
+  const isRoot = Predicate.isTagged(nodeOfResult, "Syntax") && nodeOfResult.kind !== undefined && nodeOfResult.named
   const config: Config = {
-    kind: isRoot ? n.kind : (options?.kind ?? "document"),
+    kind: isRoot ? nodeOfResult.kind : (options?.kind ?? "document"),
     // SAFETY: a `Syntax` node's `self` is the parser that `node` wrapped, a parser built by this library
-    inner: isRoot ? (n.self as Parser.Any) : grammar,
+    inner: isRoot ? (nodeOfResult.self as Parser.Any) : grammar,
     lookahead: options?.lookahead ?? 0,
     context: options?.context
   }
@@ -925,17 +935,23 @@ export const diff = <I extends Input>(before: I, after: I): Option.Option<Edit> 
   Option.fromUndefinedOr(diffEdit(before, after))
 
 const diffEdit = (before: Input, after: Input): Edit | undefined => {
-  const a: Input = before
-  const b: Input = after
+  const currentBefore: Input = before
+  const currentAfter: Input = after
   // SAFETY: the string reader is chosen only when `a` is a string, and `b` has the same type `I`
-  const at = P.isString(a) ? (s: Input, i: number) => (s as string).charCodeAt(i) : (s: Input, i: number) => s[i]
-  const max = Math.min(a.length, b.length)
+  const at = Predicate.isString(currentBefore)
+    ? (input: Input, index: number) => (input as string).charCodeAt(index)
+    : (input: Input, index: number) => input[index]
+  const max = Math.min(currentBefore.length, currentAfter.length)
   let prefix = 0
-  while (prefix < max && at(a, prefix) === at(b, prefix)) prefix++
-  if (prefix === a.length && prefix === b.length) return undefined
+  while (prefix < max && at(currentBefore, prefix) === at(currentAfter, prefix)) prefix++
+  if (prefix === currentBefore.length && prefix === currentAfter.length) return undefined
   let suffix = 0
-  while (suffix < max - prefix && at(a, a.length - 1 - suffix) === at(b, b.length - 1 - suffix)) suffix++
-  return { start: prefix, oldEnd: a.length - suffix, newEnd: b.length - suffix }
+  while (
+    suffix < max - prefix &&
+    at(currentBefore, currentBefore.length - 1 - suffix) === at(currentAfter, currentAfter.length - 1 - suffix)
+  )
+    suffix++
+  return { start: prefix, oldEnd: currentBefore.length - suffix, newEnd: currentAfter.length - suffix }
 }
 
 const diffList = (before: Input, after: Input): ReadonlyArray<Edit> => {
@@ -958,14 +974,18 @@ const segmentsOf = (oldLength: number, newLength: number, edits: ReadonlyArray<E
     }
     const delta = newEnd - oldEnd
     const out: Array<Segment> = []
-    for (const s of segments) {
-      const end = s.newStart + s.length
-      if (s.newStart < start) {
-        out.push({ newStart: s.newStart, oldStart: s.oldStart, length: Math.min(end, start) - s.newStart })
+    for (const segment of segments) {
+      const end = segment.newStart + segment.length
+      if (segment.newStart < start) {
+        out.push({
+          newStart: segment.newStart,
+          oldStart: segment.oldStart,
+          length: Math.min(end, start) - segment.newStart
+        })
       }
       if (end > oldEnd) {
-        const from = Math.max(s.newStart, oldEnd)
-        out.push({ newStart: from + delta, oldStart: s.oldStart + (from - s.newStart), length: end - from })
+        const from = Math.max(segment.newStart, oldEnd)
+        out.push({ newStart: from + delta, oldStart: segment.oldStart + (from - segment.newStart), length: end - from })
       }
     }
     segments = out
@@ -1252,8 +1272,8 @@ export const captures = <Name extends string, I extends Input>(
   tree: Tree<unknown, unknown, I>,
   options?: QueryOptions
 ): ReadonlyArray<QueryCapture<Name, I>> =>
-  Arr.sort(
-    Array.from(matches(query, tree, options)).flatMap((match) => match.captures),
+  Array.sort(
+    globalThis.Array.from(matches(query, tree, options)).flatMap((match) => match.captures),
     documentOrder
   )
 
@@ -1264,5 +1284,7 @@ const depthOf = (node: SyntaxNode<any>): number => {
 }
 
 /** By where the node starts, a node before those inside it: only nodes with one span need their depths compared. */
-const documentOrder: Order.Order<QueryCapture<string, any>> = ({ node: a }, { node: b }) =>
-  Order.Number(a.start, b.start) || Order.Number(b.end, a.end) || Order.Number(depthOf(a), depthOf(b))
+const documentOrder: Order.Order<QueryCapture<string, any>> = ({ node: firstNode }, { node: secondNode }) =>
+  Order.Number(firstNode.start, secondNode.start) ||
+  Order.Number(secondNode.end, firstNode.end) ||
+  Order.Number(depthOf(firstNode), depthOf(secondNode))

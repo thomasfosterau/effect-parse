@@ -80,9 +80,9 @@ const reenter = (state: State<any>, frame: Frame): unknown => {
 
 /** The frame of `owner` if it is running from where the cursor is. */
 const running = (state: State<any>, owner: Owner): Frame | undefined => {
-  let f = state.frames
-  while (f !== undefined && f.offset === state.pos && f.owner !== owner) f = f.outer
-  return f !== undefined && f.offset === state.pos ? f : undefined
+  let frames = state.frames
+  while (frames !== undefined && frames.offset === state.pos && frames.owner !== owner) frames = frames.outer
+  return frames !== undefined && frames.offset === state.pos ? frames : undefined
 }
 
 /**
@@ -116,12 +116,12 @@ const again = (state: State<any>, frame: Frame, step: (state: State<any>) => unk
   // This pass's furthest failure alone, merged with the earlier ones below
   state.deepest = undefined
   state.rewind(frame.offset)
-  const a = step(state)
+  const stepResult = step(state)
   // SAFETY: undoes the narrowing to `undefined` from the assignment above, which misses that `step` may have
   // recorded a failure
   const furthest = state.deepest as Failure | undefined
   if (deepest !== undefined) state.deepest = furthest === undefined ? deepest : mergeFailures(deepest, furthest)
-  if (a === Fail ? state.mode !== "Backtrack" : state.pos > frame.end) return a
+  if (stepResult === Fail ? state.mode !== "Backtrack" : state.pos > frame.end) return stepResult
   if (state.recovered !== undefined) state.recovered.length = recovered
   state.rewind(frame.offset)
   restore(state, frame)
@@ -145,14 +145,14 @@ export const grow =
     const frame = new Frame(owner, name, state.pos, true, state.frames)
     const mark = state.syntax?.mark() ?? 0
     state.frames = frame
-    let a = step(state)
-    while (a !== Fail && a !== Seed && frame.used) {
-      plant(state, frame, a, mark)
-      a = again(state, frame, step)
+    let stepResult = step(state)
+    while (stepResult !== Fail && stepResult !== Seed && frame.used) {
+      plant(state, frame, stepResult, mark)
+      stepResult = again(state, frame, step)
     }
     state.frames = frame.outer
-    if (a === Seed) return frame.value
-    return a === Fail && frame.end < 0 ? unmatched(state, frame) : a
+    if (stepResult === Seed) return frame.value
+    return stepResult === Fail && frame.end < 0 ? unmatched(state, frame) : stepResult
   }
 
 /** The names of a loop, from a parser back to itself. */
@@ -201,13 +201,17 @@ export const probeStep = <A>(
   const start = state.pos
   const outer = state.frames
   const names = [name]
-  for (let f = outer; f !== undefined && f.offset === start && !f.grows; f = f.outer) {
-    names.push(f.name)
-    if (f.owner === owner && probing !== undefined) probing.loop ??= names.reverse()
+  for (
+    let currentOuter = outer;
+    currentOuter !== undefined && currentOuter.offset === start && !currentOuter.grows;
+    currentOuter = currentOuter.outer
+  ) {
+    names.push(currentOuter.name)
+    if (currentOuter.owner === owner && probing !== undefined) probing.loop ??= names.reverse()
   }
   if (probing?.loop !== undefined) return state.failMessage("Cut", "LeftRecursion", loopMessage(probing.loop))
   state.frames = new Frame(owner, name, start, false, outer)
-  const a = step(state)
+  const stepResult = step(state)
   state.frames = outer
-  return a
+  return stepResult
 }

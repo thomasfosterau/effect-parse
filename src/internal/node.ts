@@ -6,7 +6,7 @@
  * child's own step is always at hand for fallback, and recursion through
  * `Suspend` is just a reference.
  */
-import * as P from "effect/Predicate"
+import * as Predicate from "effect/Predicate"
 import * as Option from "effect/Option"
 import type * as Result from "effect/Result"
 import type { Encoding } from "../Encoding.js"
@@ -21,9 +21,9 @@ export interface ParserLike {
 }
 
 /** A parser's name, or `undefined` when it has none. */
-export const labelOf = (p: ParserLike): string | undefined => Option.getOrUndefined(p.name)
+export const labelOf = (parserLike: ParserLike): string | undefined => Option.getOrUndefined(parserLike.name)
 
-type P = ParserLike
+type Predicate = ParserLike
 type Step = (state: State<any>) => unknown
 
 /** A repetition range, normalized: `max` may be `Infinity`. */
@@ -56,12 +56,12 @@ export type Node =
   | { readonly _tag: "Location" }
   | {
       readonly _tag: "Suspend"
-      readonly resolve: () => P
+      readonly resolve: () => Predicate
       /**
        * Set for a `Parser.rule`, whose `resolve` gives its body, or a
        * `Combinator` growing it when it may be left-recursive.
        */
-      readonly rule?: { readonly name: string; readonly body: () => P } | undefined
+      readonly rule?: { readonly name: string; readonly body: () => Predicate } | undefined
     }
   // Tokens
   | { readonly _tag: "Any"; readonly encoding: Enc }
@@ -101,83 +101,83 @@ export type Node =
   | { readonly _tag: "Bom"; readonly encoding: Enc }
   | {
       readonly _tag: "Escaped"
-      readonly normal: P
+      readonly normal: Predicate
       /** The control character, as a code point (or a byte / unit for `Ascii`). */
       readonly control: number
-      readonly escape: P
+      readonly escape: Predicate
       /** `takeEscaped`: return the raw slice instead of the unescaped text. */
       readonly raw: boolean
       readonly encoding: Enc
     }
   // Mapping
-  | { readonly _tag: "Map"; readonly self: P; readonly f: Mapper }
-  | { readonly _tag: "As"; readonly self: P; readonly value: unknown }
-  | { readonly _tag: "Tap"; readonly self: P; readonly f: (a: any) => void }
-  | { readonly _tag: "TryMap"; readonly self: P; readonly f: (a: any) => Result.Result<unknown, unknown> }
-  | { readonly _tag: "FilterMap"; readonly self: P; readonly f: (a: any) => Option.Option<unknown> }
+  | { readonly _tag: "Map"; readonly self: Predicate; readonly f: Mapper }
+  | { readonly _tag: "As"; readonly self: Predicate; readonly value: unknown }
+  | { readonly _tag: "Tap"; readonly self: Predicate; readonly f: (a: any) => void }
+  | { readonly _tag: "TryMap"; readonly self: Predicate; readonly f: (a: any) => Result.Result<unknown, unknown> }
+  | { readonly _tag: "FilterMap"; readonly self: Predicate; readonly f: (a: any) => Option.Option<unknown> }
   /** `mapOrFail`: `f` returns `Fail` to reject the value. */
-  | { readonly _tag: "MapOrFail"; readonly self: P; readonly f: Mapper }
-  | { readonly _tag: "Filter"; readonly self: P; readonly predicate: (a: any) => boolean }
-  | { readonly _tag: "FlatMap"; readonly self: P; readonly f: (a: any) => P }
+  | { readonly _tag: "MapOrFail"; readonly self: Predicate; readonly f: Mapper }
+  | { readonly _tag: "Filter"; readonly self: Predicate; readonly predicate: (a: any) => boolean }
+  | { readonly _tag: "FlatMap"; readonly self: Predicate; readonly f: (a: any) => Predicate }
   // Consumed input
-  | { readonly _tag: "Taken"; readonly self: P; readonly encoding: Enc }
-  | { readonly _tag: "WithTaken"; readonly self: P }
-  | { readonly _tag: "Span"; readonly self: P }
-  | { readonly _tag: "WithSpan"; readonly self: P }
+  | { readonly _tag: "Taken"; readonly self: Predicate; readonly encoding: Enc }
+  | { readonly _tag: "WithTaken"; readonly self: Predicate }
+  | { readonly _tag: "Span"; readonly self: Predicate }
+  | { readonly _tag: "WithSpan"; readonly self: Predicate }
   /** `mapSpan`: `f(output, start, end)`. */
-  | { readonly _tag: "MapSpan"; readonly self: P; readonly f: Mapper }
+  | { readonly _tag: "MapSpan"; readonly self: Predicate; readonly f: Mapper }
   /** `withFastPath`: `fast` runs first in compiled code; `Defer` runs `self`. */
-  | { readonly _tag: "FastPath"; readonly self: P; readonly fast: Step }
+  | { readonly _tag: "FastPath"; readonly self: Predicate; readonly fast: Step }
   // Errors
-  | { readonly _tag: "Mode"; readonly self: P; readonly from: ErrMode; readonly to: ErrMode }
-  | { readonly _tag: "Context"; readonly self: P; readonly label: string }
-  | { readonly _tag: "Expected"; readonly self: P; readonly description: string }
-  | { readonly _tag: "Quiet"; readonly self: P }
-  | { readonly _tag: "MapError"; readonly self: P }
-  | { readonly _tag: "OrFail"; readonly self: P }
+  | { readonly _tag: "Mode"; readonly self: Predicate; readonly from: ErrMode; readonly to: ErrMode }
+  | { readonly _tag: "Context"; readonly self: Predicate; readonly label: string }
+  | { readonly _tag: "Expected"; readonly self: Predicate; readonly description: string }
+  | { readonly _tag: "Quiet"; readonly self: Predicate }
+  | { readonly _tag: "MapError"; readonly self: Predicate }
+  | { readonly _tag: "OrFail"; readonly self: Predicate }
   // Control
-  | { readonly _tag: "Opt"; readonly self: P }
-  | { readonly _tag: "OrElseSucceed"; readonly self: P; readonly value: () => unknown }
-  | { readonly _tag: "Peek"; readonly self: P }
-  | { readonly _tag: "Not"; readonly self: P }
+  | { readonly _tag: "Opt"; readonly self: Predicate }
+  | { readonly _tag: "OrElseSucceed"; readonly self: Predicate; readonly value: () => unknown }
+  | { readonly _tag: "Peek"; readonly self: Predicate }
+  | { readonly _tag: "Not"; readonly self: Predicate }
   // Sequencing
   | {
       readonly _tag: "Seq"
-      readonly parsers: ReadonlyArray<P>
+      readonly parsers: ReadonlyArray<Predicate>
       /** Which outputs are kept: all (a tuple), one index, or a pair of indices. */
       readonly output: "tuple" | number | readonly [number, number]
     }
-  | { readonly _tag: "Struct"; readonly keys: ReadonlyArray<string>; readonly parsers: ReadonlyArray<P> }
-  | { readonly _tag: "ZipWith"; readonly self: P; readonly that: P; readonly f: Mapper }
+  | { readonly _tag: "Struct"; readonly keys: ReadonlyArray<string>; readonly parsers: ReadonlyArray<Predicate> }
+  | { readonly _tag: "ZipWith"; readonly self: Predicate; readonly that: Predicate; readonly f: Mapper }
   /** `seqWith`: `f` receives one output per parser. */
-  | { readonly _tag: "SeqWith"; readonly parsers: ReadonlyArray<P>; readonly f: Mapper }
+  | { readonly _tag: "SeqWith"; readonly parsers: ReadonlyArray<Predicate>; readonly f: Mapper }
   // Choice
-  | { readonly _tag: "Alt"; readonly parsers: ReadonlyArray<P> }
+  | { readonly _tag: "Alt"; readonly parsers: ReadonlyArray<Predicate> }
   | {
       readonly _tag: "Dispatch"
-      readonly selector: P
+      readonly selector: Predicate
       /** A record of cases, when `dispatch` was given one. */
-      readonly cases: Readonly<Record<PropertyKey, P>> | undefined
-      readonly otherwise: P | undefined
-      readonly choose: (key: any) => P | undefined
+      readonly cases: Readonly<Record<PropertyKey, Predicate>> | undefined
+      readonly otherwise: Predicate | undefined
+      readonly choose: (key: any) => Predicate | undefined
     }
   // Repetition
-  | ({ readonly _tag: "Repeat"; readonly self: P } & Bounds)
+  | ({ readonly _tag: "Repeat"; readonly self: Predicate } & Bounds)
   | ({
       readonly _tag: "Fold"
-      readonly self: P
+      readonly self: Predicate
       readonly init: () => unknown
       readonly f: (acc: any, a: any) => unknown
       /** Stops the repetition once false of the accumulator (after `min` elements). */
       readonly while: ((acc: any) => boolean) | undefined
       readonly name: string
     } & Bounds)
-  | ({ readonly _tag: "RepeatTill"; readonly self: P; readonly end: P } & Bounds)
-  | ({ readonly _tag: "Separated"; readonly self: P; readonly separator: P } & Bounds)
+  | ({ readonly _tag: "RepeatTill"; readonly self: Predicate; readonly end: Predicate } & Bounds)
+  | ({ readonly _tag: "Separated"; readonly self: Predicate; readonly separator: Predicate } & Bounds)
   | {
       readonly _tag: "SeparatedFold"
-      readonly self: P
-      readonly separator: P
+      readonly self: Predicate
+      readonly separator: Predicate
       readonly op: (l: any, s: any, r: any) => unknown
       readonly right: boolean
     }
@@ -189,7 +189,7 @@ export type Node =
    */
   | {
       readonly _tag: "Combinator"
-      readonly parsers: ReadonlyArray<P>
+      readonly parsers: ReadonlyArray<Predicate>
       readonly build: (steps: ReadonlyArray<Step>) => Step
       /** For `Expression.make`: how many of `parsers` after the operand are prefix, then postfix, operators; the rest are infix. */
       readonly operators?: { readonly prefix: number; readonly postfix: number }
@@ -198,14 +198,14 @@ export type Node =
     }
   // Services, recovery, debugging
   | { readonly _tag: "Service" }
-  | { readonly _tag: "Provide"; readonly self: P }
-  | { readonly _tag: "ResumeAfter"; readonly self: P; readonly recover: P }
-  | { readonly _tag: "RetryAfter"; readonly self: P; readonly recover: P }
-  | { readonly _tag: "Trace"; readonly self: P; readonly name: string }
+  | { readonly _tag: "Provide"; readonly self: Predicate }
+  | { readonly _tag: "ResumeAfter"; readonly self: Predicate; readonly recover: Predicate }
+  | { readonly _tag: "RetryAfter"; readonly self: Predicate; readonly recover: Predicate }
+  | { readonly _tag: "Trace"; readonly self: Predicate; readonly name: string }
   /** `Syntax.node`, `Syntax.token` and `Syntax.field`: identities outside `Syntax` parses. */
   | {
       readonly _tag: "Syntax"
-      readonly self: P
+      readonly self: Predicate
       /** The node kind, or `undefined` for a field. */
       readonly kind: string | undefined
       readonly named: boolean
@@ -222,32 +222,33 @@ export const Defer: unique symbol = /*#__PURE__*/ Symbol.for("effect-parse/Parse
 export const NodeId: unique symbol = /*#__PURE__*/ Symbol.for("effect-parse/Parser/node")
 
 /** The description recorded for a parser, if it has one. */
-export const describedNode = (p: ParserLike): Node | undefined =>
+export const describedNode = (parserLike: ParserLike): Node | undefined =>
   // SAFETY: `Parser.described` stores a parser's `Node` under `NodeId`;
   // reading it from any other parser (or one built by `Parser.make`, which
   // stores `undefined`) yields `undefined`
-  (p as ParserLike & { readonly [NodeId]?: Node })[NodeId]
+  (parserLike as ParserLike & { readonly [NodeId]?: Node })[NodeId]
 
 /** The description of a parser: `Opaque` when it has none. */
-export const nodeOf = (p: ParserLike): Node => describedNode(p) ?? { _tag: "Opaque", step: p.step }
+export const nodeOf = (parserLike: ParserLike): Node =>
+  describedNode(parserLike) ?? { _tag: "Opaque", step: parserLike.step }
 
 /** The parsers named with `Parser.named`, whose names are the user's: other parsers' are those of their combinators. */
 const namedParsers = /*#__PURE__*/ new WeakSet<ParserLike>()
 
-/** Records that `p` was given its name with `Parser.named`. */
-export const markNamed = <T extends ParserLike>(p: T): T => {
-  namedParsers.add(p)
-  return p
+/** Records that `value` was given its name with `Parser.named`. */
+export const markNamed = <T extends ParserLike>(value: T): T => {
+  namedParsers.add(value)
+  return value
 }
 
-/** Whether `p` was given its name with `Parser.named`. */
-export const isNamed = (p: ParserLike): boolean => namedParsers.has(p)
+/** Whether `parserLike` was given its name with `Parser.named`. */
+export const isNamed = (parserLike: ParserLike): boolean => namedParsers.has(parserLike)
 
 /** How a rejected argument reads in an error: never the argument's own text. */
-const describeArgument = (u: unknown): string =>
-  P.isNumber(u) || P.isBigInt(u) || u === undefined || u === null
-    ? String(u)
-    : P.isString(u)
+const describeArgument = (input: unknown): string =>
+  Predicate.isNumber(input) || Predicate.isBigInt(input) || input === undefined || input === null
+    ? String(input)
+    : Predicate.isString(input)
       ? "a string"
       : "a value that is not a number"
 
@@ -273,7 +274,7 @@ export const bounds = (
   range: number | { readonly min?: number | undefined; readonly max?: number | undefined } | undefined
 ): Bounds => {
   if (range === undefined) return { min: 0, max: Infinity }
-  if (!P.isObject(range)) {
+  if (!Predicate.isObject(range)) {
     const count = checkCount(range)
     return { min: count, max: count }
   }
@@ -290,7 +291,7 @@ export const bounds = (
  * input units, and the JIT writes it into the source it compiles).
  */
 export const controlCode = (control: string | number, read: (s: string) => number): number => {
-  const code = P.isString(control) ? read(control) : control
+  const code = Predicate.isString(control) ? read(control) : control
   if (!Number.isSafeInteger(code) || code < 0)
     throw new RangeError(
       `invalid control character: expected a character or its code, got ${describeArgument(control)}`
@@ -299,22 +300,22 @@ export const controlCode = (control: string | number, read: (s: string) => numbe
 }
 
 /**
- * Whether the compilers' one-pass float scan applies to `p`, the text
+ * Whether the compilers' one-pass float scan applies to `parserLike`, the text
  * parser of `Ascii.float` / `Text.float`: a `taken` (under any `expected`
  * labels) in an encoding that `native` accepts, reading one ASCII-compatible
  * unit at a time, or in no encoding at all.
  */
-export const scansFloat = (p: ParserLike, native: (enc: Encoding<any>) => boolean): boolean => {
-  let taken = nodeOf(p)
-  while (P.isTagged(taken, "Expected")) taken = nodeOf(taken.self)
-  if (!P.isTagged(taken, "Taken")) return false
+export const scansFloat = (parserLike: ParserLike, native: (enc: Encoding<any>) => boolean): boolean => {
+  let taken = nodeOf(parserLike)
+  while (Predicate.isTagged(taken, "Expected")) taken = nodeOf(taken.self)
+  if (!Predicate.isTagged(taken, "Taken")) return false
   const enc = taken.encoding
   // Decimal notation is ASCII, which these encodings read unit by unit
   return enc === undefined || (native(enc) && enc.unit === 1 && enc.asciiCompatible)
 }
 
 /** The child parsers of a node, in evaluation order. */
-export const children = (node: Node): ReadonlyArray<P> => {
+export const children = (node: Node): ReadonlyArray<Predicate> => {
   switch (node._tag) {
     case "Escaped":
       return [node.normal, node.escape]
@@ -360,7 +361,7 @@ export const children = (node: Node): ReadonlyArray<P> => {
     case "ZipWith":
       return [node.self, node.that]
     case "Dispatch": {
-      const out: Array<P> = [node.selector]
+      const out: Array<Predicate> = [node.selector]
       if (node.cases !== undefined) {
         for (const key of Reflect.ownKeys(node.cases)) out.push(recordAt(node.cases, key))
       }

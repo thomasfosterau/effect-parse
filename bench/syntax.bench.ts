@@ -31,7 +31,7 @@ const edited = Syntax.replace(tree, middle, middle + 1, "X")
 
 const time = (run: () => void, rounds: number): number => {
   let best = Infinity
-  for (let i = 0; i < rounds; i++) {
+  for (let index = 0; index < rounds; index++) {
     const start = performance.now()
     run()
     best = Math.min(best, performance.now() - start)
@@ -49,9 +49,10 @@ const cases: ReadonlyArray<readonly [string, () => void]> = [
   [
     `reparse: ${keystrokes.length} keystrokes, each`,
     () => {
-      let t = tree
-      for (let i = 0; i < keystrokes.length; i++) t = Syntax.replace(t, middle + i, middle + i, arrayAt(keystrokes, i))
-      return t
+      let currentTree = tree
+      for (let index = 0; index < keystrokes.length; index++)
+        currentTree = Syntax.replace(currentTree, middle + index, middle + index, arrayAt(keystrokes, index))
+      return currentTree
     }
   ],
   ["query: every pair with a number", () => Syntax.captures(query, tree)],

@@ -19,31 +19,31 @@ import { Ascii, Parser, Text, Token } from "@thomasfosterau/effect-parse"
 import type { Json } from "./json.js"
 
 export const jsonGrammar = <I extends string | Uint8Array>(
-  T: Text.TextParsers<I>
+  textParsers: Text.TextParsers<I>
 ): Parser.Parser<Json, never, never, I> => {
-  const ws = T.takeWhile(" \t\r\n")
+  const ws = textParsers.takeWhile(" \t\r\n")
 
-  const hex4 = T.takeWhile(Ascii.isHexDigit, 4).pipe(
+  const hex4 = textParsers.takeWhile(Ascii.isHexDigit, 4).pipe(
     Parser.map((digits) => parseInt(digits, 16)),
     Parser.expected("4 hexadecimal digits")
   )
-  const isHighSurrogate = (n: number) => n >= 0xd800 && n <= 0xdbff
-  const isLowSurrogate = (n: number) => n >= 0xdc00 && n <= 0xdfff
+  const isHighSurrogate = (count: number) => count >= 0xd800 && count <= 0xdbff
+  const isLowSurrogate = (count: number) => count >= 0xdc00 && count <= 0xdfff
 
   // \uXXXX: a high surrogate must be followed by an escaped low surrogate
   const unicodeEscape = Parser.alt(
     hex4.pipe(
-      Parser.filter((n) => !isHighSurrogate(n)),
-      Parser.map((n) => String.fromCharCode(n))
+      Parser.filter((count) => !isHighSurrogate(count)),
+      Parser.map((count) => String.fromCharCode(count))
     ),
     Parser.zipWith(
       hex4,
-      Parser.cut(Parser.preceded(T.literal("\\u"), hex4.pipe(Parser.filter(isLowSurrogate)))),
+      Parser.cut(Parser.preceded(textParsers.literal("\\u"), hex4.pipe(Parser.filter(isLowSurrogate)))),
       (hi, lo) => String.fromCharCode(hi, lo)
     )
   )
 
-  const escapeChar = Parser.dispatch(T.any, {
+  const escapeChar = Parser.dispatch(textParsers.any, {
     '"': Parser.succeed('"'),
     "\\": Parser.succeed("\\"),
     "/": Parser.succeed("/"),
@@ -55,47 +55,52 @@ export const jsonGrammar = <I extends string | Uint8Array>(
     u: unicodeEscape
   }).pipe(Parser.expected("escape sequence"))
 
-  const stringBody = T.escaped(T.takeTill(['"\\', Token.range("\u0000", "\u001f")]), "\\", Parser.cut(escapeChar))
-
-  const string = Parser.preceded(T.literal('"'), Parser.cut(Parser.terminated(stringBody, T.literal('"')))).pipe(
-    Parser.context("string")
+  const stringBody = textParsers.escaped(
+    textParsers.takeTill(['"\\', Token.range("\u0000", "\u001f")]),
+    "\\",
+    Parser.cut(escapeChar)
   )
 
-  const number = T.float.pipe(Parser.filter(Number.isFinite))
+  const string = Parser.preceded(
+    textParsers.literal('"'),
+    Parser.cut(Parser.terminated(stringBody, textParsers.literal('"')))
+  ).pipe(Parser.context("string"))
 
-  const lexeme = <A, E>(p: Parser.Parser<A, E, never, I>) => Parser.terminated(p, ws)
+  const number = textParsers.float.pipe(Parser.filter(Number.isFinite))
 
-  const comma = lexeme(T.literal(","))
+  const lexeme = <A, E>(parser: Parser.Parser<A, E, never, I>) => Parser.terminated(parser, ws)
+
+  const comma = lexeme(textParsers.literal(","))
 
   const array: Parser.Parser<ReadonlyArray<Json>, never, never, I> = Parser.preceded(
-    lexeme(T.literal("[")),
+    lexeme(textParsers.literal("[")),
     Parser.cut(
       Parser.terminated(
         Parser.separated(
           Parser.suspend(() => value),
           comma
         ),
-        T.literal("]")
+        textParsers.literal("]")
       )
     )
   ).pipe(Parser.context("array"))
 
   const member = Parser.separatedPair(
     lexeme(string),
-    Parser.cut(lexeme(T.literal(":"))),
+    Parser.cut(lexeme(textParsers.literal(":"))),
     Parser.suspend(() => value)
   )
 
   const object: Parser.Parser<{ readonly [key: string]: Json }, never, never, I> = Parser.preceded(
-    lexeme(T.literal("{")),
-    Parser.cut(Parser.terminated(Parser.separated(member, comma), T.literal("}")))
+    lexeme(textParsers.literal("{")),
+    Parser.cut(Parser.terminated(Parser.separated(member, comma), textParsers.literal("}")))
   ).pipe(Parser.fromEntries, Parser.context("object"))
 
   const value: Parser.Parser<Json, never, never, I> = lexeme(
-    Parser.dispatch(Parser.peek(T.any), {
-      n: T.literal("null").pipe(Parser.as(null)),
-      t: T.literal("true").pipe(Parser.as(true)),
-      f: T.literal("false").pipe(Parser.as(false)),
+    Parser.dispatch(Parser.peek(textParsers.any), {
+      n: textParsers.literal("null").pipe(Parser.as(null)),
+      t: textParsers.literal("true").pipe(Parser.as(true)),
+      f: textParsers.literal("false").pipe(Parser.as(false)),
       '"': string,
       "[": Parser.suspend(() => array),
       "{": Parser.suspend(() => object),

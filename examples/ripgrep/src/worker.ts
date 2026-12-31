@@ -39,13 +39,13 @@ if (Result.isFailure(search)) {
   // The main thread checked the command line already; this cannot happen.
   parentPort?.postMessage({ _tag: "Replies", replies: [] } satisfies FromWorker)
 } else {
-  const s = search.success
+  const success = search.success
   parentPort?.on("message", (jobs: ReadonlyArray<Job>) => {
-    const replies = jobs.map((job) => searchInto(s, job, take))
+    const replies = jobs.map((job) => searchInto(success, job, take))
     const message: FromWorker = { _tag: "Replies", replies }
     parentPort?.postMessage(
       message,
-      replies.map((r) => r.bytes.buffer)
+      replies.map((reply) => reply.bytes.buffer)
     )
   })
   parentPort?.postMessage({ _tag: "Ready" } satisfies FromWorker)

@@ -29,15 +29,15 @@
  *
  * @since 0.1.0
  */
-import * as P from "effect/Predicate"
+import * as Predicate from "effect/Predicate"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
-import * as Arr from "effect/Array"
-import * as Eq from "effect/Equal"
+import * as Array from "effect/Array"
+import * as Equal from "effect/Equal"
 import { dual } from "effect/Function"
 import { NodeInspectSymbol } from "effect/Inspectable"
 import * as Option from "effect/Option"
-import * as R from "effect/Record"
+import * as Record from "effect/Record"
 import type { Pipeable } from "effect/Pipeable"
 import { pipeArguments } from "effect/Pipeable"
 import * as Result from "effect/Result"
@@ -237,22 +237,22 @@ class SingleShotGen<T> {
   value: any = undefined
   done: boolean | undefined = undefined
   constructor(readonly self: T) {}
-  next(a: any): IteratorResult<T, any> {
+  next(value: any): IteratorResult<T, any> {
     if (this.done === undefined) {
       this.value = this.self
       this.done = false
     } else {
-      this.value = a
+      this.value = value
       this.done = true
     }
     // SAFETY: `value` is the parser while `done` is false, and the completion value once it is true
     return this as IteratorResult<T, any>
   }
-  return(a: any): IteratorResult<T, any> {
-    return { value: a, done: true }
+  return(value: any): IteratorResult<T, any> {
+    return { value, done: true }
   }
-  throw(e: unknown): never {
-    throw e
+  throw(entry: unknown): never {
+    throw entry
   }
   [Symbol.iterator](): SingleShotGen<T> {
     return new SingleShotGen(this.self)
@@ -295,8 +295,8 @@ class ParserImpl<A, E, R, I extends Input> implements Parser<A, E, R, I> {
  * @since 0.1.0
  * @category guards
  */
-export const isParser = (u: unknown): u is Parser<unknown, unknown, unknown, never> =>
-  P.isObjectOrArray(u) && TypeId in u
+export const isParser = (input: unknown): input is Parser<unknown, unknown, unknown, never> =>
+  Predicate.isObjectOrArray(input) && TypeId in input
 
 const isParserArg = (args: IArguments) => isParser(args[0])
 const isTwoParserArgs = (args: IArguments) => isParser(args[0]) && isParser(args[1])
@@ -405,7 +405,7 @@ export const combinator = <const Ps extends ReadonlyArray<Parser.Any>, A, E = ne
     // SAFETY: `steps` holds each parser's step (or, compiled, an equivalent
     // compiled step), in order, which returns that parser's output or `Fail`
     build(steps as Parser.Steps<Ps>)
-  return described(untyped(parsers.map((p) => p.step)), name, { _tag: "Combinator", parsers, build: untyped })
+  return described(untyped(parsers.map((parser) => parser.step)), name, { _tag: "Combinator", parsers, build: untyped })
 }
 
 /**
@@ -589,8 +589,10 @@ export const suspend = <A, E = never, R = never, I extends Input = string>(
   const node: Node = { _tag: "Suspend", resolve: () => (parser ??= evaluate()) }
   return described(
     (state) => {
-      const p = (parser ??= evaluate())
-      return Recursion.isProbing() ? Recursion.probeStep(state, p, Leftmost.nameOf(p), p.step) : p.step(state)
+      const part = (parser ??= evaluate())
+      return Recursion.isProbing()
+        ? Recursion.probeStep(state, part, Leftmost.nameOf(part), part.step)
+        : part.step(state)
     },
     "suspend",
     node
@@ -740,15 +742,15 @@ export const map: {
   <A, E, R, I extends Input, B>(self: Parser<A, E, R, I>, f: (a: A) => B): Parser<B, E, R, I>
 } = /*#__PURE__*/ dual(
   2,
-  <A, E, R, I extends Input, B>(self: Parser<A, E, R, I>, f: (a: A) => B): Parser<B, E, R, I> => {
+  <A, E, R, I extends Input, B>(self: Parser<A, E, R, I>, transform: (a: A) => B): Parser<B, E, R, I> => {
     const step = self.step
     return described(
       (state) => {
-        const a = step(state)
-        return a === Fail ? Fail : f(a)
+        const stepResult = step(state)
+        return stepResult === Fail ? Fail : transform(stepResult)
       },
       labelOf(self),
-      { _tag: "Map", self, f }
+      { _tag: "Map", self, f: transform }
     )
   }
 )
@@ -822,16 +824,16 @@ export const tap: {
   <A, E, R, I extends Input>(self: Parser<A, E, R, I>, f: (a: A) => void): Parser<A, E, R, I>
 } = /*#__PURE__*/ dual(
   2,
-  <A, E, R, I extends Input>(self: Parser<A, E, R, I>, f: (a: A) => void): Parser<A, E, R, I> => {
+  <A, E, R, I extends Input>(self: Parser<A, E, R, I>, transform: (a: A) => void): Parser<A, E, R, I> => {
     const step = self.step
     return described(
       (state) => {
-        const a = step(state)
-        if (a !== Fail) f(a)
-        return a
+        const stepResult = step(state)
+        if (stepResult !== Fail) transform(stepResult)
+        return stepResult
       },
       labelOf(self),
-      { _tag: "Tap", self, f }
+      { _tag: "Tap", self, f: transform }
     )
   }
 )
@@ -855,16 +857,16 @@ export const flatMap: {
   2,
   <A, E, R, I extends Input, B, E2, R2, I2 extends Input>(
     self: Parser<A, E, R, I>,
-    f: (a: A) => Parser<B, E2, R2, I2>
+    transform: (a: A) => Parser<B, E2, R2, I2>
   ): Parser<B, E | E2, R | R2, I & I2> => {
     const step = self.step
     return described(
       (state) => {
-        const a = step(state)
-        return a === Fail ? Fail : f(a).step(state)
+        const stepResult = step(state)
+        return stepResult === Fail ? Fail : transform(stepResult).step(state)
       },
       undefined,
-      { _tag: "FlatMap", self, f }
+      { _tag: "FlatMap", self, f: transform }
     )
   }
 )
@@ -906,35 +908,35 @@ export const mapParser: {
     const step = self.step
     return make((state) => {
       const start = state.pos
-      const a = step(state)
-      if (a === Fail) return Fail
-      const sub = new State(a, { context: state.context })
+      const firstStepResult = step(state)
+      if (firstStepResult === Fail) return Fail
+      const sub = new State(firstStepResult, { context: state.context })
       sub.tracer = state.tracer
       sub.depth = state.depth
       sub.recovered = state.recovered
-      const b = inner.step(sub)
-      if (b === Fail) {
-        const f = sub.failure
+      const secondStepResult = inner.step(sub)
+      if (secondStepResult === Fail) {
+        const failure = sub.failure
         if (sub.encoding !== undefined) state.encoding = sub.encoding
         // The inner input is usually a slice ending where the outer parser stopped
-        const base = Math.max(start, state.pos - a.length)
-        const offset = Math.min(base + f.offset, state.pos)
+        const base = Math.max(start, state.pos - firstStepResult.length)
+        const offset = Math.min(base + failure.offset, state.pos)
         return state.failWith(
           sub.mode === "Incomplete" ? "Backtrack" : sub.mode,
           new Failure(
             offset,
-            f.kind,
-            f.expected,
-            f.context,
-            f.hasCause,
-            f.cause,
-            f.message,
+            failure.kind,
+            failure.expected,
+            failure.context,
+            failure.hasCause,
+            failure.cause,
+            failure.message,
             0,
-            f.contextFrames.map(({ label, start }) => ({ label, start: Math.min(base + start, offset) }))
+            failure.contextFrames.map(({ label, start }) => ({ label, start: Math.min(base + start, offset) }))
           )
         )
       }
-      return b
+      return secondStepResult
     })
   }
 )
@@ -960,21 +962,21 @@ export const tryMap: {
   2,
   <A, E, R, I extends Input, B, E2>(
     self: Parser<A, E, R, I>,
-    f: (a: A) => Result.Result<B, E2>
+    transform: (a: A) => Result.Result<B, E2>
   ): Parser<B, E | E2, R, I> => {
     const step = self.step
     return described(
       (state) => {
         const start = state.pos
-        const a = step(state)
-        if (a === Fail) return Fail
-        const r = f(a)
-        if (Result.isSuccess(r)) return r.success
+        const stepResult = step(state)
+        if (stepResult === Fail) return Fail
+        const result = transform(stepResult)
+        if (Result.isSuccess(result)) return result.success
         state.rewind(start)
-        return state.failCause("Backtrack", "Verify", r.failure)
+        return state.failCause("Backtrack", "Verify", result.failure)
       },
       labelOf(self),
-      { _tag: "TryMap", self, f }
+      { _tag: "TryMap", self, f: transform }
     )
   }
 )
@@ -1023,24 +1025,24 @@ export const mapOrFail: {
   (args) => isParser(args[0]),
   <A, E, R, I extends Input, B, E2>(
     self: Parser<A, E, R, I>,
-    f: (a: A) => B | Fail,
+    transform: (a: A) => B | Fail,
     orFailWith?: (a: A) => E2
   ): Parser<B, E | E2, R, I> => {
     const step = self.step
     return described(
       (state) => {
         const start = state.pos
-        const a = step(state)
-        if (a === Fail) return Fail
-        const b = f(a)
-        if (b !== Fail) return b
+        const stepResult = step(state)
+        if (stepResult === Fail) return Fail
+        const second = transform(stepResult)
+        if (second !== Fail) return second
         state.rewind(start)
         return orFailWith === undefined
           ? state.backtrack("Verify")
-          : state.failCause("Backtrack", "Verify", orFailWith(a))
+          : state.failCause("Backtrack", "Verify", orFailWith(stepResult))
       },
       labelOf(self),
-      { _tag: "MapOrFail", self, f }
+      { _tag: "MapOrFail", self, f: transform }
     )
   }
 )
@@ -1062,13 +1064,13 @@ export const tryMapUnknown: {
   <A, E, R, I extends Input, B>(self: Parser<A, E, R, I>, f: (a: A) => B): Parser<B, unknown, R, I>
 } = /*#__PURE__*/ dual(
   2,
-  <A, E, R, I extends Input, B>(self: Parser<A, E, R, I>, f: (a: A) => B): Parser<B, unknown, R, I> =>
-    tryMap(self, (a) => {
+  <A, E, R, I extends Input, B>(self: Parser<A, E, R, I>, transform: (a: A) => B): Parser<B, unknown, R, I> =>
+    tryMap(self, (value) => {
       try {
-        return Result.succeed(f(a))
-      } catch (e) {
-        if (Stack.isStackOverflow(e)) throw e
-        return Result.fail(e)
+        return Result.succeed(transform(value))
+      } catch (error) {
+        if (Stack.isStackOverflow(error)) throw error
+        return Result.fail(error)
       }
     })
 )
@@ -1086,20 +1088,23 @@ export const filterMap: {
   <A, E, R, I extends Input, B>(self: Parser<A, E, R, I>, f: (a: A) => Option.Option<B>): Parser<B, E, R, I>
 } = /*#__PURE__*/ dual(
   2,
-  <A, E, R, I extends Input, B>(self: Parser<A, E, R, I>, f: (a: A) => Option.Option<B>): Parser<B, E, R, I> => {
+  <A, E, R, I extends Input, B>(
+    self: Parser<A, E, R, I>,
+    transform: (a: A) => Option.Option<B>
+  ): Parser<B, E, R, I> => {
     const step = self.step
     return described(
       (state) => {
         const start = state.pos
-        const a = step(state)
-        if (a === Fail) return Fail
-        const o = f(a)
-        if (Option.isSome(o)) return o.value
+        const stepResult = step(state)
+        if (stepResult === Fail) return Fail
+        const option = transform(stepResult)
+        if (Option.isSome(option)) return option.value
         state.rewind(start)
         return state.backtrack("Verify")
       },
       labelOf(self),
-      { _tag: "FilterMap", self, f }
+      { _tag: "FilterMap", self, f: transform }
     )
   }
 )
@@ -1123,9 +1128,9 @@ export const filter: {
   return described<A, E, R, I>(
     (state) => {
       const start = state.pos
-      const a = step(state)
-      if (a === Fail) return Fail
-      if (predicate(a)) return a
+      const stepResult = step(state)
+      if (stepResult === Fail) return Fail
+      if (predicate(stepResult)) return stepResult
       state.rewind(start)
       return state.backtrack("Verify")
     },
@@ -1167,11 +1172,11 @@ export const filterOrFail: {
     return described<A, E | E2, R, I>(
       (state) => {
         const start = state.pos
-        const a = step(state)
-        if (a === Fail) return Fail
-        if (predicate(a)) return a
+        const stepResult = step(state)
+        if (stepResult === Fail) return Fail
+        if (predicate(stepResult)) return stepResult
         state.rewind(start)
-        return state.failCause("Backtrack", "Verify", orFailWith(a))
+        return state.failCause("Backtrack", "Verify", orFailWith(stepResult))
       },
       labelOf(self),
       { _tag: "Filter", self, predicate }
@@ -1216,8 +1221,8 @@ export const withTaken = <A, E, R, I extends Input>(
   return described(
     (state) => {
       const start = state.pos
-      const a = step(state)
-      return a === Fail ? Fail : [a, state.slice(start, state.pos)]
+      const stepResult = step(state)
+      return stepResult === Fail ? Fail : [stepResult, state.slice(start, state.pos)]
     },
     labelOf(self),
     { _tag: "WithTaken", self }
@@ -1257,8 +1262,8 @@ export const withSpan = <A, E, R, I extends Input>(
   return described(
     (state) => {
       const start = state.pos
-      const a = step(state)
-      return a === Fail ? Fail : [a, { start, end: state.pos }]
+      const stepResult = step(state)
+      return stepResult === Fail ? Fail : [stepResult, { start, end: state.pos }]
     },
     labelOf(self),
     { _tag: "WithSpan", self }
@@ -1270,7 +1275,7 @@ export const withSpan = <A, E, R, I extends Input>(
  * `[start, end)`: the allocation-free spelling of
  * `map(withSpan(p), ([a, span]) => f(a, span.start, span.end))`, which
  * builds a tuple and a span object on every success. Compiled code passes
- * the offsets to `f` directly.
+ * the offsets to `transform` directly.
  *
  * @example
  * ```ts
@@ -1295,17 +1300,17 @@ export const mapSpan: {
   2,
   <A, E, R, I extends Input, B>(
     self: Parser<A, E, R, I>,
-    f: (a: A, start: number, end: number) => B
+    transform: (a: A, start: number, end: number) => B
   ): Parser<B, E, R, I> => {
     const step = self.step
     return described(
       (state) => {
         const start = state.pos
-        const a = step(state)
-        return a === Fail ? Fail : f(a, start, state.pos)
+        const stepResult = step(state)
+        return stepResult === Fail ? Fail : transform(stepResult, start, state.pos)
       },
       labelOf(self),
-      { _tag: "MapSpan", self, f }
+      { _tag: "MapSpan", self, f: transform }
     )
   }
 )
@@ -1322,9 +1327,9 @@ const changeMode = <A, E, R, I extends Input>(
   const step = self.step
   return described(
     (state) => {
-      const a = step(state)
-      if (a === Fail && state.mode === from) state.mode = to
-      return a
+      const stepResult = step(state)
+      if (stepResult === Fail && state.mode === from) state.mode = to
+      return stepResult
     },
     labelOf(self),
     { _tag: "Mode", self, from, to }
@@ -1357,17 +1362,17 @@ export const cut = <A, E, R, I extends Input>(self: Parser<A, E, R, I>): Parser<
       // the commit.
       const deepest = state.deepest
       state.deepest = undefined
-      const a = step(state)
-      if (a === Fail && state.mode !== "Incomplete") {
+      const stepResult = step(state)
+      if (stepResult === Fail && state.mode !== "Incomplete") {
         state.mode = "Cut"
-        return a
+        return stepResult
       }
       // SAFETY: `state.deepest` is declared `Failure | undefined`; the
       // assertion only undoes the narrowing to `undefined` from the
       // assignment above, which misses that `step` may have recorded a failure
       const inner = state.deepest as Failure | undefined
       if (deepest !== undefined && (inner === undefined || deepest.offset > inner.offset)) state.deepest = deepest
-      return a
+      return stepResult
     },
     labelOf(self),
     { _tag: "Mode", self, from: "Backtrack", to: "Cut" }
@@ -1396,24 +1401,31 @@ export const complete = <A, E, R, I extends Input>(self: Parser<A, E, R, I>): Pa
   return described(
     (state) => {
       const start = state.pos
-      const a = step(state)
-      if (a === Fail && state.mode === "Incomplete") {
+      const stepResult = step(state)
+      if (stepResult === Fail && state.mode === "Incomplete") {
         state.rewind(start)
         return state.backtrack("Complete")
       }
-      return a
+      return stepResult
     },
     labelOf(self),
     { _tag: "Mode", self, from: "Incomplete", to: "Backtrack" }
   )
 }
 
-/** `f` with a context label added, for a parser that started at `start`. */
-const labelled = (f: Failure, label: string, start: number): Failure =>
-  new Failure(f.offset, f.kind, f.expected, [...f.context, label], f.hasCause, f.cause, f.message, f.needed, [
-    ...f.contextFrames,
-    { label, start }
-  ])
+/** `failure` with a context label added, for a parser that started at `start`. */
+const labelled = (failure: Failure, label: string, start: number): Failure =>
+  new Failure(
+    failure.offset,
+    failure.kind,
+    failure.expected,
+    [...failure.context, label],
+    failure.hasCause,
+    failure.cause,
+    failure.message,
+    failure.needed,
+    [...failure.contextFrames, { label, start }]
+  )
 
 /**
  * Adds a context label to failures of a parser (winnow's
@@ -1436,8 +1448,8 @@ export const context: {
     (state) => {
       const start = state.pos
       const before = state.deepest
-      const a = step(state)
-      if (a === Fail) {
+      const stepResult = step(state)
+      if (stepResult === Fail) {
         // A furthest failure recorded inside `self` may have been swallowed by
         // backtracking before it got here, and is labelled too
         const deepest = state.deepest
@@ -1446,7 +1458,7 @@ export const context: {
         }
         if (state.mode !== "Incomplete") state.replaceFailure(labelled(state.failure, label, start))
       }
-      return a
+      return stepResult
     },
     labelOf(self) ?? label,
     { _tag: "Context", self, label }
@@ -1475,25 +1487,25 @@ export const expected: {
         const start = state.pos
         const hintOffset = state.hintOffset
         const hintExpected = state.hintExpected
-        const a = step(state)
-        if (a === Fail && state.failure.offset === start) {
-          const f = state.failure
+        const stepResult = step(state)
+        if (stepResult === Fail && state.failure.offset === start) {
+          const failure = state.failure
           const expected = hintOffset === start ? mergeExpected(hintExpected, desc) : desc
           state.replaceFailure(
             new Failure(
-              f.offset,
-              f.kind,
+              failure.offset,
+              failure.kind,
               expected,
-              f.context,
-              f.hasCause,
-              f.cause,
-              f.message,
-              f.needed,
-              f.contextFrames
+              failure.context,
+              failure.hasCause,
+              failure.cause,
+              failure.message,
+              failure.needed,
+              failure.contextFrames
             )
           )
         }
-        return a
+        return stepResult
       },
       description,
       { _tag: "Expected", self, description }
@@ -1538,32 +1550,32 @@ export const quiet = <A, E, R, I extends Input>(self: Parser<A, E, R, I>): Parse
       const hintOffset = state.hintOffset
       const hintExpected = state.hintExpected
       const deepest = state.deepest
-      const a = step(state)
-      if (a !== Fail) {
+      const stepResult = step(state)
+      if (stepResult !== Fail) {
         state.hintOffset = hintOffset
         state.hintExpected = hintExpected
         state.deepest = deepest
-        return a
+        return stepResult
       }
       if (state.mode === "Backtrack" && state.failure.offset === start) {
-        const f = state.failure
+        const failure = state.failure
         const expected = hintOffset === start ? hintExpected : []
         state.hintOffset = hintOffset
         state.hintExpected = hintExpected
         state.deepest = deepest
         state.failure = new Failure(
-          f.offset,
-          f.kind,
+          failure.offset,
+          failure.kind,
           expected,
-          f.context,
-          f.hasCause,
-          f.cause,
-          f.message,
-          f.needed,
-          f.contextFrames
+          failure.context,
+          failure.hasCause,
+          failure.cause,
+          failure.message,
+          failure.needed,
+          failure.contextFrames
         )
       }
-      return a
+      return stepResult
     },
     labelOf(self),
     { _tag: "Quiet", self }
@@ -1655,7 +1667,7 @@ export interface FastPathMismatch<A, I extends Input> {
  * Checks a fast path against its grammar (see {@link withFastPath}): on
  * every input, at every offset, on complete and on partial input, wherever
  * `fast` returns a value, the grammar (run interpreted) must return an
- * equal value (by `Eq.equals`, or `options.equivalence`) and stop at the
+ * equal value (by `Equal.equals`, or `options.equivalence`) and stop at the
  * same offset. Returns every place where it doesn't, so a test asserts that
  * the result is empty; generated inputs, mutated and truncated, find the
  * most. Grammars that use services are not supported.
@@ -1684,7 +1696,7 @@ export const verifyFastPath = <A, E, I extends Input>(
   inputs: Iterable<I>,
   options?: { readonly equivalence?: (a: A, b: A) => boolean }
 ): ReadonlyArray<FastPathMismatch<A, I>> => {
-  const equivalence = options?.equivalence ?? Eq.equals
+  const equivalence = options?.equivalence ?? Equal.equals
   const mismatches: Array<FastPathMismatch<A, I>> = []
   for (const input of inputs) {
     const length = new State(input).end
@@ -1708,13 +1720,13 @@ const checkFastPath = <A, E, I extends Input>(
   equivalence: (a: A, b: A) => boolean
 ): FastPathMismatch<A, I> | undefined => {
   const state = new State(input, { offset, partial })
-  const a = fast(state)
-  if (a === Defer) return undefined
+  const fastResult = fast(state)
+  if (fastResult === Defer) return undefined
   const expected = new State(input, { offset, partial })
-  const b = Stack.run(grammar.step, expected, grammar)
-  if (b !== Fail && expected.pos === state.pos && equivalence(a, b)) return undefined
-  const grammarOutcome = b === Fail ? { failed: expected.mode } : { value: b, end: expected.pos }
-  return { input, offset, partial, fast: { value: a, end: state.pos }, grammar: grammarOutcome }
+  const second = Stack.run(grammar.step, expected, grammar)
+  if (second !== Fail && expected.pos === state.pos && equivalence(fastResult, second)) return undefined
+  const grammarOutcome = second === Fail ? { failed: expected.mode } : { value: second, end: expected.pos }
+  return { input, offset, partial, fast: { value: fastResult, end: state.pos }, grammar: grammarOutcome }
 }
 
 /**
@@ -1728,30 +1740,30 @@ export const mapError: {
   <A, E, R, I extends Input, E2>(self: Parser<A, E, R, I>, f: (e: E) => E2): Parser<A, E2, R, I>
 } = /*#__PURE__*/ dual(
   2,
-  <A, E, R, I extends Input, E2>(self: Parser<A, E, R, I>, f: (e: E) => E2): Parser<A, E2, R, I> => {
+  <A, E, R, I extends Input, E2>(self: Parser<A, E, R, I>, transform: (e: E) => E2): Parser<A, E2, R, I> => {
     const step = self.step
     return described(
       (state) => {
-        const a = step(state)
-        if (a === Fail && state.failure.hasCause) {
-          const x = state.failure
+        const stepResult = step(state)
+        if (stepResult === Fail && state.failure.hasCause) {
+          const failure = state.failure
           // SAFETY: a failure with `hasCause` from `self` carries a cause raised
           // by a `fail` / `mapError` inside it, whose user error type is `E`
           state.replaceFailure(
             new Failure(
-              x.offset,
-              x.kind,
-              x.expected,
-              x.context,
+              failure.offset,
+              failure.kind,
+              failure.expected,
+              failure.context,
               true,
-              f(x.cause as E),
-              x.message,
-              x.needed,
-              x.contextFrames
+              transform(failure.cause as E),
+              failure.message,
+              failure.needed,
+              failure.contextFrames
             )
           )
         }
-        return a
+        return stepResult
       },
       labelOf(self),
       { _tag: "MapError", self }
@@ -1776,12 +1788,14 @@ export const orFail: {
     return described(
       (state) => {
         const start = state.pos
-        const a = step(state)
-        if (a === Fail && state.mode !== "Incomplete") {
-          const x = state.failure
-          state.replaceFailure(new Failure(start, x.kind, [], x.context, true, error(), undefined, 0, x.contextFrames))
+        const stepResult = step(state)
+        if (stepResult === Fail && state.mode !== "Incomplete") {
+          const failure = state.failure
+          state.replaceFailure(
+            new Failure(start, failure.kind, [], failure.context, true, error(), undefined, 0, failure.contextFrames)
+          )
         }
-        return a
+        return stepResult
       },
       labelOf(self),
       { _tag: "OrFail", self }
@@ -1829,8 +1843,8 @@ export const orElseSucceed: {
     return described(
       (state) => {
         const start = state.pos
-        const a = step(state)
-        if (a !== Fail) return a
+        const stepResult = step(state)
+        if (stepResult !== Fail) return stepResult
         if (state.mode !== "Backtrack") return Fail
         recover(state, start)
         return value()
@@ -1844,10 +1858,10 @@ export const orElseSucceed: {
 /** Rewinds after a recoverable failure, remembering it as a hint. */
 const recover = (state: State<any>, start: number): void => {
   state.rewind(start)
-  const f = state.failure
-  if (f.offset === start) {
+  const failure = state.failure
+  if (failure.offset === start) {
     state.hintOffset = start
-    state.hintExpected = f.expected
+    state.hintExpected = failure.expected
   }
 }
 
@@ -1867,8 +1881,8 @@ export const opt = <A, E, R, I extends Input>(self: Parser<A, E, R, I>): Parser<
   return described(
     (state) => {
       const start = state.pos
-      const a = step(state)
-      if (a !== Fail) return Option.some(a)
+      const stepResult = step(state)
+      if (stepResult !== Fail) return Option.some(stepResult)
       if (state.mode !== "Backtrack") return Fail
       recover(state, start)
       return Option.none()
@@ -1913,8 +1927,8 @@ export const peek = <A, E, R, I extends Input>(self: Parser<A, E, R, I>): Parser
       const hintOffset = state.hintOffset
       const hintExpected = state.hintExpected
       const deepest = state.deepest
-      const a = step(state)
-      if (a !== Fail) {
+      const stepResult = step(state)
+      if (stepResult !== Fail) {
         // Failures inside a lookahead that succeeded are about input that was
         // never consumed, so they are not reported as the furthest failure
         state.rewind(start)
@@ -1922,7 +1936,7 @@ export const peek = <A, E, R, I extends Input>(self: Parser<A, E, R, I>): Parser
         state.hintExpected = hintExpected
         state.deepest = deepest
       }
-      return a
+      return stepResult
     },
     labelOf(self),
     { _tag: "Peek", self }
@@ -1944,8 +1958,8 @@ export const not = <A, E, R, I extends Input>(self: Parser<A, E, R, I>): Parser<
       const hintOffset = state.hintOffset
       const hintExpected = state.hintExpected
       const deepest = state.deepest
-      const a = step(state)
-      if (a !== Fail) {
+      const stepResult = step(state)
+      if (stepResult !== Fail) {
         // The failures inside `self` are not this parser's failure
         state.rewind(start)
         state.deepest = deepest
@@ -1994,15 +2008,15 @@ export const seq = <const Ps extends ReadonlyArray<Parser.Any>>(
   type Out = { -readonly [K in keyof Ps]: Parser.Success<Ps[K]> }
   // SAFETY: the tuple has one slot per parser, and slot `i` holds the
   // output of `parsers[i]`, which is `Parser.Success<Ps[i]>`
-  const step = tupleStep(parsers.map((p) => p.step)) as (state: State<any>) => Out | Fail
+  const step = tupleStep(parsers.map((parser) => parser.step)) as (state: State<any>) => Out | Fail
   return described(step, "seq", { _tag: "Seq", parsers, output: "tuple" })
 }
 
 /**
- * Runs parsers in sequence and combines their outputs with `f`, which
+ * Runs parsers in sequence and combines their outputs with `transform`, which
  * receives one argument per parser: the allocation-free spelling of
  * `map(seq(...parsers), ([a, b, ...]) => f(a, b, ...))`, which builds a
- * tuple on every success. Compiled code calls `f` with the values directly.
+ * tuple on every success. Compiled code calls `transform` with the values directly.
  * {@link zipWith} is the two-parser, pipeable form.
  *
  * @example
@@ -2021,23 +2035,23 @@ export const seq = <const Ps extends ReadonlyArray<Parser.Any>>(
  */
 export const seqWith = <const Ps extends ReadonlyArray<Parser.Any>, B>(
   parsers: Ps,
-  f: (...values: { -readonly [K in keyof Ps]: Parser.Success<Ps[K]> }) => B
+  transform: (...values: { -readonly [K in keyof Ps]: Parser.Success<Ps[K]> }) => B
 ): Parser<B, Parser.Error<Ps[number]>, Parser.Services<Ps[number]>, Parser.InputOf<Ps[number]>> => {
-  const steps = parsers.map((p) => p.step)
-  const n = steps.length
-  const g: (...values: Array<any>) => B = f
+  const steps = parsers.map((parser) => parser.step)
+  const count = steps.length
+  const next: (...values: Array<any>) => B = transform
   return described(
     (state: State<any>) => {
-      const values = new Array<unknown>(n)
-      for (let i = 0; i < n; i++) {
-        const a = arrayAt(steps, i)(state)
-        if (a === Fail) return Fail
-        values[i] = a
+      const values = new globalThis.Array<unknown>(count)
+      for (let index = 0; index < count; index++) {
+        const arrayAtResult = arrayAt(steps, index)(state)
+        if (arrayAtResult === Fail) return Fail
+        values[index] = arrayAtResult
       }
-      return g(...values)
+      return next(...values)
     },
     "seqWith",
-    { _tag: "SeqWith", parsers, f }
+    { _tag: "SeqWith", parsers, f: transform }
   )
 }
 
@@ -2058,23 +2072,23 @@ export const struct = <const Fields extends Readonly<Record<string, Parser.Any>>
   Parser.InputOf<Fields[keyof Fields]>
 > => {
   type Out = Simplify<{ -readonly [K in keyof Fields]: Parser.Success<Fields[K]> }>
-  const keys = R.keys(fields)
-  const steps = keys.map((k) => recordAt(fields, k).step)
-  const n = keys.length
+  const keys = Record.keys(fields)
+  const steps = keys.map((key) => recordAt(fields, key).step)
+  const count = keys.length
   return described(
     (state: State<any>) => {
       const out: Record<string, Parser.Success<Fields[keyof Fields]>> = {}
-      for (let i = 0; i < n; i++) {
-        const a = arrayAt(steps, i)(state)
-        if (a === Fail) return Fail
-        out[arrayAt(keys, i)] = a
+      for (let index = 0; index < count; index++) {
+        const arrayAtResult = arrayAt(steps, index)(state)
+        if (arrayAtResult === Fail) return Fail
+        out[arrayAt(keys, index)] = arrayAtResult
       }
       // SAFETY: the loop has set every own key of `fields`, each to the
       // output of that key's parser, `Parser.Success<Fields[K]>`
       return out as Out
     },
     "struct",
-    { _tag: "Struct", keys, parsers: keys.map((k) => recordAt(fields, k)) }
+    { _tag: "Struct", keys, parsers: keys.map((key) => recordAt(fields, key)) }
   )
 }
 
@@ -2097,7 +2111,7 @@ export const zip: {
   <A, E, R, I extends Input, B, E2, R2, I2 extends Input>(
     self: Parser<A, E, R, I>,
     that: Parser<B, E2, R2, I2>
-  ): Parser<[A, B], E | E2, R | R2, I & I2> => zipWith(self, that, (a, b) => [a, b])
+  ): Parser<[A, B], E | E2, R | R2, I & I2> => zipWith(self, that, (first, second) => [first, second])
 )
 
 /**
@@ -2121,20 +2135,20 @@ export const zipWith: {
   <A, E, R, I extends Input, B, E2, R2, I2 extends Input, C>(
     self: Parser<A, E, R, I>,
     that: Parser<B, E2, R2, I2>,
-    f: (a: A, b: B) => C
+    transform: (a: A, b: B) => C
   ): Parser<C, E | E2, R | R2, I & I2> => {
     const s1 = self.step
     const s2 = that.step
     return described(
       (state) => {
-        const a = s1(state)
-        if (a === Fail) return Fail
-        const b = s2(state)
-        if (b === Fail) return Fail
-        return f(a, b)
+        const first = s1(state)
+        if (first === Fail) return Fail
+        const second = s2(state)
+        if (second === Fail) return Fail
+        return transform(first, second)
       },
       undefined,
-      { _tag: "ZipWith", self, that, f }
+      { _tag: "ZipWith", self, that, f: transform }
     )
   }
 )
@@ -2218,9 +2232,9 @@ export const terminated = <A1, E1, R1, I1 extends Input, A2, E2, R2, I2 extends 
   const s2 = suffix.step
   return described(
     (state) => {
-      const a = s1(state)
-      if (a === Fail) return Fail
-      return s2(state) === Fail ? Fail : a
+      const value = s1(state)
+      if (value === Fail) return Fail
+      return s2(state) === Fail ? Fail : value
     },
     labelOf(parser),
     { _tag: "Seq", parsers: [parser, suffix], output: 0 }
@@ -2245,9 +2259,9 @@ export const delimited = <A1, E1, R1, I1 extends Input, A2, E2, R2, I2 extends I
   return described(
     (state) => {
       if (s1(state) === Fail) return Fail
-      const a = s2(state)
-      if (a === Fail) return Fail
-      return s3(state) === Fail ? Fail : a
+      const value = s2(state)
+      if (value === Fail) return Fail
+      return s3(state) === Fail ? Fail : value
     },
     labelOf(parser),
     { _tag: "Seq", parsers: [open, parser, close], output: 1 }
@@ -2271,11 +2285,11 @@ export const separatedPair = <A1, E1, R1, I1 extends Input, A2, E2, R2, I2 exten
   const s3 = second.step
   return described(
     (state) => {
-      const a = s1(state)
-      if (a === Fail) return Fail
+      const value = s1(state)
+      if (value === Fail) return Fail
       if (s2(state) === Fail) return Fail
-      const b = s3(state)
-      return b === Fail ? Fail : [a, b]
+      const innerSecond = s3(state)
+      return innerSecond === Fail ? Fail : [value, innerSecond]
     },
     undefined,
     { _tag: "Seq", parsers: [first, separator, second], output: [0, 2] }
@@ -2319,14 +2333,14 @@ export const separatedPair = <A1, E1, R1, I1 extends Input, A2, E2, R2, I2 exten
  * @category sequencing
  */
 export const gen = <Eff extends Parser.Any, AEff>(
-  f: () => Generator<Eff, AEff, never>
+  transform: () => Generator<Eff, AEff, never>
 ): Parser<AEff, Parser.Error<Eff>, Parser.Services<Eff>, Parser.InputOf<Eff>> =>
   make((state: State<any>) => {
-    const iterator = f()
+    const iterator = transform()
     let next = iterator.next()
     while (!next.done) {
-      const a = next.value.step(state)
-      if (a === Fail) {
+      const stepResult = next.value.step(state)
+      if (stepResult === Fail) {
         // SAFETY: the value passed to `return` only becomes the completion value
         // of the abandoned generator, which nothing reads
         iterator.return?.(undefined as AEff)
@@ -2335,7 +2349,7 @@ export const gen = <Eff extends Parser.Any, AEff>(
       // SAFETY: `a` is the output of the parser just yielded, which is what its
       // `yield*` evaluates to (typed by `ParserIterator`'s return value, not by
       // the generator's `never` next type)
-      next = iterator.next(a as never)
+      next = iterator.next(stepResult as never)
     }
     return next.value
   }, "gen")
@@ -2377,8 +2391,8 @@ export const bind: {
     name: Exclude<N, keyof A>,
     f: (a: NoInfer<A>) => Parser<B, E2, R2, I2>
   ): Parser<Simplify<Omit<A, N> & { [K in N]: B }>, E | E2, R | R2, I & I2>
-} = /*#__PURE__*/ dual(3, (self: Parser.Any, name: string, f: (a: any) => Parser.Any): Parser.Any =>
-  flatMap(self, (a) => map(f(a), (b) => ({ ...a, [name]: b })))
+} = /*#__PURE__*/ dual(3, (self: Parser.Any, name: string, transform: (a: any) => Parser.Any): Parser.Any =>
+  flatMap(self, (value) => map(transform(value), (other) => ({ ...value, [name]: other })))
 )
 
 /**
@@ -2390,7 +2404,7 @@ export const bind: {
 export const bindTo: {
   <N extends string>(name: N): <A, E, R, I extends Input>(self: Parser<A, E, R, I>) => Parser<{ [K in N]: A }, E, R, I>
   <A, E, R, I extends Input, N extends string>(self: Parser<A, E, R, I>, name: N): Parser<{ [K in N]: A }, E, R, I>
-} = /*#__PURE__*/ dual(2, (self: Parser.Any, name: string): Parser.Any => map(self, (a) => ({ [name]: a })))
+} = /*#__PURE__*/ dual(2, (self: Parser.Any, name: string): Parser.Any => map(self, (value) => ({ [name]: value })))
 
 const let_: {
   <N extends string, A extends object, B>(
@@ -2402,8 +2416,8 @@ const let_: {
     name: Exclude<N, keyof A>,
     f: (a: NoInfer<A>) => B
   ): Parser<Simplify<Omit<A, N> & { [K in N]: B }>, E, R, I>
-} = /*#__PURE__*/ dual(3, (self: Parser.Any, name: string, f: (a: any) => unknown): Parser.Any =>
-  map(self, (a) => ({ ...a, [name]: f(a) }))
+} = /*#__PURE__*/ dual(3, (self: Parser.Any, name: string, transform: (a: any) => unknown): Parser.Any =>
+  map(self, (value) => ({ ...value, [name]: transform(value) }))
 )
 
 export {
@@ -2440,10 +2454,10 @@ export const alt = <const Ps extends ReadonlyArray<Parser.Any>>(
   Parser.Services<Ps[number]>,
   Parser.InputOf<Ps[number]>
 > => {
-  const steps = parsers.map((p) => p.step)
-  const n = steps.length
-  if (n === 0) return reject
-  if (n === 1) return arrayAt(parsers, 0)
+  const steps = parsers.map((parser) => parser.step)
+  const count = steps.length
+  if (count === 0) return reject
+  if (count === 1) return arrayAt(parsers, 0)
   return described(
     (state: State<any>) => {
       const start = state.pos
@@ -2456,16 +2470,16 @@ export const alt = <const Ps extends ReadonlyArray<Parser.Any>>(
       let failure: Failure | undefined
       let tie1: Failure | undefined
       let tie2: Failure | undefined
-      for (let i = 0; i < n; i++) {
-        const a = arrayAt(steps, i)(state)
-        if (a !== Fail) {
+      for (let index = 0; index < count; index++) {
+        const arrayAtResult = arrayAt(steps, index)(state)
+        if (arrayAtResult !== Fail) {
           if (failure !== undefined && failure.offset === state.pos) {
             let expected = failure.expected
             if (tie1 !== undefined) expected = mergeExpected(expected, tie1.expected)
             if (tie2 !== undefined) expected = mergeExpected(expected, tie2.expected)
             state.setHint(failure.offset, expected)
           }
-          return a
+          return arrayAtResult
         }
         if (state.mode !== "Backtrack") return Fail
         state.rewind(start)
@@ -2476,13 +2490,13 @@ export const alt = <const Ps extends ReadonlyArray<Parser.Any>>(
           tie1 = state.failureTie1
           tie2 = state.failureTie2
         } else if (head.offset === failure.offset) {
-          const f = state.failure
-          if (tie1 === undefined) tie1 = f
-          else if (tie2 === undefined) tie2 = f
+          const stateFailure = state.failure
+          if (tie1 === undefined) tie1 = stateFailure
+          else if (tie2 === undefined) tie2 = stateFailure
           else {
             failure = mergeTiedFailures(failure, tie1, mergeExpected(failure.expected, tie1.expected))
             tie1 = tie2
-            tie2 = f
+            tie2 = stateFailure
           }
         }
       }
@@ -2564,7 +2578,7 @@ export const dispatch: DispatchFn = (
   cases: ((key: any) => Parser.Any | undefined) | Record<PropertyKey, Parser.Any>,
   otherwise?: Parser.Any
 ) => {
-  const choose = P.isFunction(cases)
+  const choose = Predicate.isFunction(cases)
     ? cases
     : (key: PropertyKey) => (Object.prototype.hasOwnProperty.call(cases, key) ? cases[key] : otherwise)
   const step = selector.step
@@ -2584,8 +2598,8 @@ export const dispatch: DispatchFn = (
     {
       _tag: "Dispatch",
       selector,
-      cases: P.isFunction(cases) ? undefined : cases,
-      otherwise: P.isFunction(cases) ? undefined : otherwise,
+      cases: Predicate.isFunction(cases) ? undefined : cases,
+      otherwise: Predicate.isFunction(cases) ? undefined : otherwise,
       choose
     }
   )
@@ -2608,26 +2622,26 @@ export const permutation = <const Ps extends ReadonlyArray<Parser.Any>>(
   Parser.InputOf<Ps[number]>
 > => {
   type Out = { -readonly [K in keyof Ps]: Parser.Success<Ps[K]> }
-  const n = parsers.length
+  const count = parsers.length
   // The parsers inside compile: the step is built from theirs (see `combinator`)
   return combinator(
     parsers,
     (steps) => (state: State<any>) => {
       // A round's failures, merged only if no parser matches in it.
       const ties = new TiedFailures()
-      const done = new Array<boolean>(n).fill(false)
-      const out = new Array(n)
-      let remaining = n
+      const done = new globalThis.Array<boolean>(count).fill(false)
+      const out = new globalThis.Array(count)
+      let remaining = count
       while (remaining > 0) {
         ties.clear()
         let matched = false
-        for (let i = 0; i < n; i++) {
-          if (done[i]) continue
+        for (let index = 0; index < count; index++) {
+          if (done[index]) continue
           const start = state.pos
-          const a = arrayAt(steps, i)(state)
-          if (a !== Fail) {
-            out[i] = a
-            done[i] = true
+          const arrayAtResult = arrayAt(steps, index)(state)
+          if (arrayAtResult !== Fail) {
+            out[index] = arrayAtResult
+            done[index] = true
             remaining--
             matched = true
             break
@@ -2674,7 +2688,7 @@ const foldImpl = <A, B, E, R, I extends Input>(
   self: Parser<A, E, R, I>,
   range: Range | undefined,
   init: () => B,
-  f: (acc: B, a: A) => B,
+  transform: (acc: B, a: A) => B,
   name: string,
   node?: Node,
   cond?: (acc: B) => boolean
@@ -2707,8 +2721,8 @@ const foldImpl = <A, B, E, R, I extends Input>(
       for (; count < max; count++) {
         if (cond !== undefined && count >= min && !cond(acc)) break
         const start = state.pos
-        const a = step(state)
-        if (a === Fail) {
+        const stepResult = step(state)
+        if (stepResult === Fail) {
           if (state.mode === "Incomplete" && state.resume !== undefined) {
             Resume.save(state, key, entry, { acc, count, pos: start } satisfies FoldCheckpoint<B>)
           }
@@ -2717,12 +2731,12 @@ const foldImpl = <A, B, E, R, I extends Input>(
           return Resume.done(state, key, entry, resumed !== undefined, acc)
         }
         if (state.pos === start) return assertConsumes(state, name)
-        acc = f(acc, a)
+        acc = transform(acc, stepResult)
       }
       return Resume.done(state, key, entry, resumed !== undefined, acc)
     },
     name,
-    node ?? { _tag: "Fold", self, init, f, while: cond, name, ...bounds(range) }
+    node ?? { _tag: "Fold", self, init, f: transform, while: cond, name, ...bounds(range) }
   )
 }
 
@@ -2762,8 +2776,8 @@ export const repeat: {
     self,
     range,
     () => [],
-    (acc, a) => {
-      acc.push(a)
+    (acc, value) => {
+      acc.push(value)
       return acc
     },
     "repeat",
@@ -2861,22 +2875,22 @@ export const repeatTill: {
           const start = state.pos
           let endFailure: Failure | undefined
           if (acc.length >= min) {
-            const b = endStep(state)
-            if (b !== Fail) return [acc, b]
+            const endStepResult = endStep(state)
+            if (endStepResult !== Fail) return [acc, endStepResult]
             if (state.mode !== "Backtrack") return Fail
             endFailure = state.failure
             state.rewind(start)
             if (acc.length >= max) return Fail
           }
-          const a = step(state)
-          if (a === Fail) {
+          const stepResult = step(state)
+          if (stepResult === Fail) {
             if (endFailure !== undefined && state.mode === "Backtrack") {
               state.failWith("Backtrack", mergeFailures(endFailure, state.failure))
             }
             return Fail
           }
           if (state.pos === start) return assertConsumes(state, "repeatTill")
-          acc.push(a)
+          acc.push(stepResult)
         }
       },
       "repeatTill",
@@ -2969,8 +2983,8 @@ export const separated: {
             return Resume.done(state, key, entry, resumed !== undefined, acc)
           }
           if (state.pos === start) return assertConsumes(state, "separated")
-          const a = step(state)
-          if (a === Fail) {
+          const stepResult = step(state)
+          if (stepResult === Fail) {
             if (state.mode === "Incomplete" && state.resume !== undefined) {
               Resume.save(state, key, entry, { acc, pos: start } satisfies SeparatedCheckpoint<A>)
             }
@@ -2978,7 +2992,7 @@ export const separated: {
             state.rewind(start)
             return Resume.done(state, key, entry, resumed !== undefined, acc)
           }
-          acc.push(a)
+          acc.push(stepResult)
         }
         return Resume.done(state, key, entry, resumed !== undefined, acc)
       },
@@ -3040,22 +3054,22 @@ export const separatedFoldl1 = <A, E, R, I extends Input, S, E2, R2, I2 extends 
       }
       while (true) {
         const start = state.pos
-        const s = sepStep(state)
-        if (s === Fail) {
+        const sepStepResult = sepStep(state)
+        if (sepStepResult === Fail) {
           if (state.mode === "Incomplete" && state.resume !== undefined) saveFold(state, key, entry, acc, start)
           if (state.mode !== "Backtrack") return Fail
           recover(state, start)
           return Resume.done(state, key, entry, resumed !== undefined, acc)
         }
         if (state.pos === start) return assertConsumes(state, "separatedFoldl1")
-        const a = step(state)
-        if (a === Fail) {
+        const stepResult = step(state)
+        if (stepResult === Fail) {
           if (state.mode === "Incomplete" && state.resume !== undefined) saveFold(state, key, entry, acc, start)
           if (state.mode !== "Backtrack") return Fail
           state.rewind(start)
           return Resume.done(state, key, entry, resumed !== undefined, acc)
         }
-        acc = op(acc, s, a)
+        acc = op(acc, sepStepResult, stepResult)
       }
     },
     "separatedFoldl1",
@@ -3087,25 +3101,25 @@ export const separatedFoldr1 = <A, E, R, I extends Input, S, E2, R2, I2 extends 
       const seps: Array<S> = []
       while (true) {
         const start = state.pos
-        const s = sepStep(state)
-        if (s === Fail) {
+        const sepStepResult = sepStep(state)
+        if (sepStepResult === Fail) {
           if (state.mode !== "Backtrack") return Fail
           recover(state, start)
           break
         }
         if (state.pos === start) return assertConsumes(state, "separatedFoldr1")
-        const a = step(state)
-        if (a === Fail) {
+        const stepResult = step(state)
+        if (stepResult === Fail) {
           if (state.mode !== "Backtrack") return Fail
           state.rewind(start)
           break
         }
-        seps.push(s)
-        values.push(a)
+        seps.push(sepStepResult)
+        values.push(stepResult)
       }
-      let acc: A = Arr.lastNonEmpty(values)
-      for (let i = seps.length - 1; i >= 0; i--) {
-        acc = op(Arr.getUnsafe(values, i), Arr.getUnsafe(seps, i), acc)
+      let acc: A = Array.lastNonEmpty(values)
+      for (let index = seps.length - 1; index >= 0; index--) {
+        acc = op(Array.getUnsafe(values, index), Array.getUnsafe(seps, index), acc)
       }
       return acc
     },
@@ -3265,8 +3279,8 @@ export const resumeAfter: {
     return described(
       (state) => {
         const start = state.pos
-        const a = step(state)
-        if (a !== Fail) return Option.some(a)
+        const stepResult = step(state)
+        if (stepResult !== Fail) return Option.some(stepResult)
         if (state.recovered === undefined || state.mode === "Incomplete") return Fail
         const failure = state.failure
         const mode = state.mode
@@ -3313,8 +3327,8 @@ export const retryAfter: {
       (state) => {
         while (true) {
           const start = state.pos
-          const a = step(state)
-          if (a !== Fail) return a
+          const stepResult = step(state)
+          if (stepResult !== Fail) return stepResult
           if (state.recovered === undefined || state.mode === "Incomplete") return Fail
           const failure = state.failure
           const mode = state.mode
@@ -3356,7 +3370,7 @@ export const trace: {
       const depth = state.depth
       tracer({ _tag: "Enter", name, depth, offset: start, state })
       state.depth = depth + 1
-      const a = step(state)
+      const stepResult = step(state)
       state.depth = depth
       tracer({
         _tag: "Exit",
@@ -3364,10 +3378,10 @@ export const trace: {
         depth,
         offset: start,
         endOffset: state.pos,
-        result: a === Fail ? state.mode : "Ok",
+        result: stepResult === Fail ? state.mode : "Ok",
         state
       })
-      return a
+      return stepResult
     },
     name,
     { _tag: "Trace", self, name }
@@ -3376,12 +3390,14 @@ export const trace: {
 
 const preview = (state: State<any>, offset: number): string => {
   const input = state.input
-  if (P.isString(input)) {
-    const s = input.slice(offset, offset + 24)
-    return JSON.stringify(s) + (offset + 24 < input.length ? "…" : "∅")
+  if (Predicate.isString(input)) {
+    const sliceText = input.slice(offset, offset + 24)
+    return JSON.stringify(sliceText) + (offset + 24 < input.length ? "…" : "∅")
   }
   if (input instanceof Uint8Array) {
-    return Array.from(input.subarray(offset, offset + 12), (b) => b.toString(16).padStart(2, "0")).join(" ")
+    return globalThis.Array.from(input.subarray(offset, offset + 12), (index) =>
+      index.toString(16).padStart(2, "0")
+    ).join(" ")
   }
   return `[${offset}/${input.length}]`
 }
@@ -3389,7 +3405,7 @@ const preview = (state: State<any>, offset: number): string => {
 /** One line of the indented trace, as {@link consoleTracer} writes it. */
 const formatTraceEvent = (event: TraceEvent): string => {
   const indent = "  ".repeat(event.depth)
-  if (P.isTagged(event, "Enter"))
+  if (Predicate.isTagged(event, "Enter"))
     return `${indent}> ${event.name} @${event.offset} | ${preview(event.state, event.offset)}`
   const consumed = event.endOffset - event.offset
   return `${indent}< ${event.name} | ${event.result === "Ok" ? `+${consumed}` : event.result}`
@@ -3490,11 +3506,11 @@ const runCompiled = <A, I extends Input>(
   if (state.tracer !== undefined || state.recovered !== undefined) return NotCompiled
   const compiled = Registry.compiled(self, state.inputKind, resumable)
   if (compiled?.step === undefined) return NotCompiled
-  const a = Run.runCompiled(compiled.step, compiled.guarded, state)
-  if (a === Fail || (whole && state.pos < state.end)) return Fail
+  const value = Run.runCompiled(compiled.step, compiled.guarded, state)
+  if (value === Fail || (whole && state.pos < state.end)) return Fail
   // SAFETY: the compilers never change semantics (the differential suites
   // check it), so `self`'s compiled step returns what its step returns, an `A`
-  return a as A
+  return value as A
 }
 
 // -----------------------------------------------------------------------------
@@ -3548,8 +3564,9 @@ const makeState = <I extends Input>(
   if (offset !== undefined && !(Number.isInteger(offset) && offset >= 0 && offset <= state.end)) {
     throw new RangeError(`Invalid offset ${offset} for an input of length ${state.end}`)
   }
-  const t = options?.trace
-  if (t !== undefined && t !== false) state.tracer = t === true ? consoleTracer : t
+  const optionsTrace = options?.trace
+  if (optionsTrace !== undefined && optionsTrace !== false)
+    state.tracer = optionsTrace === true ? consoleTracer : optionsTrace
   return state
 }
 
@@ -3563,9 +3580,9 @@ const parseComplete = <A, E, R, I extends Input>(
   options: (ParseOptions & { readonly context?: Context.Context<any> }) | undefined
 ): Result.Result<A, ParseError.ParseError<E>> => {
   const state = makeState(input, options, false)
-  const a = runCompiled(self, state, true)
-  if (a === NotCompiled) return runComplete(self, state)
-  if (a !== Fail) return Result.succeed(a)
+  const compiled = runCompiled(self, state, true)
+  if (compiled === NotCompiled) return runComplete(self, state)
+  if (compiled !== Fail) return Result.succeed(compiled)
   // Re-run interpreted for the diagnostics
   return runComplete(self, makeState(input, options, false))
 }
@@ -3574,13 +3591,13 @@ const runComplete = <A, E, R, I extends Input>(
   self: Parser<A, E, R, I>,
   state: State<I>
 ): Result.Result<A, ParseError.ParseError<E>> => {
-  const a = Stack.run(self.step, state, self)
-  if (a === Fail) return Result.fail(toError(state))
+  const value = Stack.run(self.step, state, self)
+  if (value === Fail) return Result.fail(toError(state))
   if (state.pos < state.end) {
     state.backtrack("Eof", expectedEof)
     return Result.fail(toError(state))
   }
-  return Result.succeed(a)
+  return Result.succeed(value)
 }
 
 /**
@@ -3653,7 +3670,7 @@ export const parseSync: ParseSyncFn = <A, E, R, I extends Input>(
   const result = parseComplete(self, input, options)
   if (Result.isSuccess(result)) return result.success
   // A returned error carries no stack; a thrown one points at the caller
-  if (P.hasProperty(Error, "captureStackTrace")) Error.captureStackTrace(result.failure, parseSync)
+  if (Predicate.hasProperty(Error, "captureStackTrace")) Error.captureStackTrace(result.failure, parseSync)
   throw result.failure
 }
 
@@ -3699,9 +3716,9 @@ export const parsePeek: ParsePeekFn = <A, E, R, I extends Input>(
     return Result.succeed([state.slice(state.pos, state.end), compiled])
   }
   if (compiled === Fail) state = makeState(input, options, false)
-  const a = Stack.run(self.step, state, self)
-  if (a === Fail) return Result.fail(toError(state))
-  return Result.succeed([state.slice(state.pos, state.end), a])
+  const value = Stack.run(self.step, state, self)
+  if (value === Fail) return Result.fail(toError(state))
+  return Result.succeed([state.slice(state.pos, state.end), value])
 }
 
 /**
@@ -3780,8 +3797,8 @@ export const parsePartial: ParsePartialFn = <A, E, R, I extends Input>(
   if (compiled === Fail && state.mode === "Incomplete") return Result.succeed(incompleteOf(state))
   // Re-run interpreted for `needed` and the diagnostics
   if (compiled === Fail) state = makeState(input, options, true)
-  const a = Stack.run(self.step, state, self)
-  if (a !== Fail) return Result.succeed({ _tag: "Done", value: a, offset: state.pos })
+  const value = Stack.run(self.step, state, self)
+  if (value !== Fail) return Result.succeed({ _tag: "Done", value, offset: state.pos })
   if (state.mode === "Incomplete") return Result.succeed(incompleteOf(state))
   return Result.fail(toError(state))
 }
@@ -3945,7 +3962,9 @@ export const parseRecoverable: ParseRecoverableFn = <A, E, R, I extends Input>(
   const recovered: Array<Failure> = []
   state.recovered = recovered
   const result = runComplete(self, state)
-  const errors = recovered.map((f) => ParseError.fromFailure<E>(state.input, f, "Backtrack", state.encoding))
+  const errors = recovered.map((failure) =>
+    ParseError.fromFailure<E>(state.input, failure, "Backtrack", state.encoding)
+  )
   if (Result.isSuccess(result)) return { value: Option.some(result.success), errors }
   errors.push(result.failure)
   return { value: Option.none(), errors }

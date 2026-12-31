@@ -21,10 +21,10 @@
  * Jq.run(program, '[{"name": "a", "active": true}]', { compact: true }).output // '"a"\n'
  * ```
  */
-import * as Arr from "effect/Array"
+import * as Array from "effect/Array"
 import * as Option from "effect/Option"
 import * as Order from "effect/Order"
-import * as P from "effect/Predicate"
+import * as Predicate from "effect/Predicate"
 import { Compiler, Expression, Lexer, Parser, Text } from "@thomasfosterau/effect-parse"
 import { jsonGrammar } from "./json-fast.ts"
 import type { Json } from "./json.ts"
@@ -70,17 +70,18 @@ const identity: Filter = { _tag: "Identity" }
 // Filter parser
 // -----------------------------------------------------------------------------
 
-const T = Text.string
+const textString = Text.string
 
-const ws = T.takeWhile(" \t\r\n").pipe(Parser.named("ws"))
+const ws = textString.takeWhile(" \t\r\n").pipe(Parser.named("ws"))
 const lexeme = Lexer.lexeme(ws)
 const sym = Lexer.symbol(ws)
 
-const isIdentStart = (c: string) => (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || c === "_"
-const isIdentChar = (c: string) => isIdentStart(c) || (c >= "0" && c <= "9")
-const identRaw = T.taken(Parser.preceded(T.takeWhile(isIdentStart, 1), T.takeWhile(isIdentChar))).pipe(
-  Parser.named("word")
-)
+const isIdentStart = (character: string) =>
+  (character >= "a" && character <= "z") || (character >= "A" && character <= "Z") || character === "_"
+const isIdentChar = (character: string) => isIdentStart(character) || (character >= "0" && character <= "9")
+const identRaw = textString
+  .taken(Parser.preceded(textString.takeWhile(isIdentStart, 1), textString.takeWhile(isIdentChar)))
+  .pipe(Parser.named("word"))
 const keywords = new Set(["if", "then", "elif", "else", "end", "and", "or", "try", "catch"])
 /** A field name after `.`: keywords are allowed there. */
 const fieldName = Parser.alt(
@@ -92,7 +93,7 @@ const ident = lexeme(identRaw.pipe(Parser.filter((name) => !keywords.has(name)))
 const keyword = (word: string) =>
   lexeme(identRaw.pipe(Parser.filter((name) => name === word))).pipe(Parser.expected(`\`${word}\``))
 
-const escapeChar = Parser.dispatch(T.any, {
+const escapeChar = Parser.dispatch(textString.any, {
   '"': Parser.succeed('"'),
   "\\": Parser.succeed("\\"),
   "/": Parser.succeed("/"),
@@ -101,17 +102,19 @@ const escapeChar = Parser.dispatch(T.any, {
   n: Parser.succeed("\n"),
   r: Parser.succeed("\r"),
   t: Parser.succeed("\t"),
-  u: T.takeWhile("0123456789abcdefABCDEF", 4).pipe(Parser.map((h) => String.fromCharCode(parseInt(h, 16))))
+  u: textString.takeWhile("0123456789abcdefABCDEF", 4).pipe(Parser.map((h) => String.fromCharCode(parseInt(h, 16))))
 }).pipe(Parser.expected("escape sequence"))
 
 const stringLit = lexeme(
   Parser.preceded(
-    T.literal('"'),
-    Parser.cut(Parser.terminated(T.escaped(T.takeTill('"\\'), "\\", escapeChar), T.literal('"')))
+    textString.literal('"'),
+    Parser.cut(
+      Parser.terminated(textString.escaped(textString.takeTill('"\\'), "\\", escapeChar), textString.literal('"'))
+    )
   )
 ).pipe(Parser.context("string"), Parser.named("string"))
 
-const numberLit = lexeme(T.float)
+const numberLit = lexeme(textString.float)
 
 const pipe: Parser.Parser<Filter> = Parser.suspend(() => filter)
 
@@ -147,7 +150,7 @@ const bracketSuffix: Parser.Parser<(target: Filter) => Filter> = Parser.preceded
 
 /** `.foo`, `."foo"` or `.[…]` after a term. */
 const dotSuffix: Parser.Parser<(target: Filter) => Filter> = Parser.preceded(
-  T.literal("."),
+  textString.literal("."),
   Parser.alt(
     fieldName.pipe(
       Parser.map((name) => (target: Filter): Filter => ({ _tag: "Field", target, name }))
@@ -214,7 +217,7 @@ const tryCatch: Parser.Parser<Filter> = Parser.preceded(
 const term: Parser.Parser<Filter> = Parser.alt(
   sym("..").pipe(Parser.as<Filter>({ _tag: "Recurse" })),
   Parser.preceded(
-    T.literal("."),
+    textString.literal("."),
     Parser.alt(
       fieldName.pipe(Parser.map((name): Filter => ({ _tag: "Field", target: identity, name }))),
       bracketSuffix.pipe(Parser.map((suffix) => suffix(identity))),
@@ -232,13 +235,13 @@ const term: Parser.Parser<Filter> = Parser.alt(
   ),
   ifThen,
   tryCatch,
-  Parser.zipWith(ident, Parser.optional(args), (name, a): Filter => {
-    if (a === undefined) {
+  Parser.zipWith(ident, Parser.optional(args), (name, left): Filter => {
+    if (left === undefined) {
       if (name === "null") return { _tag: "Literal", value: null }
       if (name === "true") return { _tag: "Literal", value: true }
       if (name === "false") return { _tag: "Literal", value: false }
     }
-    return { _tag: "Call", name, args: a ?? [] }
+    return { _tag: "Call", name, args: left ?? [] }
   })
 ).pipe(Parser.expected("filter"), Parser.named("term"))
 
@@ -246,7 +249,7 @@ const term: Parser.Parser<Filter> = Parser.alt(
 const postfixTerm: Parser.Parser<Filter> = Parser.zipWith(
   term,
   Parser.repeat(Parser.alt(dotSuffix, bracketSuffix, optionalSuffix)),
-  (t, suffixes) => suffixes.reduce((acc, suffix) => suffix(acc), t)
+  (target, suffixes) => suffixes.reduce((acc, suffix) => suffix(acc), target)
 ).pipe(Parser.named("postfix term"))
 
 const binary =
@@ -259,7 +262,11 @@ const node =
 const operators = [
   Expression.prefix(sym("-"), 90, (_, body: Filter): Filter => ({ _tag: "Negate", body })),
   Expression.infixLeft(sym("*"), 80, binary("*")),
-  Expression.infixLeft(lexeme(Parser.terminated(T.literal("/"), Parser.not(T.literal("/")))), 80, binary("/")),
+  Expression.infixLeft(
+    lexeme(Parser.terminated(textString.literal("/"), Parser.not(textString.literal("/")))),
+    80,
+    binary("/")
+  ),
   Expression.infixLeft(sym("%"), 80, binary("%")),
   Expression.infixLeft(sym("+"), 70, binary("+")),
   Expression.infixLeft(sym("-"), 70, binary("-")),
@@ -306,7 +313,7 @@ export const parseFilter = (source: string): Filter => Parser.parseSync(program,
 export class JqError extends Error {
   readonly value: Json
   constructor(value: Json) {
-    super(P.isString(value) ? value : JSON.stringify(value))
+    super(Predicate.isString(value) ? value : JSON.stringify(value))
     this.value = value
   }
 }
@@ -322,68 +329,72 @@ class Downstream {
 /** A compiled filter: calls `emit` once per output. */
 type Fn = (input: Json, emit: (output: Json) => void) => void
 
-const typeOf = (v: Json): string =>
-  v === null
+const typeOf = (value: Json): string =>
+  value === null
     ? "null"
-    : typeof v === "boolean"
+    : typeof value === "boolean"
       ? "boolean"
-      : typeof v === "number"
+      : typeof value === "number"
         ? "number"
-        : typeof v === "string"
+        : typeof value === "string"
           ? "string"
-          : Array.isArray(v)
+          : globalThis.Array.isArray(value)
             ? "array"
             : "object"
 
 const typeRank: Record<string, number> = { null: 0, boolean: 1, number: 3, string: 4, array: 5, object: 6 }
-const rank = (v: Json) => (v === false ? 1 : v === true ? 2 : recordAt(typeRank, typeOf(v)))
+const rank = (value: Json) => (value === false ? 1 : value === true ? 2 : recordAt(typeRank, typeOf(value)))
 
-const isArray = (v: Json): v is ReadonlyArray<Json> => Array.isArray(v)
-const isObject = (v: Json): v is { readonly [key: string]: Json } =>
-  v !== null && typeof v === "object" && !Array.isArray(v)
+const isArray = (value: Json): value is ReadonlyArray<Json> => globalThis.Array.isArray(value)
+const isObject = (value: Json): value is { readonly [key: string]: Json } =>
+  value !== null && typeof value === "object" && !globalThis.Array.isArray(value)
 
-const compareScalars = (a: number | string, b: number | string): -1 | 0 | 1 => (a < b ? -1 : a > b ? 1 : 0)
+const compareScalars = (left: number | string, right: number | string): -1 | 0 | 1 =>
+  left < right ? -1 : left > right ? 1 : 0
 
-const compareArrays = (a: ReadonlyArray<Json>, b: ReadonlyArray<Json>): -1 | 0 | 1 => {
-  const n = Math.min(a.length, b.length)
-  for (let i = 0; i < n; i++) {
-    const c = compare(arrayAt(a, i), arrayAt(b, i))
-    if (c !== 0) return c
+const compareArrays = (left: ReadonlyArray<Json>, right: ReadonlyArray<Json>): -1 | 0 | 1 => {
+  const smallest = Math.min(left.length, right.length)
+  for (let position = 0; position < smallest; position++) {
+    const ordering = compare(arrayAt(left, position), arrayAt(right, position))
+    if (ordering !== 0) return ordering
   }
-  return compareScalars(a.length, b.length)
+  return compareScalars(left.length, right.length)
 }
 
-const compareObjects = (a: { readonly [key: string]: Json }, b: { readonly [key: string]: Json }): -1 | 0 | 1 => {
-  const ka = Arr.sort(Object.keys(a), Order.String)
-  const c = compareArrays(ka, Arr.sort(Object.keys(b), Order.String))
-  if (c !== 0) return c
-  for (const k of ka) {
-    const d = compare(recordAt(a, k), recordAt(b, k))
-    if (d !== 0) return d
+const compareObjects = (
+  left: { readonly [key: string]: Json },
+  right: { readonly [key: string]: Json }
+): -1 | 0 | 1 => {
+  const ka = Array.sort(Object.keys(left), Order.String)
+  const compareArraysValue = compareArrays(ka, Array.sort(Object.keys(right), Order.String))
+  if (compareArraysValue !== 0) return compareArraysValue
+  for (const key of ka) {
+    const ordering = compare(recordAt(left, key), recordAt(right, key))
+    if (ordering !== 0) return ordering
   }
   return 0
 }
 
 /** jq's total order: null < false < true < numbers < strings < arrays < objects. */
-export const compare: Order.Order<Json> = (a, b) => {
-  const ra = rank(a)
-  const rb = rank(b)
+export const compare: Order.Order<Json> = (left, right) => {
+  const ra = rank(left)
+  const rb = rank(right)
   if (ra !== rb) return ra < rb ? -1 : 1
   // Same rank, so the same type: only the first value's type is tested
-  if (typeof a === "number" || typeof a === "string") {
+  if (typeof left === "number" || typeof left === "string") {
     // SAFETY: `b` has `a`'s rank, so `a`'s type
-    const y = b as typeof a
-    return compareScalars(a, y)
+    const other = right as typeof left
+    return compareScalars(left, other)
   }
-  if (isArray(a)) {
+  if (isArray(left)) {
     // SAFETY: `b` has `a`'s rank, so it is an array too
-    const bs = b as ReadonlyArray<Json>
-    return compareArrays(a, bs)
+    const bs = right as ReadonlyArray<Json>
+    return compareArrays(left, bs)
   }
-  if (isObject(a)) {
+  if (isObject(left)) {
     // SAFETY: `b` has `a`'s rank, so it is an object too
-    const bo = b as { readonly [key: string]: Json }
-    return compareObjects(a, bo)
+    const bo = right as { readonly [key: string]: Json }
+    return compareObjects(left, bo)
   }
   return 0
 }
@@ -392,68 +403,72 @@ const fail = (message: string): never => {
   throw new JqError(message)
 }
 
-const describe = (v: Json): string => {
-  const text = JSON.stringify(v)
-  return `${typeOf(v)} (${text.length > 11 ? `${text.slice(0, 10)}...` : text})`
+const describe = (value: Json): string => {
+  const text = JSON.stringify(value)
+  return `${typeOf(value)} (${text.length > 11 ? `${text.slice(0, 10)}...` : text})`
 }
 
-const truthy = (v: Json) => v !== null && v !== false
+const truthy = (value: Json) => value !== null && value !== false
 
-const deepMerge = (a: { readonly [key: string]: Json }, b: { readonly [key: string]: Json }) => {
-  const out: Record<string, Json> = { ...a }
-  for (const k of Object.keys(b)) {
-    const x = out[k]
-    const y = recordAt(b, k)
-    out[k] = x !== undefined && isObject(x) && isObject(y) ? deepMerge(x, y) : y
+const deepMerge = (left: { readonly [key: string]: Json }, right: { readonly [key: string]: Json }) => {
+  const out: Record<string, Json> = { ...left }
+  for (const key of Object.keys(right)) {
+    const outEntry = out[key]
+    const recordAtResult = recordAt(right, key)
+    out[key] =
+      outEntry !== undefined && isObject(outEntry) && isObject(recordAtResult)
+        ? deepMerge(outEntry, recordAtResult)
+        : recordAtResult
   }
   return out
 }
 
-const cannot = (l: Json, r: Json, verb: string): never => fail(`${describe(l)} and ${describe(r)} cannot be ${verb}`)
+const cannot = (left: Json, result: Json, verb: string): never =>
+  fail(`${describe(left)} and ${describe(result)} cannot be ${verb}`)
 
-const plus = (l: Json, r: Json): Json => {
-  if (l === null) return r
-  if (r === null) return l
-  if (typeof l === "number" && typeof r === "number") return l + r
-  if (typeof l === "string" && typeof r === "string") return l + r
-  if (isArray(l) && isArray(r)) return [...l, ...r]
-  if (isObject(l) && isObject(r)) return { ...l, ...r }
-  return cannot(l, r, "added")
+const plus = (left: Json, right: Json): Json => {
+  if (left === null) return right
+  if (right === null) return left
+  if (typeof left === "number" && typeof right === "number") return left + right
+  if (typeof left === "string" && typeof right === "string") return left + right
+  if (isArray(left) && isArray(right)) return [...left, ...right]
+  if (isObject(left) && isObject(right)) return { ...left, ...right }
+  return cannot(left, right, "added")
 }
 
-const minus = (l: Json, r: Json): Json => {
-  if (typeof l === "number" && typeof r === "number") return l - r
-  if (isArray(l) && isArray(r)) return l.filter((x) => !r.some((y) => compare(x, y) === 0))
-  return cannot(l, r, "subtracted")
+const minus = (left: Json, right: Json): Json => {
+  if (typeof left === "number" && typeof right === "number") return left - right
+  if (isArray(left) && isArray(right)) return left.filter((item) => !right.some((other) => compare(item, other) === 0))
+  return cannot(left, right, "subtracted")
 }
 
-const times = (l: Json, r: Json): Json => {
-  if (typeof l === "number" && typeof r === "number") return l * r
-  if (isObject(l) && isObject(r)) return deepMerge(l, r)
-  if (typeof l === "string" && typeof r === "number") return l.repeat(Math.max(0, Math.ceil(r)))
-  return cannot(l, r, "multiplied")
+const times = (left: Json, right: Json): Json => {
+  if (typeof left === "number" && typeof right === "number") return left * right
+  if (isObject(left) && isObject(right)) return deepMerge(left, right)
+  if (typeof left === "string" && typeof right === "number") return left.repeat(Math.max(0, Math.ceil(right)))
+  return cannot(left, right, "multiplied")
 }
 
-const divide = (l: Json, r: Json): Json => {
-  if (typeof l === "string" && typeof r === "string") return l.split(r)
-  if (typeof l !== "number" || typeof r !== "number") return cannot(l, r, "divided")
-  return r === 0 ? cannot(l, r, "divided because the divisor is zero") : l / r
+const divide = (left: Json, right: Json): Json => {
+  if (typeof left === "string" && typeof right === "string") return left.split(right)
+  if (typeof left !== "number" || typeof right !== "number") return cannot(left, right, "divided")
+  return right === 0 ? cannot(left, right, "divided because the divisor is zero") : left / right
 }
 
-const modulo = (l: Json, r: Json): Json => {
-  if (typeof l !== "number" || typeof r !== "number") return cannot(l, r, "divided")
-  const d = Math.trunc(r)
-  return d === 0 ? cannot(l, r, "divided because the divisor is zero") : Math.trunc(l) % d
+const modulo = (left: Json, right: Json): Json => {
+  if (typeof left !== "number" || typeof right !== "number") return cannot(left, right, "divided")
+  const truncated = Math.trunc(right)
+  return truncated === 0 ? cannot(left, right, "divided because the divisor is zero") : Math.trunc(left) % truncated
 }
 
 /** The binary operators: jq's arithmetic, and comparisons in its order. */
 const binaryOps: { readonly [Op in BinaryOp]: (l: Json, r: Json) => Json } = {
-  "==": (l, r) => compare(l, r) === 0,
-  "!=": (l, r) => compare(l, r) !== 0,
-  "<": (l, r) => compare(l, r) < 0,
-  "<=": (l, r) => compare(l, r) <= 0,
-  ">": (l, r) => compare(l, r) > 0,
-  ">=": (l, r) => compare(l, r) >= 0,
+  "==": (left, right) => compare(left, right) === 0,
+  "!=": (left, right) => compare(left, right) !== 0,
+  "<": (left, right) => compare(left, right) < 0,
+  "<=": (left, right) => compare(left, right) <= 0,
+  ">": (left, right) => compare(left, right) > 0,
+  ">=": (left, right) => compare(left, right) >= 0,
   "+": plus,
   "-": minus,
   "*": times,
@@ -462,8 +477,8 @@ const binaryOps: { readonly [Op in BinaryOp]: (l: Json, r: Json) => Json } = {
 }
 
 const indexArray = (target: ReadonlyArray<Json>, key: number): Json => {
-  const i = Math.floor(key)
-  return target[i < 0 ? target.length + i : i] ?? null
+  const whole = Math.floor(key)
+  return target[whole < 0 ? target.length + whole : whole] ?? null
 }
 
 const index = (target: Json, key: Json): Json => {
@@ -477,75 +492,75 @@ const slice = (target: Json, from: Json, to: Json): Json => {
   if (target === null) return null
   if (!isArray(target) && typeof target !== "string") return fail(`Cannot index ${typeOf(target)} with object`)
   const len = target.length
-  const clamp = (v: Json, dflt: number) => {
-    if (v === null) return dflt
-    if (typeof v !== "number") return fail("Start and end indices of an array slice must be numbers")
-    const i = Math.floor(v)
-    return Math.max(0, Math.min(len, i < 0 ? len + i : i))
+  const clamp = (value: Json, dflt: number) => {
+    if (value === null) return dflt
+    if (typeof value !== "number") return fail("Start and end indices of an array slice must be numbers")
+    const whole = Math.floor(value)
+    return Math.max(0, Math.min(len, whole < 0 ? len + whole : whole))
   }
   return target.slice(clamp(from, 0), clamp(to, len))
 }
 
-const iterate = (v: Json, emit: (output: Json) => void) => {
-  if (isArray(v)) {
-    for (let i = 0; i < v.length; i++) emit(arrayAt(v, i))
-  } else if (isObject(v)) {
-    for (const k in v) emit(recordAt(v, k))
+const iterate = (value: Json, emit: (output: Json) => void) => {
+  if (isArray(value)) {
+    for (let position = 0; position < value.length; position++) emit(arrayAt(value, position))
+  } else if (isObject(value)) {
+    for (const key in value) emit(recordAt(value, key))
   } else {
-    fail(`Cannot iterate over ${describe(v)}`)
+    fail(`Cannot iterate over ${describe(value)}`)
   }
 }
 
-const recurse = (v: Json, emit: (output: Json) => void) => {
-  emit(v)
-  if (isArray(v)) for (const x of v) recurse(x, emit)
-  else if (isObject(v)) for (const k in v) recurse(recordAt(v, k), emit)
+const recurse = (value: Json, emit: (output: Json) => void) => {
+  emit(value)
+  if (isArray(value)) for (const item of value) recurse(item, emit)
+  else if (isObject(value)) for (const key in value) recurse(recordAt(value, key), emit)
 }
 
-const length = (v: Json): Json => {
-  if (v === null) return 0
-  if (typeof v === "boolean") return fail(`boolean (${v}) has no length`)
-  if (typeof v === "number") return Math.abs(v)
-  if (typeof v === "string") {
-    let n = 0
-    for (const _ of v) n++
-    return n
+const length = (value: Json): Json => {
+  if (value === null) return 0
+  if (typeof value === "boolean") return fail(`boolean (${value}) has no length`)
+  if (typeof value === "number") return Math.abs(value)
+  if (typeof value === "string") {
+    let count = 0
+    for (const _ of value) count++
+    return count
   }
-  return isArray(v) ? v.length : Object.keys(v).length
+  return isArray(value) ? value.length : Object.keys(value).length
 }
 
-const keysOf = (v: Json, sorted: boolean): Json => {
-  if (isArray(v)) return v.map((_, i) => i)
-  if (isObject(v)) return sorted ? Arr.sort(Object.keys(v), Order.String) : Object.keys(v)
-  return fail(`${describe(v)} has no keys`)
+const keysOf = (value: Json, sorted: boolean): Json => {
+  if (isArray(value)) return value.map((_, position) => position)
+  if (isObject(value)) return sorted ? Array.sort(Object.keys(value), Order.String) : Object.keys(value)
+  return fail(`${describe(value)} has no keys`)
 }
 
-const add = (v: Json): Json => {
+const add = (value: Json): Json => {
   let acc: Json = null
-  iterate(v, (x) => {
-    acc = plus(acc, x)
+  iterate(value, (item) => {
+    acc = plus(acc, item)
   })
   return acc
 }
 
-const toEntries = (v: Json): Json => {
-  if (!isObject(v)) return fail(`${describe(v)} has no keys`)
-  return Object.keys(v).map((key) => ({ key, value: recordAt(v, key) }))
+const toEntries = (value: Json): Json => {
+  if (!isObject(value)) return fail(`${describe(value)} has no keys`)
+  return Object.keys(value).map((key) => ({ key, value: recordAt(value, key) }))
 }
 
 /** An entry's key, under any of the names `from_entries` accepts, as a string. */
-const entryKey = (e: { readonly [key: string]: Json }): string => {
-  const k = e.key ?? e.k ?? e.name ?? e.Name ?? e.K ?? e.Key ?? null
-  if (typeof k === "string") return k
-  if (typeof k === "number" || typeof k === "boolean") return String(k)
-  return fail(`Cannot use ${describe(k)} as object key`)
+const entryKey = (entry: { readonly [key: string]: Json }): string => {
+  const key = entry.key ?? entry.k ?? entry.name ?? entry.Name ?? entry.K ?? entry.Key ?? null
+  if (typeof key === "string") return key
+  if (typeof key === "number" || typeof key === "boolean") return String(key)
+  return fail(`Cannot use ${describe(key)} as object key`)
 }
 
-const fromEntries = (v: Json): Json => {
+const fromEntries = (value: Json): Json => {
   const out: Record<string, Json> = {}
-  iterate(v, (e) => {
-    if (!isObject(e)) return fail(`Cannot index ${typeOf(e)} with "key"`)
-    out[entryKey(e)] = e.value ?? e.v ?? e.Value ?? e.V ?? null
+  iterate(value, (entry) => {
+    if (!isObject(entry)) return fail(`Cannot index ${typeOf(entry)} with "key"`)
+    out[entryKey(entry)] = entry.value ?? entry.v ?? entry.Value ?? entry.V ?? null
   })
   return out
 }
@@ -555,86 +570,89 @@ interface Keyed {
   readonly key: Json
 }
 
-const byKey: Order.Order<Keyed> = Order.mapInput(compare, (e: Keyed) => e.key)
+const byKey: Order.Order<Keyed> = Order.mapInput(compare, (keyed: Keyed) => keyed.key)
 
 /** The elements of an array with their keys, sorted (stably) by key. */
-const sortKeyed = (v: Json, keyOf: (x: Json) => Json): ReadonlyArray<Keyed> => {
-  if (!isArray(v)) return fail(`${describe(v)} cannot be sorted, as it is not an array`)
-  return Arr.sort(
-    v.map((x) => ({ x, key: keyOf(x) })),
+const sortKeyed = (value: Json, keyOf: (x: Json) => Json): ReadonlyArray<Keyed> => {
+  if (!isArray(value)) return fail(`${describe(value)} cannot be sorted, as it is not an array`)
+  return Array.sort(
+    value.map((item) => ({ x: item, key: keyOf(item) })),
     byKey
   )
 }
 
 /** Sorts by a key of each element, stably. */
-const sortBy = (v: Json, keyOf: (x: Json) => Json): Array<Json> => sortKeyed(v, keyOf).map((e) => e.x)
+const sortBy = (value: Json, keyOf: (x: Json) => Json): Array<Json> => sortKeyed(value, keyOf).map((keyed) => keyed.x)
 
-const collect = (f: Fn, input: Json): Array<Json> => {
+const collect = (transform: Fn, input: Json): Array<Json> => {
   const out: Array<Json> = []
-  f(input, (x) => {
-    out.push(x)
+  transform(input, (item) => {
+    out.push(item)
   })
   return out
 }
 
-/** The outputs of `f` gathered into an array: jq's `[f]` used as a sort key. */
-const keyFn = (f: Fn) => (x: Json) => collect(f, x)
+/** The outputs of `transform` gathered into an array: jq's `[f]` used as a sort key. */
+const keyFn = (transform: Fn) => (item: Json) => collect(transform, item)
 
-const flatten = (v: Json, depth: number): Array<Json> => {
-  if (!isArray(v)) return fail(`Cannot flatten ${typeOf(v)}`)
+const flatten = (value: Json, depth: number): Array<Json> => {
+  if (!isArray(value)) return fail(`Cannot flatten ${typeOf(value)}`)
   const out: Array<Json> = []
-  for (const x of v) {
-    if (isArray(x) && depth > 0) out.push(...flatten(x, depth - 1))
-    else out.push(x)
+  for (const item of value) {
+    if (isArray(item) && depth > 0) out.push(...flatten(item, depth - 1))
+    else out.push(item)
   }
   return out
 }
 
-const tostring = (v: Json): string => (typeof v === "string" ? v : JSON.stringify(v))
+const tostring = (value: Json): string => (typeof value === "string" ? value : JSON.stringify(value))
 
 const numeric =
-  (f: (n: number) => number, message = "number required") =>
-  (v: Json): Json =>
-    typeof v === "number" ? f(v) : fail(`${describe(v)} ${message}`)
+  (transform: (n: number) => number, message = "number required") =>
+  (value: Json): Json =>
+    typeof value === "number" ? transform(value) : fail(`${describe(value)} ${message}`)
 
 const textual =
-  (f: (s: string) => Json, message: string) =>
-  (v: Json): Json =>
-    typeof v === "string" ? f(v) : fail(`${describe(v)} ${message}`)
+  (transform: (s: string) => Json, message: string) =>
+  (value: Json): Json =>
+    typeof value === "string" ? transform(value) : fail(`${describe(value)} ${message}`)
 
-const reverse = (v: Json): Json => {
-  if (v === null) return []
-  if (typeof v === "string") return Array.from(v).reverse().join("")
-  return isArray(v) ? [...v].reverse() : fail(`Cannot reverse ${typeOf(v)}`)
+const reverse = (value: Json): Json => {
+  if (value === null) return []
+  if (typeof value === "string") return globalThis.Array.from(value).reverse().join("")
+  return isArray(value) ? [...value].reverse() : fail(`Cannot reverse ${typeOf(value)}`)
 }
 
-const tonumber = (v: Json): Json => {
-  if (typeof v === "number") return v
-  const n = typeof v === "string" && v.trim() !== "" ? Number(v) : NaN
-  return Number.isNaN(n) ? fail(`Cannot parse ${describe(v)} as JSON`) : n
+const tonumber = (value: Json): Json => {
+  if (typeof value === "number") return value
+  const currentNaN = typeof value === "string" && value.trim() !== "" ? Number(value) : NaN
+  return Number.isNaN(currentNaN) ? fail(`Cannot parse ${describe(value)} as JSON`) : currentNaN
 }
 
 const arrayOf =
-  (f: (a: ReadonlyArray<Json>) => Json, message: string) =>
-  (v: Json): Json =>
-    isArray(v) ? f(v) : fail(`${describe(v)} ${message}`)
+  (transform: (a: ReadonlyArray<Json>) => Json, message: string) =>
+  (value: Json): Json =>
+    isArray(value) ? transform(value) : fail(`${describe(value)} ${message}`)
 
 /** Builtins of no arguments: one output per input. */
 const simple: Record<string, (v: Json) => Json> = {
   length,
-  utf8bytelength: textual((s) => new TextEncoder().encode(s).length, "only strings have UTF-8 byte length"),
-  not: (v) => !truthy(v),
-  keys: (v) => keysOf(v, true),
-  keys_unsorted: (v) => keysOf(v, false),
+  utf8bytelength: textual((text) => new TextEncoder().encode(text).length, "only strings have UTF-8 byte length"),
+  not: (value) => !truthy(value),
+  keys: (value) => keysOf(value, true),
+  keys_unsorted: (value) => keysOf(value, false),
   add,
   type: typeOf,
-  sort: (v) => sortBy(v, (x) => x),
-  unique: (v) => sortBy(v, (x) => x).filter((x, i, a) => i === 0 || compare(arrayAt(a, i - 1), x) !== 0),
+  sort: (value) => sortBy(value, (item) => item),
+  unique: (value) =>
+    sortBy(value, (item) => item).filter(
+      (item, position, jsons) => position === 0 || compare(arrayAt(jsons, position - 1), item) !== 0
+    ),
   reverse,
-  min: arrayOf((a) => sortBy(a, (x) => x)[0] ?? null, "has no minimum"),
-  max: arrayOf((a) => sortBy(a, (x) => x).at(-1) ?? null, "has no maximum"),
-  first: (v) => index(v, 0),
-  last: (v) => index(v, -1),
+  min: arrayOf((jsons) => sortBy(jsons, (item) => item)[0] ?? null, "has no minimum"),
+  max: arrayOf((jsons) => sortBy(jsons, (item) => item).at(-1) ?? null, "has no maximum"),
+  first: (value) => index(value, 0),
+  last: (value) => index(value, -1),
   floor: numeric(Math.floor),
   ceil: numeric(Math.ceil),
   round: numeric(Math.round),
@@ -642,16 +660,22 @@ const simple: Record<string, (v: Json) => Json> = {
   abs: numeric(Math.abs, "has no absolute value"),
   tostring,
   tonumber,
-  tojson: (v) => JSON.stringify(v),
-  fromjson: textual((s) => parseJson(s)[0] ?? null, "cannot be parsed as JSON"),
-  ascii_downcase: textual((s) => s.replace(/[A-Z]/g, (c) => c.toLowerCase()), "cannot be lowercased"),
-  ascii_upcase: textual((s) => s.replace(/[a-z]/g, (c) => c.toUpperCase()), "cannot be uppercased"),
+  tojson: (value) => JSON.stringify(value),
+  fromjson: textual((text) => parseJson(text)[0] ?? null, "cannot be parsed as JSON"),
+  ascii_downcase: textual(
+    (text) => text.replace(/[A-Z]/g, (character) => character.toLowerCase()),
+    "cannot be lowercased"
+  ),
+  ascii_upcase: textual(
+    (text) => text.replace(/[a-z]/g, (character) => character.toUpperCase()),
+    "cannot be uppercased"
+  ),
   to_entries: toEntries,
   from_entries: fromEntries,
-  flatten: (v) => flatten(v, Infinity),
-  any: arrayOf((a) => a.some(truthy), "cannot be iterated over"),
-  all: arrayOf((a) => a.every(truthy), "cannot be iterated over"),
-  isnan: (v) => (typeof v === "number" ? Number.isNaN(v) : fail(`${describe(v)} number required`)),
+  flatten: (value) => flatten(value, Infinity),
+  any: arrayOf((jsons) => jsons.some(truthy), "cannot be iterated over"),
+  all: arrayOf((jsons) => jsons.every(truthy), "cannot be iterated over"),
+  isnan: (value) => (typeof value === "number" ? Number.isNaN(value) : fail(`${describe(value)} number required`)),
   infinite: () => Infinity,
   nan: () => NaN,
   null: () => null
@@ -661,13 +685,13 @@ const simple: Record<string, (v: Json) => Json> = {
 const typeFilters: Record<string, (v: Json) => boolean> = {
   arrays: isArray,
   objects: isObject,
-  iterables: (v) => isArray(v) || isObject(v),
-  scalars: (v) => !isArray(v) && !isObject(v),
-  strings: P.isString,
-  numbers: P.isNumber,
-  booleans: P.isBoolean,
-  nulls: (v) => v === null,
-  values: (v) => v !== null
+  iterables: (value) => isArray(value) || isObject(value),
+  scalars: (value) => !isArray(value) && !isObject(value),
+  strings: Predicate.isString,
+  numbers: Predicate.isNumber,
+  booleans: Predicate.isBoolean,
+  nulls: (value) => value === null,
+  values: (value) => value !== null
 }
 
 const missingArgument = (): never => {
@@ -679,64 +703,69 @@ const unary =
   (fn: (input: Json, x: Json) => Json) =>
   ([arg = missingArgument()]: ReadonlyArray<Fn>): Fn =>
   (input, emit) =>
-    arg(input, (x) => emit(fn(input, x)))
+    arg(input, (item) => emit(fn(input, item)))
 
 /** A builtin over two strings: the input and each output of its argument. */
 const strings = (name: string, fn: (s: string, t: string) => Json) =>
-  unary((v, x) =>
-    typeof v === "string" && typeof x === "string" ? fn(v, x) : fail(`${name}() requires string inputs`)
+  unary((value, item) =>
+    typeof value === "string" && typeof item === "string" ? fn(value, item) : fail(`${name}() requires string inputs`)
   )
 
-/** Collects the outputs of `f` for each element of the input. */
-const mapAll = (f: Fn, input: Json): Array<Json> => {
+/** Collects the outputs of `transform` for each element of the input. */
+const mapAll = (transform: Fn, input: Json): Array<Json> => {
   const out: Array<Json> = []
-  iterate(input, (x) =>
-    f(x, (y) => {
-      out.push(y)
+  iterate(input, (item) =>
+    transform(item, (other) => {
+      out.push(other)
     })
   )
   return out
 }
 
 const mapValues =
-  ([f = missingArgument()]: ReadonlyArray<Fn>): Fn =>
+  ([transform = missingArgument()]: ReadonlyArray<Fn>): Fn =>
   (input, emit) => {
-    const first = (x: Json) => collect(f, x).slice(0, 1)
+    const first = (item: Json) => collect(transform, item).slice(0, 1)
     if (isArray(input)) return emit(input.flatMap(first))
     if (!isObject(input)) return fail(`Cannot iterate over ${describe(input)}`)
     const out: Record<string, Json> = {}
-    for (const k in input) for (const y of first(recordAt(input, k))) out[k] = y
+    for (const key in input) for (const other of first(recordAt(input, key))) out[key] = other
     emit(out)
   }
 
 const groupBy =
-  ([f = missingArgument()]: ReadonlyArray<Fn>): Fn =>
+  ([transform = missingArgument()]: ReadonlyArray<Fn>): Fn =>
   (input, emit) => {
     const groups: Array<Array<Json>> = []
-    const sorted = sortKeyed(input, keyFn(f))
-    sorted.forEach((e, i) => {
-      if (i > 0 && compare(arrayAt(sorted, i - 1).key, e.key) === 0) arrayAt(groups, groups.length - 1).push(e.x)
-      else groups.push([e.x])
+    const sorted = sortKeyed(input, keyFn(transform))
+    sorted.forEach((keyed, position) => {
+      if (position > 0 && compare(arrayAt(sorted, position - 1).key, keyed.key) === 0)
+        arrayAt(groups, groups.length - 1).push(keyed.x)
+      else groups.push([keyed.x])
     })
     emit(groups)
   }
 
 const uniqueBy =
-  ([f = missingArgument()]: ReadonlyArray<Fn>): Fn =>
+  ([transform = missingArgument()]: ReadonlyArray<Fn>): Fn =>
   (input, emit) => {
-    const sorted = sortKeyed(input, keyFn(f))
-    emit(sorted.filter((e, i) => i === 0 || compare(arrayAt(sorted, i - 1).key, e.key) !== 0).map((e) => e.x))
+    const sorted = sortKeyed(input, keyFn(transform))
+    emit(
+      sorted
+        .filter((keyed, position) => position === 0 || compare(arrayAt(sorted, position - 1).key, keyed.key) !== 0)
+        .map((keyed) => keyed.x)
+    )
   }
 
-/** `any(f)` and `all(f)`: whether `f` is truthy for some or every element. */
+/** `any(f)` and `all(f)`: whether `transform` is truthy for some or every element. */
 const quantifier =
   (every: boolean) =>
-  ([f = missingArgument()]: ReadonlyArray<Fn>): Fn =>
+  ([transform = missingArgument()]: ReadonlyArray<Fn>): Fn =>
   (input, emit) => {
     let result = every
-    iterate(input, (x) =>
-      f(x, (y) => {
-        if (truthy(y) !== every) result = !every
+    iterate(input, (item) =>
+      transform(item, (other) => {
+        if (truthy(other) !== every) result = !every
       })
     )
     emit(result)
@@ -744,13 +773,13 @@ const quantifier =
 
 const range = (from: Json, to: Json, emit: (output: Json) => void) => {
   if (typeof from !== "number" || typeof to !== "number") return fail("Range bounds must be numeric")
-  for (let i = from; i < to; i++) emit(i)
+  for (let currentFrom = from; currentFrom < to; currentFrom++) emit(currentFrom)
 }
 
-const joinPart = (x: Json): string => {
-  if (x === null) return ""
-  if (typeof x === "object") return fail(`Cannot join with ${typeOf(x)}`)
-  return typeof x === "string" ? x : String(x)
+const joinPart = (item: Json): string => {
+  if (item === null) return ""
+  if (typeof item === "object") return fail(`Cannot join with ${typeOf(item)}`)
+  return typeof item === "string" ? item : String(item)
 }
 
 const join = (input: Json, sep: Json): Json => {
@@ -766,93 +795,93 @@ const builtins: Record<string, (args: ReadonlyArray<Fn>) => Fn> = {
     throw new JqError(input)
   },
   "error/1":
-    ([f = missingArgument()]) =>
+    ([transform = missingArgument()]) =>
     (input) =>
-      f(input, (x) => {
-        throw new JqError(x)
+      transform(input, (item) => {
+        throw new JqError(item)
       }),
   "recurse/0": () => recurse,
   "recurse/1":
-    ([f = missingArgument()]) =>
+    ([transform = missingArgument()]) =>
     (input, emit) => {
-      const go = (v: Json) => {
-        emit(v)
-        f(v, go)
+      const go = (value: Json) => {
+        emit(value)
+        transform(value, go)
       }
       go(input)
     },
   "select/1":
-    ([f = missingArgument()]) =>
+    ([transform = missingArgument()]) =>
     (input, emit) =>
-      f(input, (x) => {
-        if (truthy(x)) emit(input)
+      transform(input, (item) => {
+        if (truthy(item)) emit(input)
       }),
   "map/1":
-    ([f = missingArgument()]) =>
+    ([transform = missingArgument()]) =>
     (input, emit) =>
-      emit(mapAll(f, input)),
+      emit(mapAll(transform, input)),
   "map_values/1": mapValues,
   "with_entries/1":
-    ([f = missingArgument()]) =>
+    ([transform = missingArgument()]) =>
     (input, emit) =>
-      emit(fromEntries(mapAll(f, toEntries(input)))),
-  "has/1": unary((input, k) => {
-    if (isObject(input) && typeof k === "string") return Object.hasOwn(input, k)
-    if (isArray(input) && typeof k === "number") return k >= 0 && k < input.length
-    return fail(`Cannot check whether ${typeOf(input)} has a ${typeOf(k)} key`)
+      emit(fromEntries(mapAll(transform, toEntries(input)))),
+  "has/1": unary((input, key) => {
+    if (isObject(input) && typeof key === "string") return Object.hasOwn(input, key)
+    if (isArray(input) && typeof key === "number") return key >= 0 && key < input.length
+    return fail(`Cannot check whether ${typeOf(input)} has a ${typeOf(key)} key`)
   }),
   "sort_by/1":
-    ([f = missingArgument()]) =>
+    ([transform = missingArgument()]) =>
     (input, emit) =>
-      emit(sortBy(input, keyFn(f))),
+      emit(sortBy(input, keyFn(transform))),
   "group_by/1": groupBy,
   "unique_by/1": uniqueBy,
   "min_by/1":
-    ([f = missingArgument()]) =>
+    ([transform = missingArgument()]) =>
     (input, emit) =>
-      emit(sortBy(input, keyFn(f))[0] ?? null),
+      emit(sortBy(input, keyFn(transform))[0] ?? null),
   "max_by/1":
-    ([f = missingArgument()]) =>
+    ([transform = missingArgument()]) =>
     (input, emit) =>
-      emit(sortBy(input, keyFn(f)).at(-1) ?? null),
+      emit(sortBy(input, keyFn(transform)).at(-1) ?? null),
   "any/1": quantifier(false),
   "all/1": quantifier(true),
   "first/1":
-    ([f = missingArgument()]) =>
+    ([transform = missingArgument()]) =>
     (input, emit) =>
-      collect(f, input).slice(0, 1).forEach(emit),
+      collect(transform, input).slice(0, 1).forEach(emit),
   "last/1":
-    ([f = missingArgument()]) =>
+    ([transform = missingArgument()]) =>
     (input, emit) =>
-      collect(f, input).slice(-1).forEach(emit),
+      collect(transform, input).slice(-1).forEach(emit),
   "limit/2":
-    ([f = missingArgument(), g = missingArgument()]) =>
+    ([transform = missingArgument(), next = missingArgument()]) =>
     (input, emit) =>
-      f(input, (n) => {
-        if (typeof n !== "number") return fail("Invalid limit: must be a number")
-        collect(g, input).slice(0, Math.max(0, n)).forEach(emit)
+      transform(input, (value) => {
+        if (typeof value !== "number") return fail("Invalid limit: must be a number")
+        collect(next, input).slice(0, Math.max(0, value)).forEach(emit)
       }),
   "range/1":
-    ([f = missingArgument()]) =>
+    ([transform = missingArgument()]) =>
     (input, emit) =>
-      f(input, (n) => range(0, n, emit)),
+      transform(input, (value) => range(0, value, emit)),
   "range/2":
-    ([f = missingArgument(), g = missingArgument()]) =>
+    ([transform = missingArgument(), next = missingArgument()]) =>
     (input, emit) =>
-      f(input, (from) => g(input, (to) => range(from, to, emit))),
-  "flatten/1": unary((input, d) =>
-    typeof d === "number" && d >= 0 ? flatten(input, d) : fail("flatten depth must not be negative")
+      transform(input, (from) => next(input, (to) => range(from, to, emit))),
+  "flatten/1": unary((input, data) =>
+    typeof data === "number" && data >= 0 ? flatten(input, data) : fail("flatten depth must not be negative")
   ),
   "join/1": unary(join),
-  "split/1": strings("split", (s, t) => (s === "" ? [] : s.split(t))),
-  "startswith/1": strings("startswith", (s, t) => s.startsWith(t)),
-  "endswith/1": strings("endswith", (s, t) => s.endsWith(t)),
-  "ltrimstr/1": unary((input, x) =>
-    typeof input === "string" && typeof x === "string" && input.startsWith(x) ? input.slice(x.length) : input
+  "split/1": strings("split", (left, right) => (left === "" ? [] : left.split(right))),
+  "startswith/1": strings("startswith", (left, right) => left.startsWith(right)),
+  "endswith/1": strings("endswith", (left, right) => left.endsWith(right)),
+  "ltrimstr/1": unary((input, item) =>
+    typeof input === "string" && typeof item === "string" && input.startsWith(item) ? input.slice(item.length) : input
   ),
-  "rtrimstr/1": unary((input, x) =>
-    typeof input === "string" && typeof x === "string" && x !== "" && input.endsWith(x)
-      ? input.slice(0, input.length - x.length)
+  "rtrimstr/1": unary((input, item) =>
+    typeof input === "string" && typeof item === "string" && item !== "" && input.endsWith(item)
+      ? input.slice(0, input.length - item.length)
       : input
   )
 }
@@ -870,16 +899,17 @@ const builtin = (name: string, args: ReadonlyArray<Fn>): Fn => {
   }
 }
 
-const optional = (f: Filter | undefined): Fn => (f === undefined ? (_, emit) => emit(null) : compileFilter(f))
+const optional = (callback: Filter | undefined): Fn =>
+  callback === undefined ? (_, emit) => emit(null) : compileFilter(callback)
 
 /** Runs `body`, handing its errors (but not those raised downstream) to `handler`. */
 const tryFn =
   (body: Fn, handler: Fn | undefined): Fn =>
   (input, emit) => {
     try {
-      body(input, (x) => {
+      body(input, (item) => {
         try {
-          emit(x)
+          emit(item)
         } catch (error) {
           throw new Downstream(error)
         }
@@ -897,10 +927,10 @@ const alternative =
   (input, emit) => {
     let any = false
     try {
-      left(input, (x) => {
-        if (truthy(x)) {
+      left(input, (item) => {
+        if (truthy(item)) {
           any = true
-          emit(x)
+          emit(item)
         }
       })
     } catch (error) {
@@ -913,15 +943,15 @@ const alternative =
 const object =
   (entries: ReadonlyArray<readonly [Fn, Fn]>): Fn =>
   (input, emit) => {
-    const go = (i: number, acc: Record<string, Json>) => {
-      if (i === entries.length) return emit({ ...acc })
-      const [key, value] = arrayAt(entries, i)
-      key(input, (k) => {
-        if (typeof k !== "string") return fail(`Object keys must be strings`)
-        value(input, (v) => {
-          acc[k] = v
-          go(i + 1, acc)
-          delete acc[k]
+    const go = (position: number, acc: Record<string, Json>) => {
+      if (position === entries.length) return emit({ ...acc })
+      const [key, value] = arrayAt(entries, position)
+      key(input, (innerKey) => {
+        if (typeof innerKey !== "string") return fail(`Object keys must be strings`)
+        value(input, (innerValue) => {
+          acc[innerKey] = innerValue
+          go(position + 1, acc)
+          delete acc[innerKey]
         })
       })
     }
@@ -931,8 +961,8 @@ const object =
 /** Applies `fn` to each output of `target`. */
 const onTarget = (target: Filter, fn: (t: Json, emit: (output: Json) => void) => void): Fn => {
   if (target._tag === "Identity") return fn
-  const t = compileFilter(target)
-  return (input, emit) => t(input, (x) => fn(x, emit))
+  const thunk = compileFilter(target)
+  return (input, emit) => thunk(input, (item) => fn(item, emit))
 }
 
 type Compilers = { readonly [Tag in Filter["_tag"]]: (f: Extract<Filter, { readonly _tag: Tag }>) => Fn }
@@ -945,74 +975,79 @@ const compilers: Compilers = {
     ({ value }) =>
     (_, emit) =>
       emit(value),
-  Field: ({ target, name }) => onTarget(target, (t, emit) => emit(index(t, name))),
-  Index: (f) => {
-    const target = compileFilter(f.target)
-    const key = compileFilter(f.index)
-    return (input, emit) => target(input, (t) => key(input, (k) => emit(index(t, k))))
+  Field: ({ target, name }) => onTarget(target, (value, emit) => emit(index(value, name))),
+  Index: (callback) => {
+    const target = compileFilter(callback.target)
+    const key = compileFilter(callback.index)
+    return (input, emit) => target(input, (value) => key(input, (innerKey) => emit(index(value, innerKey))))
   },
-  Slice: (f) => {
-    const target = compileFilter(f.target)
-    const from = optional(f.from)
-    const to = optional(f.to)
-    return (input, emit) => target(input, (t) => to(input, (b) => from(input, (a) => emit(slice(t, a, b)))))
+  Slice: (callback) => {
+    const target = compileFilter(callback.target)
+    const from = optional(callback.from)
+    const to = optional(callback.to)
+    return (input, emit) =>
+      target(input, (value) => to(input, (other) => from(input, (innerValue) => emit(slice(value, innerValue, other)))))
   },
   Iterate: ({ target }) => onTarget(target, iterate),
-  Try: (f) => tryFn(compileFilter(f.body), f.handler === undefined ? undefined : compileFilter(f.handler)),
-  Pipe: (f) => {
-    const left = compileFilter(f.left)
-    const right = compileFilter(f.right)
-    return (input, emit) => left(input, (x) => right(x, emit))
+  Try: (callback) =>
+    tryFn(compileFilter(callback.body), callback.handler === undefined ? undefined : compileFilter(callback.handler)),
+  Pipe: (callback) => {
+    const left = compileFilter(callback.left)
+    const right = compileFilter(callback.right)
+    return (input, emit) => left(input, (item) => right(item, emit))
   },
-  Comma: (f) => {
-    const left = compileFilter(f.left)
-    const right = compileFilter(f.right)
+  Comma: (comma) => {
+    const left = compileFilter(comma.left)
+    const right = compileFilter(comma.right)
     return (input, emit) => {
       left(input, emit)
       right(input, emit)
     }
   },
-  Alternative: (f) => alternative(compileFilter(f.left), compileFilter(f.right)),
-  And: (f) => {
-    const left = compileFilter(f.left)
-    const right = compileFilter(f.right)
-    return (input, emit) => left(input, (l) => (truthy(l) ? right(input, (r) => emit(truthy(r))) : emit(false)))
-  },
-  Or: (f) => {
-    const left = compileFilter(f.left)
-    const right = compileFilter(f.right)
-    return (input, emit) => left(input, (l) => (truthy(l) ? emit(true) : right(input, (r) => emit(truthy(r)))))
-  },
-  Binary: (f) => {
-    const left = compileFilter(f.left)
-    const right = compileFilter(f.right)
-    const op = binaryOps[f.op]
-    return (input, emit) => right(input, (r) => left(input, (l) => emit(op(l, r))))
-  },
-  Negate: (f) => {
-    const body = compileFilter(f.body)
+  Alternative: (callback) => alternative(compileFilter(callback.left), compileFilter(callback.right)),
+  And: (and) => {
+    const left = compileFilter(and.left)
+    const right = compileFilter(and.right)
     return (input, emit) =>
-      body(input, (x) => emit(typeof x === "number" ? -x : fail(`${describe(x)} cannot be negated`)))
+      left(input, (value) => (truthy(value) ? right(input, (result) => emit(truthy(result))) : emit(false)))
   },
-  Array: (f) => {
-    if (f.body === undefined) return (_, emit) => emit([])
-    const body = compileFilter(f.body)
+  Or: (callback) => {
+    const left = compileFilter(callback.left)
+    const right = compileFilter(callback.right)
+    return (input, emit) =>
+      left(input, (value) => (truthy(value) ? emit(true) : right(input, (result) => emit(truthy(result)))))
+  },
+  Binary: (callback) => {
+    const left = compileFilter(callback.left)
+    const right = compileFilter(callback.right)
+    const op = binaryOps[callback.op]
+    return (input, emit) => right(input, (result) => left(input, (value) => emit(op(value, result))))
+  },
+  Negate: (negate) => {
+    const body = compileFilter(negate.body)
+    return (input, emit) =>
+      body(input, (item) => emit(typeof item === "number" ? -item : fail(`${describe(item)} cannot be negated`)))
+  },
+  Array: (callback) => {
+    if (callback.body === undefined) return (_, emit) => emit([])
+    const body = compileFilter(callback.body)
     return (input, emit) => emit(collect(body, input))
   },
-  Object: (f) => object(f.entries.map(([k, v]) => [compileFilter(k), compileFilter(v)] as const)),
-  If: (f) => {
-    const cond = compileFilter(f.cond)
-    const ok = compileFilter(f.ok)
-    const otherwise = compileFilter(f.otherwise)
-    return (input, emit) => cond(input, (c) => (truthy(c) ? ok(input, emit) : otherwise(input, emit)))
+  Object: (callback) =>
+    object(callback.entries.map(([key, value]) => [compileFilter(key), compileFilter(value)] as const)),
+  If: (callback) => {
+    const cond = compileFilter(callback.cond)
+    const ok = compileFilter(callback.ok)
+    const otherwise = compileFilter(callback.otherwise)
+    return (input, emit) => cond(input, (current) => (truthy(current) ? ok(input, emit) : otherwise(input, emit)))
   },
-  Call: (f) => builtin(f.name, f.args.map(compileFilter))
+  Call: (call) => builtin(call.name, call.args.map(compileFilter))
 }
 
 /** Compiles a syntax tree to a function of an input and a callback. */
-export const compileFilter = (f: Filter): Fn =>
+export const compileFilter = (callback: Filter): Fn =>
   // SAFETY: `compilers[f._tag]` is the compiler for filters tagged `f._tag`, which `f` is
-  (compilers[f._tag] as (f: Filter) => Fn)(f)
+  (compilers[callback._tag] as (f: Filter) => Fn)(callback)
 
 // -----------------------------------------------------------------------------
 // Input and output
@@ -1022,29 +1057,29 @@ export const compileFilter = (f: Filter): Fn =>
 export type Backend = "interpreted" | "closure" | "jit" | "wasm"
 
 /** A stream of JSON values separated by optional whitespace, as jq reads. */
-const values = <I extends string | Uint8Array>(T: Text.TextParsers<I>) =>
-  Parser.terminated(Parser.repeat(jsonGrammar(T)), Parser.eof)
+const values = <I extends string | Uint8Array>(textParsers: Text.TextParsers<I>) =>
+  Parser.terminated(Parser.repeat(jsonGrammar(textParsers)), Parser.eof)
 
-const compiled = <A, E, R, I extends string | Uint8Array>(p: Parser.Parser<A, E, R, I>, backend: Backend) =>
+const compiled = <A, E, R, I extends string | Uint8Array>(parser: Parser.Parser<A, E, R, I>, backend: Backend) =>
   backend === "jit"
-    ? Compiler.jit(p)
+    ? Compiler.jit(parser)
     : backend === "wasm"
-      ? Compiler.wasm(p)
+      ? Compiler.wasm(parser)
       : backend === "closure"
-        ? Compiler.closure(p)
-        : p
+        ? Compiler.closure(parser)
+        : parser
 
 const stringParsers: Partial<Record<Backend, Parser.Parser<ReadonlyArray<Json>>>> = {}
 const utf8Parsers: Partial<Record<Backend, Parser.Parser<ReadonlyArray<Json>, never, never, Uint8Array>>> = {}
 
 /** Parses a stream of JSON values from text or UTF-8 bytes. */
 export const parseJson = (input: string | Uint8Array, backend: Backend = "jit"): ReadonlyArray<Json> => {
-  if (P.isString(input)) {
-    const p = (stringParsers[backend] ??= compiled(Parser.named(values(Text.string), "json"), backend))
-    return Parser.parseSync(p, input)
+  if (Predicate.isString(input)) {
+    const part = (stringParsers[backend] ??= compiled(Parser.named(values(Text.string), "json"), backend))
+    return Parser.parseSync(part, input)
   }
-  const p = (utf8Parsers[backend] ??= compiled(Parser.named(values(Text.utf8), "json"), backend))
-  return Parser.parseSync(p, input)
+  const parser = (utf8Parsers[backend] ??= compiled(Parser.named(values(Text.utf8), "json"), backend))
+  return Parser.parseSync(parser, input)
 }
 
 /** jq's output options. */
@@ -1090,12 +1125,12 @@ export const run = (program: Program, input: string | Uint8Array, options: Optio
   const indent = options.tab ? "\t" : options.compact ? undefined : " ".repeat(options.indent ?? 2)
   const out: Array<string> = []
   const errors: Array<string> = []
-  const emit = (v: Json) => {
-    out.push(options.raw && typeof v === "string" ? v : (JSON.stringify(v, null, indent) ?? "null"))
+  const emit = (value: Json) => {
+    out.push(options.raw && typeof value === "string" ? value : (JSON.stringify(value, null, indent) ?? "null"))
   }
-  const apply = (v: Json) => {
+  const apply = (value: Json) => {
     try {
-      program.fn(v, emit)
+      program.fn(value, emit)
     } catch (error) {
       if (!(error instanceof JqError)) throw error
       errors.push(`jq: error: ${error.message}`)
@@ -1106,7 +1141,7 @@ export const run = (program: Program, input: string | Uint8Array, options: Optio
   } else {
     const inputs = parseJson(input, options.backend)
     if (options.slurp) apply(inputs)
-    else for (const v of inputs) apply(v)
+    else for (const value of inputs) apply(value)
   }
   return { output: out.length === 0 ? "" : `${out.join("\n")}\n`, errors }
 }

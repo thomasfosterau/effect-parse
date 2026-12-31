@@ -14,7 +14,7 @@
  *
  * @since 0.0.0
  */
-import * as Str from "effect/String"
+import * as String from "effect/String"
 import type { Regex } from "./ast.ts"
 import type { Ranges } from "./charset.ts"
 
@@ -27,15 +27,17 @@ const MAX_LITERALS = 8
 /** The most code points a class may hold to be treated as a set of literals. */
 const MAX_CLASS = 4
 
-const classSize = (set: Ranges): number => set.reduce((n, [a, b]) => n + (b - a + 1), 0)
+const classSize = (set: Ranges): number => set.reduce((total, [first, second]) => total + (second - first + 1), 0)
 
 const classStrings = (set: Ranges): ReadonlyArray<string> | undefined => {
   if (classSize(set) > MAX_CLASS) return undefined
-  return set.flatMap(([a, b]) => Array.from({ length: b - a + 1 }, (_, i) => String.fromCodePoint(a + i)))
+  return set.flatMap(([first, second]) =>
+    Array.from({ length: second - first + 1 }, (_, index) => globalThis.String.fromCodePoint(first + index))
+  )
 }
 
 const product = (xs: ReadonlyArray<string>, ys: ReadonlyArray<string>): ReadonlyArray<string> | undefined =>
-  xs.length * ys.length > MAX_LITERALS ? undefined : xs.flatMap((x) => ys.map((y) => x + y))
+  xs.length * ys.length > MAX_LITERALS ? undefined : xs.flatMap((text) => ys.map((other) => text + other))
 
 const dedupe = (xs: ReadonlyArray<string>): ReadonlyArray<string> => [...new Set(xs)]
 
@@ -73,26 +75,26 @@ const exactRepeat = (regex: Extract<Regex, { _tag: "Repeat" }>): ReadonlyArray<s
   if (regex.min !== regex.max || regex.max > MAX_LITERALS) return undefined
   const sub = exact(regex.sub)
   let acc: ReadonlyArray<string> | undefined = [""]
-  for (let i = 0; i < regex.min && acc !== undefined && sub !== undefined; i++) acc = product(acc, sub)
+  for (let index = 0; index < regex.min && acc !== undefined && sub !== undefined; index++) acc = product(acc, sub)
   return sub === undefined ? undefined : acc
 }
 
 const alternatives = (sets: ReadonlyArray<ReadonlyArray<string> | undefined>): ReadonlyArray<string> | undefined => {
-  if (sets.some((s) => s === undefined)) return undefined
-  const all = dedupe(sets.flatMap((s) => s ?? []))
+  if (sets.some((set) => set === undefined)) return undefined
+  const all = dedupe(sets.flatMap((set) => set ?? []))
   return all.length > MAX_LITERALS ? undefined : all
 }
 
 /** How useful a literal set is as a prefilter: longer shortest member first, then fewer members. */
 const score = (set: ReadonlyArray<string>): number => {
-  const shortest = Math.min(...set.map((s) => encoder.encode(s).length))
+  const shortest = Math.min(...set.map((text) => encoder.encode(text).length))
   return shortest === 0 ? -1 : shortest * 16 - set.length
 }
 
-const better = (a: ReadonlyArray<string> | undefined, b: ReadonlyArray<string> | undefined) => {
-  if (a === undefined) return b
-  if (b === undefined) return a
-  return score(b) > score(a) ? b : a
+const better = (left: ReadonlyArray<string> | undefined, right: ReadonlyArray<string> | undefined) => {
+  if (left === undefined) return right
+  if (right === undefined) return left
+  return score(right) > score(left) ? right : left
 }
 
 /** The literals at the start of every match: the leading run of exactly known parts. */
@@ -131,7 +133,7 @@ const required = (regex: Regex): ReadonlyArray<string> | undefined => {
     case "Repeat":
       return regex.min > 0 ? better(exact(regex), required(regex.sub)) : undefined
     case "Alternate":
-      return alternatives(regex.subs.map((s) => better(exact(s), required(s))))
+      return alternatives(regex.subs.map((sub) => better(exact(sub), required(sub))))
     case "Concat":
       return requiredConcat(regex.subs)
     default:
@@ -142,11 +144,11 @@ const required = (regex: Regex): ReadonlyArray<string> | undefined => {
 /** The best of every window of exactly known parts and every part's own required set. */
 const requiredConcat = (subs: ReadonlyArray<Regex>): ReadonlyArray<string> | undefined => {
   let best: ReadonlyArray<string> | undefined
-  for (let i = 0; i < subs.length; i++) {
-    best = better(best, required(arrayAt(subs, i)))
+  for (let index = 0; index < subs.length; index++) {
+    best = better(best, required(arrayAt(subs, index)))
     let acc: ReadonlyArray<string> | undefined = [""]
-    for (let j = i; j < subs.length && acc !== undefined; j++) {
-      const set = exact(arrayAt(subs, j))
+    for (let innerIndex = index; innerIndex < subs.length && acc !== undefined; innerIndex++) {
+      const set = exact(arrayAt(subs, innerIndex))
       acc = set === undefined ? undefined : product(acc, set)
       if (acc !== undefined) best = better(best, acc)
     }
@@ -154,12 +156,14 @@ const requiredConcat = (subs: ReadonlyArray<Regex>): ReadonlyArray<string> | und
   return best
 }
 
-const lead = (c: number): number => (c < 0x800 ? 0xc0 | (c >> 6) : c < 0x10000 ? 0xe0 | (c >> 12) : 0xf0 | (c >> 18))
+const lead = (code: number): number =>
+  code < 0x800 ? 0xc0 | (code >> 6) : code < 0x10000 ? 0xe0 | (code >> 12) : 0xf0 | (code >> 18)
 
 const markClass = (table: Uint8Array, set: Ranges): void => {
-  for (const [a, b] of set) {
-    for (let c = a; c <= Math.min(b, 0x7f); c++) table[c] = 1
-    if (b >= 0x80) for (let x = lead(Math.max(a, 0x80)); x <= lead(b); x++) table[x] = 1
+  for (const [first, second] of set) {
+    for (let code = first; code <= Math.min(second, 0x7f); code++) table[code] = 1
+    if (second >= 0x80)
+      for (let xValue = lead(Math.max(first, 0x80)); xValue <= lead(second); xValue++) table[xValue] = 1
   }
 }
 
@@ -215,15 +219,17 @@ const byteSet = (regex: Regex): Uint8Array | undefined => {
   if (regex._tag === "Literal")
     return regex.text.length === 1 && regex.text < "\x80" ? Uint8Array.of(regex.text.charCodeAt(0)) : undefined
   if (regex._tag !== "Class" || classSize(regex.set) > MAX_CLASS) return undefined
-  const bytes = regex.set.flatMap(([a, b]) => Array.from({ length: b - a + 1 }, (_, i) => a + i))
-  return bytes.every((c) => c < 0x80) ? Uint8Array.from(bytes) : undefined
+  const bytes = regex.set.flatMap(([first, second]) =>
+    Array.from({ length: second - first + 1 }, (_, index) => first + index)
+  )
+  return bytes.every((byte) => byte < 0x80) ? Uint8Array.from(bytes) : undefined
 }
 
 /** A part split into one-byte sets, when every character of it is one (`Literal` "abc" is three). */
 const byteSets = (regex: Regex): ReadonlyArray<Uint8Array> | undefined => {
   if (regex._tag === "Literal") {
     const bytes = encoder.encode(regex.text)
-    return bytes.every((c) => c < 0x80) ? Array.from(bytes, (c) => Uint8Array.of(c)) : undefined
+    return bytes.every((byte) => byte < 0x80) ? Array.from(bytes, (index) => Uint8Array.of(index)) : undefined
   }
   const one = byteSet(regex)
   return one === undefined ? undefined : [one]
@@ -241,11 +247,11 @@ const longestSequence = (parts: ReadonlyArray<Regex>): Run => {
   let bestIndex = -1
   let run: Array<Uint8Array> = []
   let runIndex = 0
-  parts.forEach((part, i) => {
+  parts.forEach((part, index) => {
     const sets = byteSets(part)
     if (sets === undefined) {
       run = []
-      runIndex = i + 1
+      runIndex = index + 1
       return
     }
     run = [...run, ...sets]
@@ -274,7 +280,7 @@ const sequenceOf = (regex: Regex): Sequence | undefined => {
   const { index, sets } = longestSequence(parts)
   if (sets.length < 2) return undefined
   // Leading assertions do not consume input: the sequence still starts each match.
-  const atStart = parts.slice(0, index).every((p) => p._tag === "Look")
+  const atStart = parts.slice(0, index).every((part) => part._tag === "Look")
   return { sets, atStart }
 }
 
@@ -295,7 +301,7 @@ export interface Prefilter {
 }
 
 const bytesOf = (set: ReadonlyArray<string> | undefined): ReadonlyArray<Uint8Array> | undefined =>
-  set === undefined || score(set) < 0 ? undefined : set.map((s) => encoder.encode(s))
+  set === undefined || score(set) < 0 ? undefined : set.map((text) => encoder.encode(text))
 
 /**
  * The prefilters for a regex.
@@ -330,7 +336,7 @@ export const analyze = (regex: Regex): Prefilter => {
  */
 export const isLiteralSet = (regex: Regex): boolean => {
   const set = exact(regex)
-  return set !== undefined && set.every(Str.isNonEmpty) && !hasLook(regex)
+  return set !== undefined && set.every(String.isNonEmpty) && !hasLook(regex)
 }
 
 const hasLook = (regex: Regex): boolean => {

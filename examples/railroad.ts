@@ -28,10 +28,10 @@ const titleHeight = 24
 export const toSvg = ({ rules }: Grammar.RailroadJson): string => {
   const diagrams = rules.map(({ diagram, name }) => ({ name, svg: new Railroad.Diagram(item(diagram)).format() }))
   const drawn = diagrams.reduce<{ readonly y: number; readonly parts: ReadonlyArray<Railroad.SvgElement> }>(
-    ({ parts, y }, { name, svg }) => {
-      const title = new Railroad.SvgElement("text", { class: "label", x: 20, y: y + titleHeight }, name)
-      svg.attrs.y = y + titleHeight
-      return { y: y + titleHeight + Number(svg.attrs.height), parts: [...parts, title, svg] }
+    ({ parts, y: yValue }, { name, svg }) => {
+      const title = new Railroad.SvgElement("text", { class: "label", x: 20, y: yValue + titleHeight }, name)
+      svg.attrs.y = yValue + titleHeight
+      return { y: yValue + titleHeight + Number(svg.attrs.height), parts: [...parts, title, svg] }
     },
     { y: 0, parts: [] }
   )

@@ -20,7 +20,7 @@
  *
  * @since 0.1.0
  */
-import * as P from "effect/Predicate"
+import * as Predicate from "effect/Predicate"
 import type { Fail, Input, Slice, State, Token } from "./Input.js"
 import {
   advance,
@@ -123,7 +123,7 @@ export const codePoints = (
   // SAFETY: `CodePointsBrand` is a declared, phantom key, so the marked function is all a `CodePoints` is at runtime
   codePointPredicate(
     name,
-    (c: number): boolean => predicate(c),
+    (code: number): boolean => predicate(code),
     ranges?.map(([from, to]) => [from, to] as const)
   ) as CodePoints
 
@@ -182,15 +182,20 @@ const anyStep = (state: State<Input>): unknown => {
   switch (state.inputKind) {
     case 0: {
       // SAFETY: `inputKind` 0 is set only for a string input
-      const s = state.input as string
+      const input = state.input as string
       if (splitSurrogate(state, pos)) return state.incomplete(1, expectedAny)
-      const c = s.charCodeAt(pos)
-      if (c >= 0xd800 && c <= 0xdbff && pos + 1 < s.length && (s.charCodeAt(pos + 1) & 0xfc00) === 0xdc00) {
+      const code = input.charCodeAt(pos)
+      if (
+        code >= 0xd800 &&
+        code <= 0xdbff &&
+        pos + 1 < input.length &&
+        (input.charCodeAt(pos + 1) & 0xfc00) === 0xdc00
+      ) {
         state.pos = pos + 2
-        return s.slice(pos, pos + 2)
+        return input.slice(pos, pos + 2)
       }
       state.pos = pos + 1
-      return s[pos]
+      return input[pos]
     }
     case 1:
       state.pos = pos + 1
@@ -274,16 +279,17 @@ export const literalImpl = (lit: Input, caseless: boolean): Parser<any, never, n
   const expected = [caseless ? `${description} (case insensitive)` : description]
   // A string literal may also be matched against byte input (as UTF-8)
   let asBytes: Uint8Array | undefined
-  const literalKind = P.isString(lit) ? 0 : lit instanceof Uint8Array ? 1 : 2
+  const literalKind = Predicate.isString(lit) ? 0 : lit instanceof Uint8Array ? 1 : 2
   return described(
     (state: State<Input>) => {
       const pos = state.pos
       // SAFETY: `literalKind` 0 is set only for a string literal
-      const l = literalKind === 0 && state.inputKind === 1 ? (asBytes ??= new TextEncoder().encode(lit as string)) : lit
-      const len = l.length
-      const r = matchLiteral(state, l, caseless)
-      if (r === -1) return state.backtrack("Literal", expected)
-      if (r === -2) {
+      const currentLit =
+        literalKind === 0 && state.inputKind === 1 ? (asBytes ??= new TextEncoder().encode(lit as string)) : lit
+      const len = currentLit.length
+      const matchLiteralValue = matchLiteral(state, currentLit, caseless)
+      if (matchLiteralValue === -1) return state.backtrack("Literal", expected)
+      if (matchLiteralValue === -2) {
         if (state.partial) return state.incomplete(len - (state.end - pos), expected)
         return state.backtrack("Literal", expected)
       }
@@ -314,17 +320,17 @@ export const literalImpl = (lit: Input, caseless: boolean): Parser<any, never, n
 export const oneOf = <I extends Input = string>(
   set: TokenSet<I>
 ): Parser<Token<NoInfer<I>>, never, never, NoInfer<I>> => {
-  const m = compileAny(set)
-  const expected = [m.description]
+  const anyMatcher = compileAny(set)
+  const expected = [anyMatcher.description]
   return described(
     (state) => {
-      const t = nextIf(state, m, false)
-      if (t === End) return state.eoi("OneOf", expected, 1)
-      if (t === NoMatch) return state.backtrack("OneOf", expected)
+      const target = nextIf(state, anyMatcher, false)
+      if (target === End) return state.eoi("OneOf", expected, 1)
+      if (target === NoMatch) return state.backtrack("OneOf", expected)
       // SAFETY: past `End` and `NoMatch`, `nextIf` returns the token it consumed from the parser's input `I`
-      return t as Token<I>
+      return target as Token<I>
     },
-    m.description,
+    anyMatcher.description,
     { _tag: "OneOf", set, negate: false, encoding: undefined }
   )
 }
@@ -339,15 +345,15 @@ export const oneOf = <I extends Input = string>(
 export const noneOf = <I extends Input = string>(
   set: TokenSet<I>
 ): Parser<Token<NoInfer<I>>, never, never, NoInfer<I>> => {
-  const m = compileAny(set)
-  const expected = [`anything but ${m.description}`]
+  const anyMatcher = compileAny(set)
+  const expected = [`anything but ${anyMatcher.description}`]
   return described(
     (state) => {
-      const t = nextIf(state, m, true)
-      if (t === End) return state.eoi("NoneOf", expected, 1)
-      if (t === NoMatch) return state.backtrack("NoneOf", expected)
+      const target = nextIf(state, anyMatcher, true)
+      if (target === End) return state.eoi("NoneOf", expected, 1)
+      if (target === NoMatch) return state.backtrack("NoneOf", expected)
       // SAFETY: past `End` and `NoMatch`, `nextIf` returns the token it consumed from the parser's input `I`
-      return t as Token<I>
+      return target as Token<I>
     },
     expected[0],
     { _tag: "OneOf", set, negate: true, encoding: undefined }
@@ -385,24 +391,24 @@ export const take = <I extends Input = string>(count: number): Parser<Slice<NoIn
   )
 }
 
-const normalize = (r: Range | undefined): [number, number] => {
-  const { max, min } = bounds(r)
+const normalize = (result: Range | undefined): [number, number] => {
+  const { max, min } = bounds(result)
   return [min, max]
 }
 
 /** @internal */
 export const takeWhileImpl = <I extends Input>(
   set: unknown,
-  r: Range | undefined,
+  result: Range | undefined,
   negate: boolean,
   name: string,
   description?: string,
   kind: ErrorKind = "TakeWhile",
   hint = false
 ): Parser<Slice<NoInfer<I>>, never, never, NoInfer<I>> => {
-  const m = compileAny(set)
-  const [min, max] = normalize(r)
-  const expected = [description ?? (negate ? `anything but ${m.description}` : m.description)]
+  const anyMatcher = compileAny(set)
+  const [min, max] = normalize(result)
+  const expected = [description ?? (negate ? `anything but ${anyMatcher.description}` : anyMatcher.description)]
   const key = new Key()
   /** Ends a scan entered at `start` that passed `count` tokens, up to `offset`. */
   const finish = (
@@ -436,7 +442,7 @@ export const takeWhileImpl = <I extends Input>(
     const resumed = checkpoint !== undefined && checkpoint.pos <= state.end
     const done = resumed ? checkpoint.count : 0
     if (resumed) state.pos = checkpoint.pos
-    const { count, hitEnd, offset } = scan(state, m, negate, max - done)
+    const { count, hitEnd, offset } = scan(state, anyMatcher, negate, max - done)
     state.pos = start
     return finish(state, start, offset, done + count, hitEnd, resumed)
   }
@@ -445,7 +451,7 @@ export const takeWhileImpl = <I extends Input>(
       const start = state.pos
       // Apart from the plain scan below, which V8 inlines only while this step stays small
       if (Resume.mayResume(state, start)) return resume(state, start)
-      const { count, hitEnd, offset } = scan(state, m, negate, max)
+      const { count, hitEnd, offset } = scan(state, anyMatcher, negate, max)
       if (hitEnd && state.partial) return finish(state, start, offset, count, true, false)
       if (count < min) return state.backtrack(kind, expected, offset)
       // More matching tokens would have been accepted where we stopped
@@ -519,17 +525,17 @@ export interface TakeUntilFn {
  * @since 0.1.0
  * @category slices
  */
-export const takeUntil: TakeUntilFn = (lit: Input, r?: Range): Parser<any, never, never, any> => {
+export const takeUntil: TakeUntilFn = (lit: Input, result?: Range): Parser<any, never, never, any> => {
   const key = new Key()
   return untilParser(
     (state, from) => indexOf(state, lit, from),
     // A string literal is up to three bytes per unit of UTF-8
-    (state) => lit.length * (P.isString(lit) && state.inputKind === 1 ? 3 : 1),
+    (state) => lit.length * (Predicate.isString(lit) && state.inputKind === 1 ? 3 : 1),
     lit.length,
     [describeLiteral(lit)],
-    r,
+    result,
     "takeUntil",
-    { _tag: "TakeUntil", literal: lit, ...bounds(r), encoding: undefined, key },
+    { _tag: "TakeUntil", literal: lit, ...bounds(result), encoding: undefined, key },
     key
   )
 }
@@ -548,12 +554,12 @@ const untilParser = (
   read: (state: State<Input>) => number,
   longest: number,
   expected: ReadonlyArray<string>,
-  r: Range | undefined,
+  result: Range | undefined,
   name: string,
   node: Parameters<typeof described>[2],
   key: Key
 ): Parser<any, never, never, any> => {
-  const [min, max] = normalize(r)
+  const [min, max] = normalize(result)
   const overlap = Math.max(0, longest - 1)
   return described(
     (state: State<Input>) => {
@@ -617,7 +623,7 @@ export interface TakeUntilAnyFn {
  */
 export const takeUntilAny: TakeUntilAnyFn = (
   literals: ReadonlyArray<Input>,
-  r?: Range
+  result?: Range
 ): Parser<any, never, never, any> => {
   const longest = Math.max(0, ...literals.map((lit) => lit.length))
   const key = new Key()
@@ -627,9 +633,9 @@ export const takeUntilAny: TakeUntilAnyFn = (
     (state) => longest * (state.inputKind === 1 ? 3 : 1),
     longest,
     literals.map(describeLiteral),
-    r,
+    result,
     "takeUntilAny",
-    { _tag: "TakeUntilAny", literals, ...bounds(r), encoding: undefined, key },
+    { _tag: "TakeUntilAny", literals, ...bounds(result), encoding: undefined, key },
     key
   )
 }

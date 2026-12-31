@@ -7,42 +7,43 @@
  */
 const FAIL = undefined
 
-let s = ""
-let p = 0
+let text = ""
+let point = 0
 
 const ws = () => {
-  let c = s.charCodeAt(p)
-  while (c === 32 || c === 10 || c === 13 || c === 9) c = s.charCodeAt(++p)
+  let code = text.charCodeAt(point)
+  while (code === 32 || code === 10 || code === 13 || code === 9) code = text.charCodeAt(++point)
 }
 
-const isHex = (c: number) => (c >= 48 && c <= 57) || (c >= 65 && c <= 70) || (c >= 97 && c <= 102)
+const isHex = (code: number) => (code >= 48 && code <= 57) || (code >= 65 && code <= 70) || (code >= 97 && code <= 102)
 
 const hex4 = (): number => {
-  if (p + 4 > s.length) return -1
-  for (let i = 0; i < 4; i++) if (!isHex(s.charCodeAt(p + i))) return -1
-  const v = parseInt(s.slice(p, p + 4), 16)
-  p += 4
-  return v
+  if (point + 4 > text.length) return -1
+  for (let index = 0; index < 4; index++) if (!isHex(text.charCodeAt(point + index))) return -1
+  const int = parseInt(text.slice(point, point + 4), 16)
+  point += 4
+  return int
 }
 
 const string = (): string | undefined => {
   // at the opening quote
-  p++
+  point++
   let out = ""
   while (true) {
-    const start = p
-    let c = s.charCodeAt(p)
-    while (p < s.length && c !== 34 && c !== 92 && c >= 32) c = s.charCodeAt(++p)
-    if (p > start) out += s.slice(start, p)
-    if (p >= s.length) return FAIL
-    if (c === 34) {
-      p++
+    const start = point
+    let firstCode = text.charCodeAt(point)
+    while (point < text.length && firstCode !== 34 && firstCode !== 92 && firstCode >= 32)
+      firstCode = text.charCodeAt(++point)
+    if (point > start) out += text.slice(start, point)
+    if (point >= text.length) return FAIL
+    if (firstCode === 34) {
+      point++
       return out
     }
-    if (c !== 92) return FAIL
-    p++
-    const e = s.charCodeAt(p++)
-    switch (e) {
+    if (firstCode !== 92) return FAIL
+    point++
+    const secondCode = text.charCodeAt(point++)
+    switch (secondCode) {
       case 34:
         out += '"'
         break
@@ -71,8 +72,8 @@ const string = (): string | undefined => {
         const hi = hex4()
         if (hi < 0) return FAIL
         if (hi >= 0xd800 && hi <= 0xdbff) {
-          if (s.charCodeAt(p) !== 92 || s.charCodeAt(p + 1) !== 117) return FAIL
-          p += 2
+          if (text.charCodeAt(point) !== 92 || text.charCodeAt(point + 1) !== 117) return FAIL
+          point += 2
           const lo = hex4()
           if (lo < 0xdc00 || lo > 0xdfff) return FAIL
           out += String.fromCharCode(hi, lo)
@@ -88,115 +89,115 @@ const string = (): string | undefined => {
 }
 
 const digits = () => {
-  const start = p
-  let c = s.charCodeAt(p)
-  while (c >= 48 && c <= 57) c = s.charCodeAt(++p)
-  return p > start
+  const start = point
+  let code = text.charCodeAt(point)
+  while (code >= 48 && code <= 57) code = text.charCodeAt(++point)
+  return point > start
 }
 
 const number = (): number | undefined => {
-  const start = p
-  let c = s.charCodeAt(p)
-  if (c === 43 || c === 45) c = s.charCodeAt(++p)
-  if (c === 46) {
-    p++
+  const start = point
+  let code = text.charCodeAt(point)
+  if (code === 43 || code === 45) code = text.charCodeAt(++point)
+  if (code === 46) {
+    point++
     if (!digits()) return FAIL
   } else {
     if (!digits()) return FAIL
-    if (s.charCodeAt(p) === 46) {
-      p++
+    if (text.charCodeAt(point) === 46) {
+      point++
       digits()
     }
   }
-  c = s.charCodeAt(p)
-  if (c === 101 || c === 69) {
-    const save = p
-    c = s.charCodeAt(++p)
-    if (c === 43 || c === 45) p++
-    if (!digits()) p = save
+  code = text.charCodeAt(point)
+  if (code === 101 || code === 69) {
+    const save = point
+    code = text.charCodeAt(++point)
+    if (code === 43 || code === 45) point++
+    if (!digits()) point = save
   }
-  const n = Number(s.slice(start, p))
-  return Number.isFinite(n) ? n : FAIL
+  const count = Number(text.slice(start, point))
+  return Number.isFinite(count) ? count : FAIL
 }
 
 const value = (): unknown => {
-  let v: unknown
-  switch (s.charCodeAt(p)) {
+  let innerValue: unknown
+  switch (text.charCodeAt(point)) {
     case 110:
-      if (!s.startsWith("null", p)) return FAIL
-      p += 4
-      v = null
+      if (!text.startsWith("null", point)) return FAIL
+      point += 4
+      innerValue = null
       break
     case 116:
-      if (!s.startsWith("true", p)) return FAIL
-      p += 4
-      v = true
+      if (!text.startsWith("true", point)) return FAIL
+      point += 4
+      innerValue = true
       break
     case 102:
-      if (!s.startsWith("false", p)) return FAIL
-      p += 5
-      v = false
+      if (!text.startsWith("false", point)) return FAIL
+      point += 5
+      innerValue = false
       break
     case 34:
-      v = string()
+      innerValue = string()
       break
     case 91: {
-      p++
+      point++
       ws()
       const out: Array<unknown> = []
-      if (s.charCodeAt(p) !== 93) {
+      if (text.charCodeAt(point) !== 93) {
         while (true) {
-          const x = value()
-          if (x === FAIL) return FAIL
-          out.push(x)
-          if (s.charCodeAt(p) !== 44) break
-          p++
+          const item = value()
+          if (item === FAIL) return FAIL
+          out.push(item)
+          if (text.charCodeAt(point) !== 44) break
+          point++
           ws()
         }
       }
-      if (s.charCodeAt(p) !== 93) return FAIL
-      p++
-      v = out
+      if (text.charCodeAt(point) !== 93) return FAIL
+      point++
+      innerValue = out
       break
     }
     case 123: {
-      p++
+      point++
       ws()
       const out: Record<string, unknown> = {}
-      if (s.charCodeAt(p) === 34) {
+      if (text.charCodeAt(point) === 34) {
         while (true) {
-          const k = string()
-          if (k === FAIL) return FAIL
+          const stringText = string()
+          if (stringText === FAIL) return FAIL
           ws()
-          if (s.charCodeAt(p) !== 58) return FAIL
-          p++
+          if (text.charCodeAt(point) !== 58) return FAIL
+          point++
           ws()
-          const x = value()
-          if (x === FAIL) return FAIL
-          out[k] = x
-          if (s.charCodeAt(p) !== 44) break
-          p++
+          const item = value()
+          if (item === FAIL) return FAIL
+          out[stringText] = item
+          if (text.charCodeAt(point) !== 44) break
+          point++
           ws()
-          if (s.charCodeAt(p) !== 34) return FAIL
+          if (text.charCodeAt(point) !== 34) return FAIL
         }
       }
-      if (s.charCodeAt(p) !== 125) return FAIL
-      p++
-      v = out
+      if (text.charCodeAt(point) !== 125) return FAIL
+      point++
+      innerValue = out
       break
     }
     default:
-      v = number()
+      innerValue = number()
   }
-  if (v === FAIL) return FAIL
+  if (innerValue === FAIL) return FAIL
   ws()
-  return v
+  return innerValue
 }
 
 export const parseFused = (input: string): unknown => {
-  s = input
-  p = 0
+  text = input
+  point = 0
   ws()
-  const v = value()
-  return p === s.length ? v : FAIL
+  const innerValue = value()
+  return point === text.length ? innerValue : FAIL
 }

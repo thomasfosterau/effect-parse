@@ -1,4 +1,4 @@
-import * as Arr from "effect/Array"
+import * as Array from "effect/Array"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { assert, describe, expect, it } from "@effect/vitest"
@@ -6,7 +6,7 @@ import { Ascii, Encoding, Lexer, ParseError, Parser, Token } from "../src/index.
 import { fields, type Outline, outline, python, scn, showStatement } from "./layouts.js"
 import { expectFailure, expectSuccess, peek, some } from "./utils.js"
 
-const encode = (s: string) => new TextEncoder().encode(s)
+const encode = (text: string) => new TextEncoder().encode(text)
 
 /** The `IncorrectIndent` a parser fails with, as `[ordering, reference, actual]`, and where. */
 const misindented = <A>(parser: Parser.Parser<A, unknown>, input: string) => {
@@ -34,8 +34,8 @@ describe("space", () => {
 
   it("fails at the end of the input when a comment is never closed", () => {
     const nested = Lexer.blockComment("/*", "*/", { nested: true })
-    ;[sc, nested].forEach((p) => {
-      const error = expectFailure(Parser.alt(p, Token.literal("/*")), "/* a")
+    ;[sc, nested].forEach((parser) => {
+      const error = expectFailure(Parser.alt(parser, Token.literal("/*")), "/* a")
       expect([error.offset, error.mode, error.expected]).toEqual([4, "Cut", ['"*/"']])
     })
     expect(expectFailure(nested, "/* /* */").offset).toBe(8)
@@ -77,24 +77,26 @@ describe("signed", () => {
 describe("column", () => {
   it("agrees with ParseError.lineColumn at every offset, visited in any order", () => {
     const input = "aé\n\t😀 b\n\n  \ud800c\r\nd"
-    const offsets = Array.from({ length: input.length + 1 }, (_, i) => i).filter((i) => i !== input.indexOf("😀") + 1)
+    const offsets = globalThis.Array.from({ length: input.length + 1 }, (_, index) => index).filter(
+      (index) => index !== input.indexOf("😀") + 1
+    )
     const at = (offset: number) =>
       Parser.preceded(
         Token.take(0),
-        Parser.make((s) => ((s.pos = offset), undefined))
+        Parser.make((state) => ((state.pos = offset), undefined))
       )
     const backwards = Parser.make((state) => {
       const visit = (offset: number) => {
         state.pos = offset
         return Lexer.column.step(state)
       }
-      return [offsets.map(visit), Arr.reverse(Arr.reverse(offsets).map(visit))]
+      return [offsets.map(visit), Array.reverse(Array.reverse(offsets).map(visit))]
     })
     const expected = offsets.map((offset) => ParseError.lineColumn(input, offset).column)
     expect(Parser.parsePeek(backwards, input)).toMatchObject({ success: [input, [expected, expected]] })
-    offsets.forEach((offset, i) => {
+    offsets.forEach((offset, index) => {
       expect(Parser.parsePeek(Parser.preceded(at(offset), Lexer.column), input)).toMatchObject({
-        success: [input.slice(offset), expected[i]]
+        success: [input.slice(offset), expected[index]]
       })
     })
   })
@@ -134,7 +136,7 @@ describe("indentGuard", () => {
 })
 
 const show = (items: ReadonlyArray<Outline>): string =>
-  items.map(({ items, text }) => (Arr.isReadonlyArrayNonEmpty(items) ? `${text}(${show(items)})` : text)).join(" ")
+  items.map(({ items, text }) => (Array.isReadonlyArrayNonEmpty(items) ? `${text}(${show(items)})` : text)).join(" ")
 
 describe("indentBlock", () => {
   const parsed = (input: string) => show(Parser.parseSync(outline, input))

@@ -18,7 +18,7 @@
  *   prints each case against the saved ones, for a before and after.
  */
 import * as fs from "node:fs"
-import * as Arr from "effect/Array"
+import * as Array from "effect/Array"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Order from "effect/Order"
@@ -73,11 +73,11 @@ const grammar = <I extends Input.Input>(
   items: number
 ): void => {
   for (const backend of backends) {
-    const p = make()
+    const parser = make()
     // `named` copies the parser, so that shared parsers are not compiled for the other backends
     const own = Parser.named(
-      p,
-      Option.getOrElse(p.name, () => name)
+      parser,
+      Option.getOrElse(parser.name, () => name)
     )
     if (backend !== "interpreted") Compiler[backend](own)
     add(`${name} / ${backend}`, items, () => {
@@ -88,49 +88,49 @@ const grammar = <I extends Input.Input>(
 }
 
 // SAFETY: the parser and its input agree on `I`, which `Source` hides from inference
-const parseAny = <I extends Input.Input>(p: Parser.Parser<any, any, never, I>, input: I) =>
-  Parser.parse(p as Parser.Parser<any, any, never, any>, input)
+const parseAny = <I extends Input.Input>(parser: Parser.Parser<any, any, never, I>, input: I) =>
+  Parser.parse(parser as Parser.Parser<any, any, never, any>, input)
 
 /** `repeat` without its array of results, so that a token's own cost shows. */
-const each = <I extends Input.Input>(p: Parser.Parser<any, any, never, I>): Parser.Parser<number, any, never, I> =>
-  Parser.fold(p, { init: () => 0, f: (n) => n + 1 })
+const each = <I extends Input.Input>(parser: Parser.Parser<any, any, never, I>): Parser.Parser<number, any, never, I> =>
+  Parser.fold(parser, { init: () => 0, f: (count) => count + 1 })
 
-const n = 4000
-const lines = (line: (i: number) => string, count = n): string =>
-  Array.from({ length: count }, (_, i) => line(i)).join("")
-const encode = (s: string) => new TextEncoder().encode(s)
+const total = 4000
+const lines = (line: (i: number) => string, count = total): string =>
+  globalThis.Array.from({ length: count }, (_, index) => line(index)).join("")
+const encode = (text: string) => new TextEncoder().encode(text)
 
 // ---- tokens -----------------------------------------------------------------
 
-const words = lines((i) => `word${i % 100} `)
+const words = lines((index) => `word${index % 100} `)
 const wordsUtf8 = encode(words)
 const alnum = [Token.range("a", "z"), Token.range("0", "9")]
-grammar("token literal", () => each(Token.literal("ab,")), "ab,".repeat(n), n)
-grammar("token caseless", () => each(Ascii.caseless("ab,")), "aB,".repeat(n), n)
-grammar("token any", () => each(Token.any), "abcd".repeat(n / 4), n)
-grammar("token oneOf set", () => each(Token.oneOf("abcd")), "abcd".repeat(n / 4), n)
-grammar("token oneOf ranges", () => each(Token.oneOf(alnum)), "ab1d".repeat(n / 4), n)
-grammar("token take", () => each(Token.take(4)), "abcd".repeat(n), n)
+grammar("token literal", () => each(Token.literal("ab,")), "ab,".repeat(total), total)
+grammar("token caseless", () => each(Ascii.caseless("ab,")), "aB,".repeat(total), total)
+grammar("token any", () => each(Token.any), "abcd".repeat(total / 4), total)
+grammar("token oneOf set", () => each(Token.oneOf("abcd")), "abcd".repeat(total / 4), total)
+grammar("token oneOf ranges", () => each(Token.oneOf(alnum)), "ab1d".repeat(total / 4), total)
+grammar("token take", () => each(Token.take(4)), "abcd".repeat(total), total)
 grammar(
   "token takeWhile ranges",
   () => each(Parser.terminated(Token.takeWhile(alnum, { min: 1 }), Token.literal(" "))),
   words,
-  n
+  total
 )
 grammar(
   "token takeWhile predicate",
   () =>
     each(
       Parser.terminated(
-        Token.takeWhile((c: string) => c !== " "),
+        Token.takeWhile((character: string) => character !== " "),
         Token.literal(" ")
       )
     ),
   words,
-  n
+  total
 )
-grammar("token takeTill", () => each(Parser.terminated(Token.takeTill(" \n"), Token.literal(" "))), words, n)
-grammar("token takeUntil", () => each(Parser.terminated(Token.takeUntil(" "), Token.literal(" "))), words, n)
+grammar("token takeTill", () => each(Parser.terminated(Token.takeTill(" \n"), Token.literal(" "))), words, total)
+grammar("token takeUntil", () => each(Parser.terminated(Token.takeUntil(" "), Token.literal(" "))), words, total)
 grammar(
   "token takeWhile bytes",
   () =>
@@ -141,7 +141,7 @@ grammar(
       )
     ),
   wordsUtf8,
-  n
+  total
 )
 const paragraph = "x".repeat(2000)
 grammar(
@@ -153,74 +153,108 @@ grammar(
 
 // ---- combinators ------------------------------------------------------------
 
-const a = Token.literal("a")
-const b = Token.literal("b")
-const letters = ["a", "b", "c", "d", "e", "f", "g", "h"].map((c) => Token.literal(c))
-grammar("combinator repeat", () => Parser.repeat(a), "a".repeat(n), n)
-grammar("combinator separated", () => Parser.separated(a, b), `${"ab".repeat(n)}a`, n)
-grammar("combinator repeatTill", () => Parser.repeatTill(a, b), `${"a".repeat(n)}b`, n)
-grammar("combinator seq 2", () => each(Parser.seq(a, b)), "ab".repeat(n), n)
-grammar("combinator seq 6", () => each(Parser.seq(a, b, a, b, a, b)), "ababab".repeat(n), n)
-grammar("combinator struct 3", () => each(Parser.struct({ x: a, y: b, z: a })), "aba".repeat(n), n)
-grammar("combinator alt first", () => each(Parser.alt(...letters)), "a".repeat(n), n)
-grammar("combinator alt last of 8", () => each(Parser.alt(...letters)), "h".repeat(n), n)
+const firstParser = Token.literal("a")
+const secondParser = Token.literal("b")
+const letters = ["a", "b", "c", "d", "e", "f", "g", "h"].map((character) => Token.literal(character))
+grammar("combinator repeat", () => Parser.repeat(firstParser), "a".repeat(total), total)
+grammar("combinator separated", () => Parser.separated(firstParser, secondParser), `${"ab".repeat(total)}a`, total)
+grammar("combinator repeatTill", () => Parser.repeatTill(firstParser, secondParser), `${"a".repeat(total)}b`, total)
+grammar("combinator seq 2", () => each(Parser.seq(firstParser, secondParser)), "ab".repeat(total), total)
+grammar(
+  "combinator seq 6",
+  () => each(Parser.seq(firstParser, secondParser, firstParser, secondParser, firstParser, secondParser)),
+  "ababab".repeat(total),
+  total
+)
+grammar(
+  "combinator struct 3",
+  () => each(Parser.struct({ x: firstParser, y: secondParser, z: firstParser })),
+  "aba".repeat(total),
+  total
+)
+grammar("combinator alt first", () => each(Parser.alt(...letters)), "a".repeat(total), total)
+grammar("combinator alt last of 8", () => each(Parser.alt(...letters)), "h".repeat(total), total)
 grammar(
   "combinator dispatch",
   () => each(Parser.dispatch(Token.any, { a: Parser.succeed(1), b: Parser.succeed(2) })),
-  "ab".repeat(n / 2),
-  n
+  "ab".repeat(total / 2),
+  total
 )
-grammar("combinator opt, absent", () => each(Parser.seq(Parser.opt(b), a)), "a".repeat(n), n)
-grammar("combinator optional, present", () => each(Parser.seq(Parser.optional(b), a)), "ba".repeat(n), n)
-grammar("combinator peek and not", () => each(Parser.seq(Parser.peek(a), Parser.not(b), a)), "a".repeat(n), n)
+grammar(
+  "combinator opt, absent",
+  () => each(Parser.seq(Parser.opt(secondParser), firstParser)),
+  "a".repeat(total),
+  total
+)
+grammar(
+  "combinator optional, present",
+  () => each(Parser.seq(Parser.optional(secondParser), firstParser)),
+  "ba".repeat(total),
+  total
+)
+grammar(
+  "combinator peek and not",
+  () => each(Parser.seq(Parser.peek(firstParser), Parser.not(secondParser), firstParser)),
+  "a".repeat(total),
+  total
+)
 grammar(
   "combinator labels",
-  () => each(Parser.preceded(b, a.pipe(Parser.expected("an a"), Parser.context("letter"), Parser.cut))),
-  "ba".repeat(n),
-  n
+  () =>
+    each(
+      Parser.preceded(secondParser, firstParser.pipe(Parser.expected("an a"), Parser.context("letter"), Parser.cut))
+    ),
+  "ba".repeat(total),
+  total
 )
 grammar(
   "combinator map and filter",
   () =>
     each(
-      a.pipe(
-        Parser.map((s) => s.length),
-        Parser.filter((x) => x > 0)
+      firstParser.pipe(
+        Parser.map((text) => text.length),
+        Parser.filter((xValue) => xValue > 0)
       )
     ),
-  "a".repeat(n),
-  n
+  "a".repeat(total),
+  total
 )
-grammar("combinator withSpan", () => each(Parser.withSpan(a)), "a".repeat(n), n)
-grammar("combinator taken", () => each(Parser.taken(Parser.seq(a, b))), "ab".repeat(n), n)
+grammar("combinator withSpan", () => each(Parser.withSpan(firstParser)), "a".repeat(total), total)
+grammar("combinator taken", () => each(Parser.taken(Parser.seq(firstParser, secondParser))), "ab".repeat(total), total)
 grammar(
   "combinator flatMap",
   () => {
-    const next = { a: b, b: a }
-    return each(Parser.flatMap(Token.oneOf("ab"), (c) => (c === "a" ? next.a : next.b)))
+    const next = { a: secondParser, b: firstParser }
+    return each(Parser.flatMap(Token.oneOf("ab"), (character) => (character === "a" ? next.a : next.b)))
   },
-  "abba".repeat(n / 2),
-  n
+  "abba".repeat(total / 2),
+  total
 )
 grammar(
   "combinator gen",
   () =>
     each(
       Parser.gen(function* () {
-        const x = yield* a
-        const y = yield* b
-        return x + y
+        const firstText = yield* firstParser
+        const secondText = yield* secondParser
+
+        return firstText + secondText
       })
     ),
-  "ab".repeat(n),
-  n
+  "ab".repeat(total),
+  total
 )
-grammar("combinator permutation", () => each(Parser.permutation(a, b, Token.literal("c"))), "cab".repeat(n), n)
+grammar(
+  "combinator permutation",
+  () => each(Parser.permutation(firstParser, secondParser, Token.literal("c"))),
+  "cab".repeat(total),
+  total
+)
 
 // ---- lexemes and layout -----------------------------------------------------
 
 // The same tokens with `Lexer` and written by hand: `Lexer` must cost no more
-const statements = lines((i) => `name${i % 10} = value ; // ${i}\n`)
+const statements = lines((index) => `name${index % 10} = value ; // ${index}\n`)
 const lexemes = (
   lexeme: <A>(p: Parser.Parser<A>) => Parser.Parser<A>,
   symbol: (s: string) => Parser.Parser<string>
@@ -235,7 +269,7 @@ grammar(
     return lexemes(Lexer.lexeme(sc), Lexer.symbol(sc))
   },
   statements,
-  n
+  total
 )
 grammar(
   "lexer lexeme and symbol, by hand",
@@ -243,19 +277,19 @@ grammar(
     const comment = Parser.preceded(Token.literal("//"), Token.takeTill("\n"))
     const sc = Parser.quiet(Parser.asVoid(Parser.repeat(Parser.alt(Ascii.multispace1, comment))))
     return lexemes(
-      (p) => Parser.terminated(p, sc),
-      (s) => Parser.terminated(Token.literal(s), sc)
+      (parser) => Parser.terminated(parser, sc),
+      (text) => Parser.terminated(Token.literal(text), sc)
     )
   },
   statements,
-  n
+  total
 )
 const itemName = Token.takeWhile(alnum, { min: 1 })
 grammar(
   "lexer indentBlock",
   () => each(Lexer.indentBlock(Ascii.multispace0, itemName, itemName)),
-  "header\n  one\n  two\n  three\n".repeat(n / 4),
-  n
+  "header\n  one\n  two\n  three\n".repeat(total / 4),
+  total
 )
 
 // ---- numbers, escapes, expressions ------------------------------------------
@@ -263,26 +297,26 @@ grammar(
 grammar(
   "number decUint",
   () => each(Parser.terminated(Ascii.decUint, Token.literal(","))),
-  lines((i) => `${i * 7},`),
-  n
+  lines((index) => `${index * 7},`),
+  total
 )
 grammar(
   "number decInt",
   () => each(Parser.terminated(Ascii.decInt, Token.literal(","))),
-  lines((i) => `-${i * 7},`),
-  n
+  lines((index) => `-${index * 7},`),
+  total
 )
 grammar(
   "number hexUint",
   () => each(Parser.terminated(Ascii.hexUint, Token.literal(","))),
-  lines((i) => `${(i * 7).toString(16)},`),
-  n
+  lines((index) => `${(index * 7).toString(16)},`),
+  total
 )
 grammar(
   "number float",
   () => each(Parser.terminated(Ascii.float, Token.literal(","))),
-  lines((i) => `${i * 1.25}e1,`),
-  n
+  lines((index) => `${index * 1.25}e1,`),
+  total
 )
 const quoted = () =>
   each(
@@ -295,80 +329,90 @@ const quoted = () =>
 grammar(
   "escaped, none",
   quoted,
-  lines((i) => `"some text ${i % 100}"`),
-  n
+  lines((index) => `"some text ${index % 100}"`),
+  total
 )
 grammar(
   "escaped, some",
   quoted,
-  lines((i) => `"some\\ntext \\"${i % 100}\\""`),
-  n
+  lines((index) => `"some\\ntext \\"${index % 100}\\""`),
+  total
 )
 grammar(
   "line tillLineEnding",
   () => each(Parser.terminated(Ascii.tillLineEnding, Ascii.lineEnding)),
-  lines((i) => `a line ${i}\n`),
-  n
+  lines((index) => `a line ${index}\n`),
+  total
 )
-grammar("expression separatedFoldl1", () => evaluate, `1${lines((i) => ` + ${i % 9} * (2 - ${i % 7})`, n / 4)}`, n / 4)
-grammar("expression Pratt", () => ast, `1${lines((i) => ` + ${i % 9} * (2 - ${i % 7})`, n / 4)}`, n / 4)
+grammar(
+  "expression separatedFoldl1",
+  () => evaluate,
+  `1${lines((index) => ` + ${index % 9} * (2 - ${index % 7})`, total / 4)}`,
+  total / 4
+)
+grammar(
+  "expression Pratt",
+  () => ast,
+  `1${lines((index) => ` + ${index % 9} * (2 - ${index % 7})`, total / 4)}`,
+  total / 4
+)
 grammar(
   "expression Pratt postfix",
   () =>
     Expression.make({
       operand: Ascii.decUint,
       operators: [
-        Expression.postfix(Token.literal("!"), 4, (x: number) => x + 1),
-        Expression.infixRight(Token.literal("^"), 3, (x: number, _, y: number) => (x + y) % 97)
+        Expression.postfix(Token.literal("!"), 4, (xValue: number) => xValue + 1),
+        Expression.infixRight(Token.literal("^"), 3, (xValue: number, _, yValue: number) => (xValue + yValue) % 97)
       ]
     }),
-  `1${lines((i) => `^${i % 9}!`, n / 4)}`,
-  n / 4
+  `1${lines((index) => `^${index % 9}!`, total / 4)}`,
+  total / 4
 )
 
 // ---- text -------------------------------------------------------------------
 
-const prose = lines((i) => (i % 3 === 0 ? "élan " : i % 3 === 1 ? "word " : "項目 "))
+const prose = lines((index) => (index % 3 === 0 ? "élan " : index % 3 === 1 ? "word " : "項目 "))
 const textGrammar =
-  <I extends string | Uint8Array>(T: Text.TextParsers<I>) =>
+  <I extends string | Uint8Array>(textParsers: Text.TextParsers<I>) =>
   () =>
-    each(Parser.terminated(T.takeWhile(Text.isAlphabetic, { min: 1 }), T.literal(" ")))
-grammar("text words, string", textGrammar(Text.string), prose, n)
-grammar("text words, utf8", textGrammar(Text.utf8), encode(prose), n)
-grammar("text words, utf16le", textGrammar(Text.utf16le), Encoding.utf16le.encode(prose), n)
-grammar("text ASCII words, utf8", textGrammar(Text.utf8), encode(words.replaceAll(/\d+/g, "")), n)
-grammar("text any, utf8", () => each(Text.utf8.any), encode("aé項b".repeat(n / 4)), n)
+    each(Parser.terminated(textParsers.takeWhile(Text.isAlphabetic, { min: 1 }), textParsers.literal(" ")))
+grammar("text words, string", textGrammar(Text.string), prose, total)
+grammar("text words, utf8", textGrammar(Text.utf8), encode(prose), total)
+grammar("text words, utf16le", textGrammar(Text.utf16le), Encoding.utf16le.encode(prose), total)
+grammar("text ASCII words, utf8", textGrammar(Text.utf8), encode(words.replaceAll(/\d+/g, "")), total)
+grammar("text any, utf8", () => each(Text.utf8.any), encode("aé項b".repeat(total / 4)), total)
 grammar(
   "text float, utf8",
   () => each(Parser.terminated(Text.utf8.float, Text.utf8.literal(","))),
-  encode(lines((i) => `${i * 1.25},`)),
-  n
+  encode(lines((index) => `${index * 1.25},`)),
+  total
 )
 
 // ---- binary and bits --------------------------------------------------------
 
-const bytes = Uint8Array.from({ length: 16 * n }, (_, i) => (i * 31) & 0x7f)
-grammar("binary u8", () => each(Binary.u8), bytes.subarray(0, n), n)
-grammar("binary beU32", () => each(Binary.beU32), bytes.subarray(0, 4 * n), n)
-grammar("binary leF64", () => each(Binary.leF64), bytes.subarray(0, 8 * n), n)
-grammar("binary beU64", () => each(Binary.beU64), bytes.subarray(0, 8 * n), n)
+const bytes = Uint8Array.from({ length: 16 * total }, (_, index) => (index * 31) & 0x7f)
+grammar("binary u8", () => each(Binary.u8), bytes.subarray(0, total), total)
+grammar("binary beU32", () => each(Binary.beU32), bytes.subarray(0, 4 * total), total)
+grammar("binary leF64", () => each(Binary.leF64), bytes.subarray(0, 8 * total), total)
+grammar("binary beU64", () => each(Binary.beU64), bytes.subarray(0, 8 * total), total)
 grammar(
   "binary lengthTake",
   () => each(Binary.lengthTake(Binary.u8)),
-  new Uint8Array(5 * n).map((_, i) => (i % 5 === 0 ? 4 : i & 0xff)),
-  n
+  new Uint8Array(5 * total).map((_, index) => (index % 5 === 0 ? 4 : index & 0xff)),
+  total
 )
 grammar(
   "binary record",
   () => each(Parser.struct({ id: Binary.beU16, flags: Binary.u8, size: Binary.leU32, at: Binary.beF64 })),
-  bytes.subarray(0, 15 * n),
-  n
+  bytes.subarray(0, 15 * total),
+  total
 )
 grammar(
   "bits header",
   () => each(Bits.bits(Parser.seq(Bits.take(4), Bits.take(4), Bits.bool, Bits.take(15)))),
-  bytes.subarray(0, 3 * n),
-  n
+  bytes.subarray(0, 3 * total),
+  total
 )
 
 // ---- token arrays -----------------------------------------------------------
@@ -376,17 +420,22 @@ grammar(
 interface Tok {
   readonly kind: string
 }
-const toks: ReadonlyArray<Tok> = Array.from({ length: 2 * n }, (_, i) => ({ kind: i % 2 === 0 ? "name" : "=" }))
-const kind = (k: string) => Token.oneOf<ReadonlyArray<Tok>>((t) => t.kind === k)
-grammar<ReadonlyArray<Tok>>("array tokens", () => each(Parser.seq(kind("name"), kind("="))), toks, n)
+const toks: ReadonlyArray<Tok> = globalThis.Array.from({ length: 2 * total }, (_, index) => ({
+  kind: index % 2 === 0 ? "name" : "="
+}))
+const kind = (key: string) => Token.oneOf<ReadonlyArray<Tok>>((tok) => tok.kind === key)
+grammar<ReadonlyArray<Tok>>("array tokens", () => each(Parser.seq(kind("name"), kind("="))), toks, total)
 
 // ---- whole grammars ---------------------------------------------------------
 
 const doc = JSON.stringify(records(100), null, 2)
 grammar("grammar JSON", () => json, doc, doc.length)
-const iniDoc = lines((i) => (i % 10 === 0 ? `[section${i}]\n` : `key${i} = value ${i} ; note\n`), 1000)
+const iniDoc = lines(
+  (index) => (index % 10 === 0 ? `[section${index}]\n` : `key${index} = value ${index} ; note\n`),
+  1000
+)
 grammar("grammar INI", () => ini, iniDoc, iniDoc.length)
-const http = encode(`GET /index.html HTTP/1.1\r\n${lines((i) => `X-Header-${i}: value ${i}\r\n`, 40)}\r\n`)
+const http = encode(`GET /index.html HTTP/1.1\r\n${lines((index) => `X-Header-${index}: value ${index}\r\n`, 40)}\r\n`)
 grammar("grammar HTTP", () => each(request), encode(new TextDecoder().decode(http).repeat(10)), 10 * http.length)
 
 // ---- schemas ----------------------------------------------------------------
@@ -396,37 +445,37 @@ const point = ParserSchema.toParser(Point)
 grammar(
   "schema derived",
   () => each(Parser.terminated(point, Token.literal(";"))),
-  lines((i) => `${i},${i * 2};`),
-  n
+  lines((index) => `${index},${index * 2};`),
+  total
 )
 const printPoint = ParserSchema.toPrinter(Point)
-add("schema print", n, () => {
-  for (let i = 0; i < n; i++) printPoint([i, i * 2])
+add("schema print", total, () => {
+  for (let index = 0; index < total; index++) printPoint([index, index * 2])
 })
 
 // ---- runners: one small parse per run ---------------------------------------
 
 const pair = () => Parser.separatedPair(Ascii.decUint, Token.literal(","), Ascii.decUint)
 for (const backend of backends) {
-  const p = Parser.named(pair(), "pair")
-  if (backend !== "interpreted") Compiler[backend](p)
+  const parser = Parser.named(pair(), "pair")
+  if (backend !== "interpreted") Compiler[backend](parser)
   const loop = (name: string, run: () => void) =>
-    add(`runner ${name} / ${backend}`, n, () => {
-      for (let i = 0; i < n; i++) run()
+    add(`runner ${name} / ${backend}`, total, () => {
+      for (let index = 0; index < total; index++) run()
     })
-  loop("parse", () => Parser.parse(p, "12,34"))
-  loop("parsePartial", () => Parser.parsePartial(p, "12,34 "))
-  loop("parse, failing", () => Parser.parse(p, "12;34"))
+  loop("parse", () => Parser.parse(parser, "12,34"))
+  loop("parsePartial", () => Parser.parsePartial(parser, "12,34 "))
+  loop("parse, failing", () => Parser.parse(parser, "12;34"))
   loop("parse, failing, message", () => {
-    const r = Parser.parse(p, "12;34")
-    return Result.isFailure(r) ? r.failure.message : ""
+    const result = Parser.parse(parser, "12;34")
+    return Result.isFailure(result) ? result.failure.message : ""
   })
   const state = new Input.State("12,34")
-  loop("run on one state", () => Parser.run(p, state.reset(0)))
+  loop("run on one state", () => Parser.run(parser, state.reset(0)))
 }
-add("runner parseEffect", n, () => {
-  const p = pair()
-  for (let i = 0; i < n; i++) Effect.runSync(Parser.parseEffect(p, "12,34"))
+add("runner parseEffect", total, () => {
+  const parser = pair()
+  for (let index = 0; index < total; index++) Effect.runSync(Parser.parseEffect(parser, "12,34"))
 })
 
 // ---- building and compiling a grammar ---------------------------------------
@@ -444,20 +493,20 @@ const build = () => {
 }
 for (const backend of backends) {
   add(`build and first parse / ${backend}`, 10, () => {
-    for (let i = 0; i < 10; i++) {
-      const p = build()
-      if (backend !== "interpreted") Compiler[backend](p)
-      Parser.parseSync(p, "a = 1\n")
+    for (let index = 0; index < 10; index++) {
+      const parser = build()
+      if (backend !== "interpreted") Compiler[backend](parser)
+      Parser.parseSync(parser, "a = 1\n")
     }
   })
 }
 
 // ---- streams ----------------------------------------------------------------
 
-const rowText = lines((i) => `${i},name ${i},${i * 3}\n`, 1000)
-const chunksOf = (s: string, size: number): Array<string> => {
+const rowText = lines((index) => `${index},name ${index},${index * 3}\n`, 1000)
+const chunksOf = (text: string, size: number): Array<string> => {
   const out: Array<string> = []
-  for (let i = 0; i < s.length; i += size) out.push(s.slice(i, i + size))
+  for (let index = 0; index < text.length; index += size) out.push(text.slice(index, index + size))
   return out
 }
 const row = () => Parser.terminated(Parser.separated(Token.takeTill(",\n"), Token.literal(",")), Token.literal("\n"))
@@ -497,12 +546,12 @@ add("syntax descendants", 1, () => {
 const args = process.argv.slice(2)
 const option = (name: string): Option.Option<string> =>
   Option.map(
-    Arr.findFirst(args, (arg) => arg.startsWith(`--${name}=`)),
+    Array.findFirst(args, (arg) => arg.startsWith(`--${name}=`)),
     (arg) => arg.slice(name.length + 3)
   )
 const filter = args.find((arg) => !arg.startsWith("--")) ?? ""
 const rounds = Number(Option.getOrElse(option("rounds"), () => "60"))
-const picked = cases.filter((c) => c.name.includes(filter))
+const picked = cases.filter((current) => current.name.includes(filter))
 
 interface Figures {
   /** The best time of one run, in nanoseconds per item. */
@@ -511,39 +560,39 @@ interface Figures {
   readonly bytes: number
 }
 
-const best = new Map<Case, number>(picked.map((c) => [c, Infinity]))
-const grown = new Map<Case, Array<number>>(picked.map((c) => [c, []]))
+const best = new Map<Case, number>(picked.map((current) => [current, Infinity]))
+const grown = new Map<Case, Array<number>>(picked.map((current) => [current, []]))
 const heapUsed = (): number => process.memoryUsage().heapUsed
 /** What reading the heap's size twice allocates. */
-const overhead = Math.min(...Array.from({ length: 50 }, () => -(heapUsed() - heapUsed())))
+const overhead = Math.min(...globalThis.Array.from({ length: 50 }, () => -(heapUsed() - heapUsed())))
 for (let round = 0; round < rounds; round++) {
-  for (const c of picked) {
+  for (const current of picked) {
     // The first run of a round warms the case's code and caches up again, after the other cases
-    c.run()
+    current.run()
     const start = performance.now()
-    c.run()
-    best.set(c, Math.min(best.get(c) ?? Infinity, performance.now() - start))
+    current.run()
+    best.set(current, Math.min(best.get(current) ?? Infinity, performance.now() - start))
     // The later rounds, once optimized: earlier ones also allocate feedback and code
     if (round < rounds / 2) continue
     const before = heapUsed()
-    c.run()
-    grown.get(c)?.push(heapUsed() - before - overhead)
+    current.run()
+    grown.get(current)?.push(heapUsed() - before - overhead)
   }
 }
 
 /** A collection during a run makes the heap grow by less, or shrink: the median of the runs with none. */
 const median = (deltas: ReadonlyArray<number>): number => {
-  const sorted = Arr.sort(
-    deltas.filter((d) => d >= 0),
+  const sorted = Array.sort(
+    deltas.filter((delta) => delta >= 0),
     Order.Number
   )
   return sorted[Math.floor(sorted.length / 2)] ?? NaN
 }
 
 const figures: Record<string, Figures> = Object.fromEntries(
-  picked.map((c) => [
-    c.name,
-    { ns: ((best.get(c) ?? NaN) * 1e6) / c.items, bytes: median(grown.get(c) ?? []) / c.items }
+  picked.map((current) => [
+    current.name,
+    { ns: ((best.get(current) ?? NaN) * 1e6) / current.items, bytes: median(grown.get(current) ?? []) / current.items }
   ])
 )
 // Read before writing, so that one file can be both
@@ -566,11 +615,11 @@ for (const [name, { bytes, ns }] of Object.entries(figures)) {
   const before = Option.fromUndefinedOr(saved[name])
   const time = column(
     ns,
-    Option.map(before, (f) => f.ns)
+    Option.map(before, (field) => field.ns)
   )
   const size = column(
     bytes,
-    Option.map(before, (f) => f.bytes)
+    Option.map(before, (field) => field.bytes)
   )
   console.log(`${name.padEnd(50)} ${time} ${size}`)
 }

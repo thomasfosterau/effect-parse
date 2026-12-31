@@ -4,10 +4,10 @@ import { Ascii, Binary, Bits, Parser, ParseError, Syntax, Text, Token } from "..
 import { expectFailure } from "./utils.js"
 
 const lines = (...text: ReadonlyArray<string>) => text.join("\n")
-const encode = (s: string) => new TextEncoder().encode(s)
+const encode = (text: string) => new TextEncoder().encode(text)
 
 type Value = string | ReadonlyArray<Value>
-const lexeme = <A, E>(p: Parser.Parser<A, E>) => Parser.terminated(p, Parser.quiet(Ascii.multispace0))
+const lexeme = <A, E>(parser: Parser.Parser<A, E>) => Parser.terminated(parser, Parser.quiet(Ascii.multispace0))
 const value: Parser.Parser<Value> = Parser.suspend(() => Parser.alt(list, lexeme(Ascii.digit1))).pipe(
   Parser.expected("value")
 )
@@ -174,7 +174,7 @@ describe("ParseError.renderReports", () => {
     expect(
       ParseError.renderReports(
         input,
-        errors.map((e) => ParseError.report(e))
+        errors.map((error) => ParseError.report(error))
       )
     ).toBe(
       lines(
@@ -198,8 +198,11 @@ describe("ParseError.renderReports", () => {
   })
 
   it("aligns markers after astral characters and tabs, in strings and bytes", () => {
-    const p = <I extends string | Uint8Array>(T: Text.TextParsers<I>) =>
-      Parser.seq(T.literal("\t😀\t"), Parser.seq(T.literal("é"), T.literal("!")).pipe(Parser.context("shout")))
+    const predicate = <I extends string | Uint8Array>(textParsers: Text.TextParsers<I>) =>
+      Parser.seq(
+        textParsers.literal("\t😀\t"),
+        Parser.seq(textParsers.literal("é"), textParsers.literal("!")).pipe(Parser.context("shout"))
+      )
     const input = "\t😀\té?"
     const drawn = (tab: number) => {
       const indent = " ".repeat(tab)
@@ -210,22 +213,24 @@ describe("ParseError.renderReports", () => {
         `  | ${" ".repeat(tab * 2)}- while parsing shout`
       ]
     }
-    const text = pointed(expectFailure(p(Text.string), input))
+    const text = pointed(expectFailure(predicate(Text.string), input))
     expect(ParseError.renderReports(input, [text])).toBe(lines("Parse error at line 1, column 5:", ...drawn(4)))
     expect(ParseError.renderReports(input, [text], { tabWidth: 8 })).toBe(
       lines("Parse error at line 1, column 5:", ...drawn(8))
     )
-    const bytes = pointed(expectFailure(p(Text.utf8), encode(input)))
+    const bytes = pointed(expectFailure(predicate(Text.utf8), encode(input)))
     expect(ParseError.renderReports(encode(input), [bytes])).toBe(
       lines("Parse error at line 1, column 5 (byte 8):", ...drawn(4))
     )
   })
 
   it("shows a window around each label of a long line", () => {
-    const a = Token.takeWhile("a")
-    const p = Parser.preceded(Token.literal("("), Parser.seq(a, Token.literal(")"))).pipe(Parser.context("group"))
+    const parser = Token.takeWhile("a")
+    const part = Parser.preceded(Token.literal("("), Parser.seq(parser, Token.literal(")"))).pipe(
+      Parser.context("group")
+    )
     const input = `(${"a".repeat(5000)}!${"b".repeat(50)}`
-    expect(ParseError.renderReports(input, [pointed(expectFailure(p, input))], { window: 3 })).toBe(
+    expect(ParseError.renderReports(input, [pointed(expectFailure(part, input))], { window: 3 })).toBe(
       lines(
         "Parse error at line 1, column 5002:",
         "1 | (aa…",
@@ -238,7 +243,7 @@ describe("ParseError.renderReports", () => {
 
   it("agrees with the message on the position and what went wrong, wherever the input fails", () => {
     const input = "ab\r\nc😀\n\n\tdé\r\n"
-    Array.from({ length: Array.from(input).length + 1 }, (_, i) => i).forEach((offset) => {
+    Array.from({ length: Array.from(input).length + 1 }, (_, index) => index).forEach((offset) => {
       const error = expectFailure(Parser.preceded(Token.take(offset), Parser.fail("here\nand there")), input)
       const [heading, , , cause] = error.message.split("\n")
       const drawn = ParseError.renderReports(input, [ParseError.report(error)]).split("\n")
@@ -262,9 +267,9 @@ describe("ParseError.renderReports", () => {
   })
 
   it("falls back to offsets for input that isn't text", () => {
-    const p = Parser.preceded(Binary.u8, Token.literal(new Uint8Array([1])).pipe(Parser.context("version")))
+    const parser = Parser.preceded(Binary.u8, Token.literal(new Uint8Array([1])).pipe(Parser.context("version")))
     const bytes = new Uint8Array([0, 2])
-    expect(ParseError.renderReports(bytes, [pointed(expectFailure(p, bytes))])).toBe(
+    expect(ParseError.renderReports(bytes, [pointed(expectFailure(parser, bytes))])).toBe(
       lines(
         "Parse error at offset 1:",
         "00000000 | 00 02",
@@ -274,7 +279,7 @@ describe("ParseError.renderReports", () => {
       )
     )
     const tokens = ["a", "b"]
-    const token = Token.satisfy<ReadonlyArray<string>>((t) => t === "a").pipe(Parser.expected("an a"))
+    const token = Token.satisfy<ReadonlyArray<string>>((text) => text === "a").pipe(Parser.expected("an a"))
     expect(
       ParseError.renderReports(tokens, [ParseError.report(expectFailure(Parser.repeat(token), tokens))])
     ).toContain("Parse error at offset 1:\nexpected an a")
@@ -282,8 +287,8 @@ describe("ParseError.renderReports", () => {
 })
 
 describe("ParseError.toLspDiagnostic", () => {
-  const p = <I extends string | Uint8Array>(T: Text.TextParsers<I>) =>
-    Parser.seq(T.literal("a\r\né😀"), T.literal("!").pipe(Parser.context("end")))
+  const predicate = <I extends string | Uint8Array>(textParsers: Text.TextParsers<I>) =>
+    Parser.seq(textParsers.literal("a\r\né😀"), textParsers.literal("!").pipe(Parser.context("end")))
   const input = "a\r\né😀😀"
   const cases = [
     ["utf-8", 6, 10],
@@ -292,17 +297,19 @@ describe("ParseError.toLspDiagnostic", () => {
   ] as const
 
   it("counts in the negotiated encoding, for strings and UTF-8 bytes", () => {
-    ;[expectFailure(p(Text.string), input), expectFailure(p(Text.utf8), encode(input))].forEach((error) => {
-      cases.forEach(([encoding, start, end]) => {
-        expect(ParseError.toLspDiagnostic(error, { encoding, source: "test" })).toEqual({
-          range: { start: { line: 1, character: start }, end: { line: 1, character: end } },
-          severity: 1,
-          source: "test",
-          message: 'while parsing end\nexpected "!", found "😀"'
+    ;[expectFailure(predicate(Text.string), input), expectFailure(predicate(Text.utf8), encode(input))].forEach(
+      (error) => {
+        cases.forEach(([encoding, start, end]) => {
+          expect(ParseError.toLspDiagnostic(error, { encoding, source: "test" })).toEqual({
+            range: { start: { line: 1, character: start }, end: { line: 1, character: end } },
+            severity: 1,
+            source: "test",
+            message: 'while parsing end\nexpected "!", found "😀"'
+          })
         })
-      })
-      expect(ParseError.toLspDiagnostic(error)).not.toHaveProperty("source")
-    })
+        expect(ParseError.toLspDiagnostic(error)).not.toHaveProperty("source")
+      }
+    )
   })
 
   it("points at the context when it knows the document", () => {
@@ -330,7 +337,7 @@ describe("ParseError.toLspDiagnostic", () => {
       const { end, start } = ParseError.toLspDiagnostic(error).range
       return [start.line, start.character, end.line, end.character]
     }
-    expect(Array.from({ length: text.length + 1 }, (_, i) => at(i))).toEqual([
+    expect(Array.from({ length: text.length + 1 }, (_, index) => at(index))).toEqual([
       [0, 0, 0, 1],
       [0, 1, 0, 1],
       [1, 0, 1, 1],
@@ -352,12 +359,12 @@ describe("ParseError.toLspDiagnostic", () => {
   })
 
   it("uses the position of a decoded error, and the offset in a token array", () => {
-    const wire = Schema.encodeSync(ParseError.ParseError)(expectFailure(p(Text.string), input))
+    const wire = Schema.encodeSync(ParseError.ParseError)(expectFailure(predicate(Text.string), input))
     expect(ParseError.toLspDiagnostic(Schema.decodeSync(ParseError.ParseError)(wire)).range).toEqual({
       start: { line: 1, character: 2 },
       end: { line: 1, character: 3 }
     })
-    const token = Token.satisfy<ReadonlyArray<number>>((t) => t === 1)
+    const token = Token.satisfy<ReadonlyArray<number>>((target) => target === 1)
     const error = expectFailure(Parser.seq(token, token), [1, 2])
     expect(ParseError.toLspDiagnostic(error).range).toEqual({
       start: { line: 0, character: 1 },
@@ -372,8 +379,8 @@ describe("Syntax.lspDiagnostics", () => {
     const tree = Syntax.parse(Parser.separated(number, Token.oneOf(",\n")), "1,😀,x\ny")
     const options = { encoding: "utf-16", source: "numbers", uri: "file:///n" } as const
     const all = Syntax.lspDiagnostics(tree, options)
-    expect(all).toEqual(tree.errors.map((e) => ParseError.toLspDiagnostic(e, options)))
-    expect(all.map((d) => d.range.start)).toEqual([
+    expect(all).toEqual(tree.errors.map((error) => ParseError.toLspDiagnostic(error, options)))
+    expect(all.map((lspDiagnostic) => lspDiagnostic.range.start)).toEqual([
       { line: 0, character: 2 },
       { line: 0, character: 5 },
       { line: 1, character: 0 }

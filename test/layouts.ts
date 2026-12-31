@@ -91,7 +91,7 @@ const pythonDocs = [
 const fieldDocs = ["to: ann\n bob\n   cat\nre: x y\n", "a:\nb: c", "a: b\n  c: d\n"]
 
 const edited = (docs: ReadonlyArray<string>, alphabet: string, count: number) =>
-  docs.flatMap((doc, i) => [doc, ...mutations(doc, alphabet, count, i)])
+  docs.flatMap((doc, index) => [doc, ...mutations(doc, alphabet, count, index)])
 
 /** Each grammar with its documents, `count` mutations of each, and the characters they are edited with. */
 export const layouts = (count: number) => [

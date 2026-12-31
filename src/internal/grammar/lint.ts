@@ -1,5 +1,5 @@
 /** The checks of `Grammar.lint`. */
-import * as Arr from "effect/Array"
+import * as Array from "effect/Array"
 import type { Lint } from "../../Grammar.js"
 import * as Leftmost from "../leftmost.js"
 import type { Node, ParserLike } from "../node.js"
@@ -28,7 +28,7 @@ const stalls = (node: Node): boolean => {
 
 export const lint = (root: ParserLike): ReadonlyArray<Lint> => {
   const rules = rulesOf(root)
-  const nameOf = (p: ParserLike): string => rules.refer(p)?.title ?? labelOf(p) ?? "suspend"
+  const nameOf = (parserLike: ParserLike): string => rules.refer(parserLike)?.title ?? labelOf(parserLike) ?? "suspend"
   const inRules = rules.all.flatMap((rule) => {
     const out: Array<Lint> = rule.unnamed ? [{ _tag: "UnnamedRule", path: rule.path }] : []
     walk(rule, rules.isReference, (_, node, isReference) => {
@@ -43,7 +43,7 @@ export const lint = (root: ParserLike): ReadonlyArray<Lint> => {
     return out
   })
   const loops = Leftmost.endlessLoops(root, nameOf)
-  return Arr.appendAll(
+  return Array.appendAll(
     inRules,
     loops.map(({ path, rule }): Lint => ({ _tag: "LeftRecursion", rule, path }))
   )

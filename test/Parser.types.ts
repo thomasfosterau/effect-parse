@@ -10,17 +10,17 @@ export const typed: Parser.Parser<string> = Parser.combinator(
   [Ascii.digit1, Token.literal(",")],
   ([digits, comma]) =>
     (state) => {
-      const d = digits(state)
-      if (d === Input.Fail) return Input.Fail
-      const c: "," | Input.Fail = comma(state)
-      return c === Input.Fail ? Input.Fail : d
+      const digitsResult = digits(state)
+      if (digitsResult === Input.Fail) return Input.Fail
+      const commaResult: "," | Input.Fail = comma(state)
+      return commaResult === Input.Fail ? Input.Fail : digitsResult
     }
 )
 
 Parser.combinator([Ascii.digit1], ([digits]) => (state) => {
   // @ts-expect-error: a string parser's step does not return a number
-  const n: number | Input.Fail = digits(state)
-  return n
+  const digitsResult: number | Input.Fail = digits(state)
+  return digitsResult
 })
 
 // @ts-expect-error: a combinator over string parsers does not parse bytes

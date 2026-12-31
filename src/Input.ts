@@ -13,8 +13,8 @@
  *
  * @since 0.1.0
  */
-import * as Arr from "effect/Array"
-import * as P from "effect/Predicate"
+import * as Array from "effect/Array"
+import * as Predicate from "effect/Predicate"
 import * as Context from "effect/Context"
 import type { Encoding } from "./Encoding.js"
 import type { ContextFrame, ErrorKind, ErrMode } from "./ParseError.js"
@@ -86,15 +86,15 @@ export interface FromSourceFn {
  * @category constructors
  */
 export const fromSource: FromSourceFn = (source: Input | BinaryInput): any => {
-  if (P.isString(source) || source instanceof Uint8Array || Array.isArray(source)) return source
+  if (Predicate.isString(source) || source instanceof Uint8Array || globalThis.Array.isArray(source)) return source
   if (ArrayBuffer.isView(source)) return new Uint8Array(source.buffer, source.byteOffset, source.byteLength)
   // An explicit length fixes the view's size even for a resizable buffer
   if (isArrayBufferLike(source)) return new Uint8Array(source, 0, source.byteLength)
   return source
 }
 
-const isArrayBufferLike = (u: Input | BinaryInput): u is ArrayBufferLike =>
-  u instanceof ArrayBuffer || (globalThis.SharedArrayBuffer !== undefined && u instanceof SharedArrayBuffer)
+const isArrayBufferLike = (input: Input | BinaryInput): input is ArrayBufferLike =>
+  input instanceof ArrayBuffer || (globalThis.SharedArrayBuffer !== undefined && input instanceof SharedArrayBuffer)
 
 /**
  * The type of a single token of an input.
@@ -432,7 +432,7 @@ export class State<I extends Input = Input> {
     this.pos = options?.offset ?? 0
     this.partial = options?.partial ?? false
     this.context = options?.context ?? Context.empty()
-    this.inputKind = P.isString(input) ? 0 : input instanceof Uint8Array ? 1 : 2
+    this.inputKind = Predicate.isString(input) ? 0 : input instanceof Uint8Array ? 1 : 2
     this.failureHead = initialFailure
   }
 
@@ -710,20 +710,20 @@ export class State<I extends Input = Input> {
    * plain syntax error (no user cause or message).
    */
   reportedFailure(): Failure {
-    const f = this.failure
-    const d = this.deepest
+    const failure = this.failure
+    const deepest = this.deepest
     if (
-      d === undefined ||
-      d === f ||
-      d.offset <= f.offset ||
+      deepest === undefined ||
+      deepest === failure ||
+      deepest.offset <= failure.offset ||
       this.mode === "Incomplete" ||
-      f.hasCause ||
-      f.message !== undefined
+      failure.hasCause ||
+      failure.message !== undefined
     ) {
-      return f
+      return failure
     }
     // It has its own labels: `Parser.context` adds them to both failures
-    return d
+    return deepest
   }
 
   /**
@@ -743,7 +743,7 @@ export class State<I extends Input = Input> {
 
   /** @internal */
   makeFailure(offset: number, kind: ErrorKind, expected: ReadonlyArray<string>): Failure {
-    if (this.hintOffset === offset && Arr.isReadonlyArrayNonEmpty(this.hintExpected)) {
+    if (this.hintOffset === offset && Array.isReadonlyArrayNonEmpty(this.hintExpected)) {
       expected = mergeExpected(this.hintExpected, expected)
     }
     return new Failure(offset, kind, expected, empty, false, undefined, undefined, 0)
@@ -758,20 +758,21 @@ export class State<I extends Input = Input> {
  * merge seen recently returns its earlier result, which in turn keeps the
  * next merge's input the same array.
  */
-const merges: Array<ReadonlyArray<string>> = /*#__PURE__*/ new Array(12).fill(empty)
+const merges: Array<ReadonlyArray<string>> = /*#__PURE__*/ new globalThis.Array(12).fill(empty)
 let mergeSlot = 0
 
 /** @internal */
-export const mergeExpected = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): ReadonlyArray<string> => {
-  if (Arr.isReadonlyArrayEmpty(a)) return b
-  if (Arr.isReadonlyArrayEmpty(b)) return a
-  for (let i = 0; i < 12; i += 3) if (merges[i] === a && merges[i + 1] === b) return arrayAt(merges, i + 2)
-  const out = a.slice()
-  for (const e of b) {
-    if (!out.includes(e)) out.push(e)
+export const mergeExpected = (left: ReadonlyArray<string>, right: ReadonlyArray<string>): ReadonlyArray<string> => {
+  if (Array.isReadonlyArrayEmpty(left)) return right
+  if (Array.isReadonlyArrayEmpty(right)) return left
+  for (let index = 0; index < 12; index += 3)
+    if (merges[index] === left && merges[index + 1] === right) return arrayAt(merges, index + 2)
+  const out = left.slice()
+  for (const entry of right) {
+    if (!out.includes(entry)) out.push(entry)
   }
-  merges[mergeSlot] = a
-  merges[mergeSlot + 1] = b
+  merges[mergeSlot] = left
+  merges[mergeSlot + 1] = right
   merges[mergeSlot + 2] = out
   mergeSlot = mergeSlot === 9 ? 0 : mergeSlot + 3
   return out
@@ -783,10 +784,10 @@ export const mergeExpected = (a: ReadonlyArray<string>, b: ReadonlyArray<string>
  *
  * @internal
  */
-export const mergeFailures = (a: Failure, b: Failure): Failure => {
-  if (a.offset > b.offset) return a
-  if (b.offset > a.offset) return b
-  return mergeTiedFailures(a, b, mergeExpected(a.expected, b.expected))
+export const mergeFailures = (left: Failure, right: Failure): Failure => {
+  if (left.offset > right.offset) return left
+  if (right.offset > left.offset) return right
+  return mergeTiedFailures(left, right, mergeExpected(left.expected, right.expected))
 }
 
 /**
@@ -796,18 +797,22 @@ export const mergeFailures = (a: Failure, b: Failure): Failure => {
  *
  * @internal
  */
-export const mergeTiedFailures = (a: Failure, b: Failure, expected: ReadonlyArray<string>): Failure => {
-  if (expected === b.expected) return b
-  const labelled = Arr.isReadonlyArrayNonEmpty(b.context) ? b : a
+export const mergeTiedFailures = (
+  firstFailure: Failure,
+  secondFailure: Failure,
+  expected: ReadonlyArray<string>
+): Failure => {
+  if (expected === secondFailure.expected) return secondFailure
+  const labelled = Array.isReadonlyArrayNonEmpty(secondFailure.context) ? secondFailure : firstFailure
   return new Failure(
-    b.offset,
-    b.kind,
+    secondFailure.offset,
+    secondFailure.kind,
     expected,
     labelled.context,
-    b.hasCause || a.hasCause,
-    b.hasCause ? b.cause : a.cause,
-    b.message ?? a.message,
-    b.needed,
+    secondFailure.hasCause || firstFailure.hasCause,
+    secondFailure.hasCause ? secondFailure.cause : firstFailure.cause,
+    secondFailure.message ?? firstFailure.message,
+    secondFailure.needed,
     labelled.contextFrames
   )
 }

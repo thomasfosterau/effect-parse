@@ -20,14 +20,15 @@ export interface Header {
 
 type Bytes = Uint8Array
 const decoder = new TextDecoder()
-const text = (b: Uint8Array) => decoder.decode(b)
+const text = (bytes: Uint8Array) => decoder.decode(bytes)
 
-const isToken = (c: number): boolean => c > 31 && c < 128 && !'()<>@,;:\\"/[]?={} '.includes(String.fromCharCode(c))
-const isSpace = (c: number) => c === 0x20
-const isNotSpace = (c: number) => c !== 0x20
-const isVersion = (c: number) => (c >= 0x30 && c <= 0x39) || c === 0x2e
-const isHorizontalSpace = (c: number) => c === 0x20 || c === 0x09
-const isNotLineEnding = (c: number) => c !== 0x0d && c !== 0x0a
+const isToken = (code: number): boolean =>
+  code > 31 && code < 128 && !'()<>@,;:\\"/[]?={} '.includes(String.fromCharCode(code))
+const isSpace = (code: number) => code === 0x20
+const isNotSpace = (code: number) => code !== 0x20
+const isVersion = (code: number) => (code >= 0x30 && code <= 0x39) || code === 0x2e
+const isHorizontalSpace = (code: number) => code === 0x20 || code === 0x09
+const isNotLineEnding = (code: number) => code !== 0x0d && code !== 0x0a
 
 const takeWhile1 = (pred: (b: number) => boolean) => Token.takeWhile<Bytes>(pred, { min: 1 }).pipe(Parser.map(text))
 

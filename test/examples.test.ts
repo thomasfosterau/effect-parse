@@ -71,12 +71,12 @@ describe("examples/json-text", () => {
   const expected = JSON.parse(doc)
 
   it.each([
-    ["string", Text.string, (s: string) => s],
-    ["utf8", Text.utf8, (s: string) => new TextEncoder().encode(s)],
+    ["string", Text.string, (text: string) => text],
+    ["utf8", Text.utf8, (text: string) => new TextEncoder().encode(text)],
     ["utf16le", Text.utf16le, Encoding.utf16le.encode],
     ["utf16be", Text.utf16be, Encoding.utf16be.encode]
-  ] as const)("parses %s input with one grammar", (_, T, encode) => {
-    const json = jsonGrammar<any>(T)
+  ] as const)("parses %s input with one grammar", (_, textParsers, encode) => {
+    const json = jsonGrammar<any>(textParsers)
     expectSuccess(json, encode(doc), expected)
     const err = expectFailure(json, encode('{"é": [1,,2]}'))
     expect(err.position).toEqual({ line: 1, column: 10 })
@@ -206,7 +206,7 @@ describe("examples/arithmetic", () => {
       { kind: "CloseParen" }
     ])
     expect(Parser.parseSync(Arithmetic.tokens, lexed)).toBe(14)
-    const evaluate = (s: string) => Parser.parseSync(Arithmetic.tokens, Parser.parseSync(Arithmetic.lex, s))
+    const evaluate = (text: string) => Parser.parseSync(Arithmetic.tokens, Parser.parseSync(Arithmetic.lex, text))
     expect(evaluate("  2*2 / ( 5 - 1) + 3")).toBe(4)
   })
 
@@ -266,7 +266,7 @@ describe("examples/http", () => {
     "Accept: text/html\r\n",
     "\r\n"
   ].join("")
-  const encode = (s: string) => new TextEncoder().encode(s)
+  const encode = (text: string) => new TextEncoder().encode(text)
 
   const expected: Parser.Parser.Success<typeof Http.request> = [
     { method: "GET", uri: "/pub/WWW/TheProject.html", version: "1.1" },
@@ -281,14 +281,16 @@ describe("examples/http", () => {
   })
 
   it("reports incomplete input in partial mode", () => {
-    const r = Parser.parsePartial(Http.request, encode(raw.slice(0, 30)))
-    expect(Result.isSuccess(r) && r.success._tag).toBe("Incomplete")
+    const partial = Parser.parsePartial(Http.request, encode(raw.slice(0, 30)))
+    expect(Result.isSuccess(partial) && partial.success._tag).toBe("Incomplete")
   })
 
   it.effect("parses a stream of requests split at arbitrary points", () =>
     Effect.gen(function* () {
       const bytes = encode(raw + raw + raw)
-      const chunks = Array.from({ length: Math.ceil(bytes.length / 7) }, (_, i) => bytes.subarray(i * 7, i * 7 + 7))
+      const chunks = Array.from({ length: Math.ceil(bytes.length / 7) }, (_, index) =>
+        bytes.subarray(index * 7, index * 7 + 7)
+      )
       const program = Stream.fromIterable(chunks).pipe(ParserStream.parseMany(Http.request), Stream.runCollect)
       expect(yield* program).toEqual([expected, expected, expected])
     })
@@ -306,8 +308,8 @@ describe("examples/sexpr", () => {
   })
 
   it("parses quotes and keywords", () => {
-    const r = Parser.parse(Sexpr.expr, "'(1 :key #t)")
-    expect(Result.isSuccess(r)).toBe(true)
+    const result = Parser.parse(Sexpr.expr, "'(1 :key #t)")
+    expect(Result.isSuccess(result)).toBe(true)
   })
 
   it("surfaces typed evaluation errors", () => {
@@ -338,7 +340,9 @@ describe("examples/json-tape", () => {
     " [ 1 , 2 ] ",
     '{"a": 42, "b": ["x", "y", 12], "c": {"hello": "wörld 😀"}, "d": [true, false, null, -1.5e2]}',
     '{"e": "esc\\"aped \\u00e9 \\ud83d\\ude00 \\n", "\\u006bey": "", "plain": "tail\\\\"}',
-    JSON.stringify(Array.from({ length: 300 }, (_, i) => ({ id: i, name: `nº${i}`, tags: ["a", i], n: null })))
+    JSON.stringify(
+      Array.from({ length: 300 }, (_, index) => ({ id: index, name: `nº${index}`, tags: ["a", index], n: null }))
+    )
   ]
   /** Where a parse failed, or -1. */
   const failedAt = <A, E>(result: Result.Result<A, ParseError.ParseError<E>>): number =>
@@ -359,7 +363,7 @@ describe("examples/json-tape", () => {
   it.effect("writes the same tape interpreted and compiled", () =>
     Effect.gen(function* () {
       const tapes = yield* Effect.forEach(
-        [(p: Parser.Parser.Any) => p, Compiler.closure, Compiler.jit, Compiler.wasm],
+        [(parser: Parser.Parser.Any) => parser, Compiler.closure, Compiler.jit, Compiler.wasm],
         (compile) =>
           Effect.map(JsonTape.makeTape(4), (tape) => {
             // SAFETY: each compiler returns the parser it is given
@@ -416,8 +420,8 @@ describe("examples/json-tape", () => {
     Effect.gen(function* () {
       const parser = yield* JsonTape.makeParser()
       const doc = yield* parser.parse(encode('{"a": {"b": [1, {"b": 2}]}, "\\u0062": 3, "b": 4}'))
-      const b = member(doc, JsonTape.root(doc), "b")
-      expect(JsonTape.number(doc, b)).toBe(3)
+      const memberValue = member(doc, JsonTape.root(doc), "b")
+      expect(JsonTape.number(doc, memberValue)).toBe(3)
       expect(JsonTape.children(doc, JsonTape.root(doc)).map((key) => JsonTape.text(doc, key))).toEqual(["a", "b", "b"])
     })
   )
@@ -443,7 +447,7 @@ describe("examples/json-tape", () => {
       expect(parser.tape.block.buffer).toBe(arena.buffer)
       expect(arena.used).toBe(16 * 16)
       // A document the arena can't hold fails with the allocator's error
-      const tooBig = parser.parseResult(encode(`[${Array.from({ length: 100 }, (_, i) => i).join(",")}]`))
+      const tooBig = parser.parseResult(encode(`[${Array.from({ length: 100 }, (_, index) => index).join(",")}]`))
       expect(Result.isFailure(tooBig) && tooBig.failure.message).toContain("arena exhausted")
       // ... and the parser still parses what fits
       expect(parsed(parser, '["ok"]')).toEqual(Result.succeed(["ok"]))
@@ -457,7 +461,7 @@ describe("examples/png", () => {
   // A 1x1 image
   const file = Uint8Array.from(
     atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="),
-    (c) => c.charCodeAt(0)
+    (character) => character.charCodeAt(0)
   )
 
   it("reads a file, and writes the same bytes back", () => {

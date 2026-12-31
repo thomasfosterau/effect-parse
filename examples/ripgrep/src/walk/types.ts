@@ -4,9 +4,9 @@
  *
  * @since 0.0.0
  */
-import * as Arr from "effect/Array"
+import * as Array from "effect/Array"
 import * as Order from "effect/Order"
-import * as P from "effect/Predicate"
+import * as Predicate from "effect/Predicate"
 import * as Result from "effect/Result"
 import type { TypeRule } from "../cli/args.ts"
 import { defaultTypes } from "./defaultTypes.ts"
@@ -34,7 +34,7 @@ export const definitions = (rules: ReadonlyArray<TypeRule>): Result.Result<Defin
     if (added !== undefined) return Result.fail(added)
   }
   const byName = Order.mapInput(Order.String, (entry: readonly [string, ReadonlyArray<string>]) => entry[0])
-  return Result.succeed(new Map(Arr.sort(defs, byName)))
+  return Result.succeed(new Map(Array.sort(defs, byName)))
 }
 
 /** The globs a `--type-add` spec adds: a glob, or `include:` other types' globs. */
@@ -55,7 +55,7 @@ const add = (defs: Map<string, Array<string>>, value: string): string | undefine
   if (colon <= 0) return `invalid definition (format is type:glob, e.g., html:*.html): ${value}`
   const name = value.slice(0, colon)
   const globs = specGlobs(defs, value.slice(colon + 1))
-  if (P.isString(globs)) return globs
+  if (Predicate.isString(globs)) return globs
   defs.set(name, [...(defs.get(name) ?? []), ...globs])
   return undefined
 }
@@ -69,8 +69,8 @@ export type Filter = (name: Uint8Array) => boolean
 
 const compileAll = (globs: ReadonlyArray<string>): Result.Result<ReadonlyArray<Glob.Glob>, string> => {
   const out: Array<Glob.Glob> = []
-  for (const g of globs) {
-    const compiled = Glob.compileGlob(g, false)
+  for (const glob of globs) {
+    const compiled = Glob.compileGlob(glob, false)
     if (Result.isFailure(compiled)) return Result.fail(compiled.failure)
     out.push(compiled.success)
   }
@@ -102,8 +102,8 @@ export const filter = (
     if (Result.isFailure(globs)) return Result.fail(globs.failure)
     ;(rule.kind === "select" ? selected : negated).push(...globs.success)
   }
-  if (Arr.isReadonlyArrayEmpty(selected) && Arr.isReadonlyArrayEmpty(negated)) {
-    const anySelect = rules.some((r) => r.kind === "select")
+  if (Array.isReadonlyArrayEmpty(selected) && Array.isReadonlyArrayEmpty(negated)) {
+    const anySelect = rules.some((rule) => rule.kind === "select")
     return Result.succeed(anySelect ? () => false : undefined)
   }
   const include = compileAll(selected)
@@ -112,10 +112,10 @@ export const filter = (
   if (Result.isFailure(exclude)) return Result.fail(exclude.failure)
   const inc = include.success
   const exc = exclude.success
-  const anySelect = rules.some((r) => r.kind === "select")
+  const anySelect = rules.some((rule) => rule.kind === "select")
   return Result.succeed((name: Uint8Array) => {
-    if (exc.some((g) => g.matches(name))) return false
-    return !anySelect || inc.some((g) => g.matches(name))
+    if (exc.some((glob) => glob.matches(name))) return false
+    return !anySelect || inc.some((glob) => glob.matches(name))
   })
 }
 

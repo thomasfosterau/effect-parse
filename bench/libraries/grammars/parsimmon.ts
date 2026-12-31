@@ -15,26 +15,26 @@ const language = Parsimmon.createLanguage<{
   pair: [string, Json]
   object: { readonly [key: string]: Json }
 }>({
-  value: (r) =>
+  value: (typedLanguage) =>
     Parsimmon.alt<Json>(
-      r.object,
-      r.array,
-      r.string,
-      r.number,
+      typedLanguage.object,
+      typedLanguage.array,
+      typedLanguage.string,
+      typedLanguage.number,
       word("null").result(null),
       word("true").result(true),
       word("false").result(false)
     ),
   string: () => token(Parsimmon.regexp(stringToken)).map(unquote).desc("string"),
   number: () => token(Parsimmon.regexp(numberToken)).map(Number).desc("number"),
-  array: (r) =>
+  array: (typedLanguage) =>
     word("[")
-      .then(r.value.sepBy(word(",")))
+      .then(typedLanguage.value.sepBy(word(",")))
       .skip(word("]")),
-  pair: (r) => Parsimmon.seq(r.string.skip(word(":")), r.value),
-  object: (r) =>
+  pair: (typedLanguage) => Parsimmon.seq(typedLanguage.string.skip(word(":")), typedLanguage.value),
+  object: (typedLanguage) =>
     word("{")
-      .then(r.pair.sepBy(word(",")))
+      .then(typedLanguage.pair.sepBy(word(",")))
       .skip(word("}"))
       .map((pairs) => Object.fromEntries(pairs))
 })

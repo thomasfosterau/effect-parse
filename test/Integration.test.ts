@@ -1,4 +1,4 @@
-import * as P from "effect/Predicate"
+import * as Predicate from "effect/Predicate"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -15,9 +15,9 @@ import { expectFailure, expectSuccess, peek } from "./utils.js"
 
 import { at as arrayAt } from "../src/internal/array.js"
 describe("Expression", () => {
-  const ws = <A, E>(p: Parser.Parser<A, E>) => Parser.delimited(Ascii.space0, p, Ascii.space0)
-  const op = (s: string) => ws(Token.literal(s))
-  const factorial = (n: number): number => (n <= 1 ? 1 : n * factorial(n - 1))
+  const ws = <A, E>(parser: Parser.Parser<A, E>) => Parser.delimited(Ascii.space0, parser, Ascii.space0)
+  const op = (text: string) => ws(Token.literal(text))
+  const factorial = (count: number): number => (count <= 1 ? 1 : count * factorial(count - 1))
 
   const arithmetic: Parser.Parser<number, string> = Expression.make({
     operand: ws(
@@ -31,13 +31,13 @@ describe("Expression", () => {
       )
     ),
     operators: [
-      Expression.prefix(op("-"), 4, (_, x: number) => -x),
-      Expression.postfix(op("!"), 5, (x: number) => factorial(x)),
-      Expression.infixRight(op("^"), 3, (l: number, _, r: number) => l ** r),
-      Expression.infixLeft(op("*"), 2, (l: number, _, r: number) => l * r),
-      Expression.infixLeft(op("/"), 2, (l: number, _, r: number) => l / r),
-      Expression.infixLeft(op("+"), 1, (l: number, _, r: number) => l + r),
-      Expression.infixLeft(op("-"), 1, (l: number, _, r: number) => l - r)
+      Expression.prefix(op("-"), 4, (_, xValue: number) => -xValue),
+      Expression.postfix(op("!"), 5, (xValue: number) => factorial(xValue)),
+      Expression.infixRight(op("^"), 3, (length: number, _, right: number) => length ** right),
+      Expression.infixLeft(op("*"), 2, (length: number, _, right: number) => length * right),
+      Expression.infixLeft(op("/"), 2, (length: number, _, right: number) => length / right),
+      Expression.infixLeft(op("+"), 1, (length: number, _, right: number) => length + right),
+      Expression.infixLeft(op("-"), 1, (length: number, _, right: number) => length - right)
     ]
   })
 
@@ -78,8 +78,14 @@ describe("Expression", () => {
       operand,
 
       operators: [
-        Expression.infixLeft(Token.oneOf("+-"), 1, (l: Ast, op, r: Ast): Ast => ({ op, args: [l, r] })),
-        Expression.infixLeft(Token.oneOf("*/"), 2, (l: Ast, op, r: Ast): Ast => ({ op, args: [l, r] }))
+        Expression.infixLeft(Token.oneOf("+-"), 1, (firstAst: Ast, op, secondAst: Ast): Ast => ({
+          op,
+          args: [firstAst, secondAst]
+        })),
+        Expression.infixLeft(Token.oneOf("*/"), 2, (firstAst: Ast, op, secondAst: Ast): Ast => ({
+          op,
+          args: [firstAst, secondAst]
+        }))
       ]
     })
     expectSuccess(tree, "1+2*3-4", {
@@ -97,46 +103,60 @@ describe("Expression", () => {
       readonly operand: Parser.Parser<unknown, unknown>
       readonly operators: ReadonlyArray<Expression.Operator<unknown, unknown>>
     }) => Parser.Parser<unknown, unknown>
-    const lit = (s: string): Parser.Parser<string, unknown> => Token.literal(s)
+    const lit = (text: string): Parser.Parser<string, unknown> => Token.literal(text)
     const grammars = (make: Make): ReadonlyArray<Parser.Parser<unknown, unknown>> => {
       const variants: ReadonlyArray<(self: () => Parser.Parser<unknown, unknown>) => Parameters<Make>[0]> = [
         (self) => ({
           operand: Parser.alt(lit("1"), Parser.delimited(lit("("), Parser.suspend(self), lit(")"))),
           operators: [
-            Expression.prefix(lit("-"), 4, (_, x) => ["neg", x]),
-            Expression.prefix(Parser.alt(lit("~"), lit("!")), 4, (_, x) => ["not", x]),
-            Expression.postfix(lit("!"), 5, (x) => ["fact", x]),
-            Expression.postfix(Parser.context(lit("?"), "query"), 5, (x) => ["opt", x]),
-            Expression.infixRight(lit("^"), 3, (l, _, r) => ["^", l, r]),
-            Expression.infixLeft(Parser.alt(lit("*"), lit("/")), 2, (l, _, r) => ["*", l, r]),
-            Expression.infixLeft(lit("+"), 1, (l, _, r) => ["+", l, r]),
-            Expression.infixLeft(lit("-"), 1, (l, _, r) => ["-", l, r])
+            Expression.prefix(lit("-"), 4, (_, item) => ["neg", item]),
+            Expression.prefix(Parser.alt(lit("~"), lit("!")), 4, (_, item) => ["not", item]),
+            Expression.postfix(lit("!"), 5, (item) => ["fact", item]),
+            Expression.postfix(Parser.context(lit("?"), "query"), 5, (item) => ["opt", item]),
+            Expression.infixRight(lit("^"), 3, (left, _, right) => ["^", left, right]),
+            Expression.infixLeft(Parser.alt(lit("*"), lit("/")), 2, (left, _, right) => ["*", left, right]),
+            Expression.infixLeft(lit("+"), 1, (left, _, right) => ["+", left, right]),
+            Expression.infixLeft(lit("-"), 1, (left, _, right) => ["-", left, right])
           ]
         }),
         (self) => ({
           operand: Parser.alt(Parser.alt(lit("1"), lit("2")), Parser.context(lit("x"), "x")),
           operators: [
-            Expression.postfix(lit("!"), 5, (x) => ["fact", x]),
+            Expression.postfix(lit("!"), 5, (item) => ["fact", item]),
             // A call suffix: its argument is a whole nested expression
-            Expression.postfix(Parser.delimited(lit("("), Parser.suspend(self), lit(")")), 6, (x, arg) => [x, arg]),
-            Expression.infixLeft(Parser.preceded(lit("^"), Parser.failMessage("no ^")), 3, (l, _, r) => [l, r]),
-            Expression.infixLeft(Parser.preceded(lit("*"), Parser.cut(lit("*"))), 2, (l, _, r) => ["**", l, r]),
-            Expression.infixLeft(lit("+"), 1, (l, _, r) => ["+", l, r]),
-            Expression.infixLeft(lit("-"), 1, (l, _, r) => ["-", l, r])
+            Expression.postfix(Parser.delimited(lit("("), Parser.suspend(self), lit(")")), 6, (item, arg) => [
+              item,
+              arg
+            ]),
+            Expression.infixLeft(Parser.preceded(lit("^"), Parser.failMessage("no ^")), 3, (left, _, right) => [
+              left,
+              right
+            ]),
+            Expression.infixLeft(Parser.preceded(lit("*"), Parser.cut(lit("*"))), 2, (left, _, right) => [
+              "**",
+              left,
+              right
+            ]),
+            Expression.infixLeft(lit("+"), 1, (left, _, right) => ["+", left, right]),
+            Expression.infixLeft(lit("-"), 1, (left, _, right) => ["-", left, right])
           ]
         }),
         (self) => ({
           operand: Parser.preceded(Parser.opt(lit("(")), lit("1")),
           operators: [
-            Expression.prefix(lit("-"), 2, (_, x) => ["neg", x]),
-            Expression.prefix(Parser.preceded(lit("+"), Parser.fail({ code: 1 })), 2, (_, x) => x),
-            Expression.infixLeft(Parser.delimited(lit("("), Parser.suspend(self), lit(")")), 1, (l, o, r) => [o, l, r])
+            Expression.prefix(lit("-"), 2, (_, item) => ["neg", item]),
+            Expression.prefix(Parser.preceded(lit("+"), Parser.fail({ code: 1 })), 2, (_, item) => item),
+            Expression.infixLeft(
+              Parser.delimited(lit("("), Parser.suspend(self), lit(")")),
+              1,
+              (left, options, right) => [options, left, right]
+            )
           ]
         })
       ]
       return variants.map((variant) => {
-        const p: Parser.Parser<unknown, unknown> = make(variant(() => p))
-        return Parser.seq(Parser.opt(Parser.seq(lit("x"), p, lit("x"))), p)
+        const parser: Parser.Parser<unknown, unknown> = make(variant(() => parser))
+        return Parser.seq(Parser.opt(Parser.seq(lit("x"), parser, lit("x"))), parser)
       })
     }
     const lazy = grammars(Expression.make)
@@ -153,9 +173,11 @@ describe("Expression", () => {
       "~!1?!",
       "1(2(x)!)+"
     ]
-    lazy.forEach((p, i) =>
+    lazy.forEach((parser, index) =>
       inputs.forEach((input) =>
-        expect(Parser.parse(p, input), `grammar ${i} on "${input}"`).toEqual(Parser.parse(arrayAt(eager, i), input))
+        expect(Parser.parse(parser, input), `grammar ${index} on "${input}"`).toEqual(
+          Parser.parse(arrayAt(eager, index), input)
+        )
       )
     )
   }, 60_000)
@@ -185,7 +207,7 @@ describe("ParserStream", () => {
       const exit = yield* Effect.exit(program)
       expect(Exit.isFailure(exit)).toBe(true)
       const error = yield* Effect.flip(program)
-      assert(P.isTagged(error, "ParseError"))
+      assert(Predicate.isTagged(error, "ParseError"))
       expect(error.expected).toContain("digit")
     })
   )
@@ -205,7 +227,7 @@ describe("ParserStream", () => {
     Effect.gen(function* () {
       const program = Stream.make("abc").pipe(ParserStream.parseMany(Parser.succeed(1)), Stream.runCollect)
       const error = yield* Effect.flip(program)
-      assert(P.isTagged(error, "ParseError"))
+      assert(Predicate.isTagged(error, "ParseError"))
       expect(error.kind).toBe("Assert")
     })
   )
@@ -255,9 +277,9 @@ describe("ParserSchema", () => {
   })
 
   it("forbids encoding without a printer", () => {
-    const S = ParserSchema.make(Ascii.decUint)
-    expect(Schema.decodeSync(S)("7")).toBe(7)
-    expect(() => Schema.encodeSync(S)(7)).toThrow(/Encoding is not supported/)
+    const parserSchema = ParserSchema.make(Ascii.decUint)
+    expect(Schema.decodeSync(parserSchema)("7")).toBe(7)
+    expect(() => Schema.encodeSync(parserSchema)(7)).toThrow(/Encoding is not supported/)
   })
 
   it("composes with other schemas", () => {
@@ -297,8 +319,8 @@ describe("ParserSchema", () => {
 describe("Nom", () => {
   it("hex color (nom README example)", () => {
     const hexPrimary = Nom.mapRes(
-      Nom.takeWhileMN(2, 2, (c: string) => Ascii.isHexDigit(c)),
-      (s) => Result.succeed(parseInt(s, 16))
+      Nom.takeWhileMN(2, 2, (character: string) => Ascii.isHexDigit(character)),
+      (text) => Result.succeed(parseInt(text, 16))
     )
     const hexColor = Nom.preceded(Nom.tag("#"), Nom.tuple(hexPrimary, hexPrimary, hexPrimary))
     expectSuccess(hexColor, "#2F14DF", [47, 20, 223])
@@ -317,7 +339,7 @@ describe("Nom", () => {
       Nom.foldMany0(
         abc,
         () => 0,
-        (n) => n + 1
+        (count) => count + 1
       ),
       "abcabcabc",
       3
@@ -326,7 +348,7 @@ describe("Nom", () => {
       Nom.foldMany1(
         abc,
         () => 0,
-        (n) => n + 1
+        (count) => count + 1
       ),
       "abc",
       1
@@ -337,7 +359,7 @@ describe("Nom", () => {
         2,
         abc,
         () => 0,
-        (n) => n + 1
+        (count) => count + 1
       ),
       "abcabc",
       2
@@ -349,12 +371,12 @@ describe("Nom", () => {
     expectSuccess(Nom.recognize(Nom.pair(Nom.alpha1, Nom.digit1)), "ab12", "ab12")
     expectSuccess(Nom.consumed(Nom.map(Nom.digit1, Number)), "12", ["12", 12])
     expectSuccess(
-      Nom.verify(Nom.alpha1, (s) => s.length === 2),
+      Nom.verify(Nom.alpha1, (text) => text.length === 2),
       "ab",
       "ab"
     )
     expectSuccess(
-      Nom.mapOpt(Nom.digit1, (s) => (s === "1" ? Option.some(1) : Option.none())),
+      Nom.mapOpt(Nom.digit1, (text) => (text === "1" ? Option.some(1) : Option.none())),
       "1",
       1
     )
@@ -362,7 +384,7 @@ describe("Nom", () => {
     expectSuccess(Nom.isNot(";"), "abc", "abc")
     expectSuccess(Nom.takeWhile1(Ascii.isAlpha), "abc", "abc")
     expectSuccess(
-      Nom.takeTill1((c: string) => c === ";"),
+      Nom.takeTill1((character: string) => character === ";"),
       "abc",
       "abc"
     )

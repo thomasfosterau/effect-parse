@@ -12,9 +12,9 @@
 import * as Fs from "node:fs"
 import * as Os from "node:os"
 import * as Path from "node:path"
-import * as Arr from "effect/Array"
+import * as Array from "effect/Array"
 import * as Order from "effect/Order"
-import * as P from "effect/Predicate"
+import * as Predicate from "effect/Predicate"
 import * as Result from "effect/Result"
 import type { Args } from "../cli/args.ts"
 import * as Ignore from "./ignore.ts"
@@ -52,7 +52,7 @@ export interface WalkOptions {
 
 const encoder = new TextEncoder()
 
-const toPosix = (p: string): string => (Path.sep === "/" ? p : p.split(Path.sep).join("/"))
+const toPosix = (path: string): string => (Path.sep === "/" ? path : path.split(Path.sep).join("/"))
 
 const osMessages: ReadonlyMap<string, string> = new Map([
   ["ENOENT", "No such file or directory"],
@@ -65,9 +65,9 @@ const osMessages: ReadonlyMap<string, string> = new Map([
 
 /** ripgrep's wording of an I/O error, including the OS error number. */
 export const describeError = (error: unknown): string => {
-  const code = P.hasProperty(error, "code") ? String(error.code) : ""
-  const errno = P.hasProperty(error, "errno") ? Math.abs(Number(error.errno)) : 0
-  const text = osMessages.get(code) ?? (P.hasProperty(error, "message") ? String(error.message) : String(error))
+  const code = Predicate.hasProperty(error, "code") ? String(error.code) : ""
+  const errno = Predicate.hasProperty(error, "errno") ? Math.abs(Number(error.errno)) : 0
+  const text = osMessages.get(code) ?? (Predicate.hasProperty(error, "message") ? String(error.message) : String(error))
   return errno > 0 ? `${text} (os error ${errno})` : text
 }
 
@@ -108,16 +108,16 @@ interface Scope {
 
 type Kind = "rgignore" | "ignore" | "gitignore" | "exclude"
 
-const isDirectory = (p: string): boolean => {
+const isDirectory = (path: string): boolean => {
   try {
-    return Fs.statSync(p).isDirectory()
+    return Fs.statSync(path).isDirectory()
   } catch {
     return false
   }
 }
 
 /** Whether a path exists, without the cost of an exception when it does not. */
-const exists = (p: string): boolean => Fs.statSync(p, { throwIfNoEntry: false }) !== undefined
+const exists = (path: string): boolean => Fs.statSync(path, { throwIfNoEntry: false }) !== undefined
 
 const ignoreKinds: ReadonlyArray<Kind> = ["rgignore", "ignore", "gitignore", "exclude"]
 
@@ -147,7 +147,7 @@ class IgnoreRules {
     this.extra =
       args.noIgnoreFiles || args.noIgnore
         ? []
-        : args.ignoreFiles.flatMap((f) => this.load(Path.resolve(options.cwd, f), options.cwd) ?? [])
+        : args.ignoreFiles.flatMap((ignoreFile) => this.load(Path.resolve(options.cwd, ignoreFile), options.cwd) ?? [])
     const globalFile = this.vcs && !args.noIgnoreGlobal ? globalExcludesFile() : undefined
     this.global = globalFile === undefined ? undefined : this.load(globalFile, options.cwd)
   }
@@ -189,19 +189,19 @@ class IgnoreRules {
     let scope: Scope = { dirs: [], inRepo: false }
     if (!this.useIgnore || this.options.args.noIgnoreParent) return scope
     const ancestors: Array<string> = []
-    for (let d = Path.dirname(abs); ; d = Path.dirname(d)) {
-      ancestors.unshift(d)
-      if (Path.dirname(d) === d) break
+    for (let dirnameResult = Path.dirname(abs); ; dirnameResult = Path.dirname(dirnameResult)) {
+      ancestors.unshift(dirnameResult)
+      if (Path.dirname(dirnameResult) === dirnameResult) break
     }
-    for (const d of ancestors) scope = this.enter(scope, d)
+    for (const ancestor of ancestors) scope = this.enter(scope, ancestor)
     return scope
   }
 
   /** The verdict of the deepest ignore file of one kind that has one. */
   private decideKind(scope: Scope, kind: Kind, abs: string, isDir: boolean): Ignore.Decision {
     if ((kind === "gitignore" || kind === "exclude") && this.requireGit && !scope.inRepo) return undefined
-    for (const d of scope.dirs) {
-      const set = d[kind]
+    for (const dir of scope.dirs) {
+      const set = dir[kind]
       const verdict = set === undefined ? undefined : Ignore.decide(set, relativeTo(set, abs), isDir)
       if (verdict !== undefined) return verdict
     }
@@ -210,7 +210,7 @@ class IgnoreRules {
 
   /** The verdict of the ignore files on a path, in ripgrep's order of precedence. */
   decide(scope: Scope, abs: string, isDir: boolean): Ignore.Decision {
-    if (!this.useIgnore && Arr.isReadonlyArrayEmpty(this.extra)) return undefined
+    if (!this.useIgnore && Array.isReadonlyArrayEmpty(this.extra)) return undefined
     for (const kind of ignoreKinds) {
       const verdict = this.decideKind(scope, kind, abs, isDir)
       if (verdict !== undefined) return verdict
@@ -301,8 +301,8 @@ class Walker {
     }
     const sort = this.args.sort
     if (sort?.by !== "path") return entries
-    const byName = Order.mapInput(Order.String, (d: Fs.Dirent) => d.name)
-    return Arr.sort(entries, sort.reverse ? Order.flip(byName) : byName)
+    const byName = Order.mapInput(Order.String, (data: Fs.Dirent) => data.name)
+    return Array.sort(entries, sort.reverse ? Order.flip(byName) : byName)
   }
 
   /** A directory entry's kind, following symbolic links with `-L`; `undefined` for anything not searched. */
@@ -340,19 +340,23 @@ class Walker {
   }
 
   private overridden(entry: Resolved): Ignore.Decision {
-    const o = this.options.overrides
-    if (o === undefined) return undefined
+    const overrides = this.options.overrides
+    if (overrides === undefined) return undefined
     const relative = toPosix(Path.relative(this.options.cwd, entry.abs))
-    const verdict = Ignore.decide(o.set, relative.startsWith("..") ? toPosix(entry.shown) : relative, entry.isDir)
+    const verdict = Ignore.decide(
+      overrides.set,
+      relative.startsWith("..") ? toPosix(entry.shown) : relative,
+      entry.isDir
+    )
     if (verdict !== undefined) return verdict
-    return o.hasWhitelist && !entry.isDir ? "ignore" : undefined
+    return overrides.hasWhitelist && !entry.isDir ? "ignore" : undefined
   }
 
   private descend(dir: string, display: string, place: Place): void {
     if (this.args.maxDepth !== undefined && place.depth >= this.args.maxDepth) return
     const entries = this.entries(dir, display)
     // The directory's own ignore files, read only if its listing has them.
-    const scope = this.rules.enter(place.scope, dir, new Set(entries.map((e) => e.name)))
+    const scope = this.rules.enter(place.scope, dir, new Set(entries.map((entry) => entry.name)))
     const here = { ...place, scope }
     for (const dirent of entries) {
       const entry = this.resolve(dirent, dir, display)
@@ -388,10 +392,10 @@ class Walker {
   finish(): void {
     const sort = this.args.sort
     if (!this.sortGlobally || sort === undefined) return
-    const key = (s: Fs.Stats): number =>
-      sort.by === "modified" ? s.mtimeMs : sort.by === "accessed" ? s.atimeMs : s.birthtimeMs
-    const byKey = Order.mapInput(Order.Number, (c: { readonly stat: Fs.Stats }) => key(c.stat))
-    for (const { entry } of Arr.sort(this.collected, sort.reverse ? Order.flip(byKey) : byKey)) this.visit(entry)
+    const key = (state: Fs.Stats): number =>
+      sort.by === "modified" ? state.mtimeMs : sort.by === "accessed" ? state.atimeMs : state.birthtimeMs
+    const byKey = Order.mapInput(Order.Number, (current: { readonly stat: Fs.Stats }) => key(current.stat))
+    for (const { entry } of Array.sort(this.collected, sort.reverse ? Order.flip(byKey) : byKey)) this.visit(entry)
   }
 }
 
@@ -435,10 +439,10 @@ export const isDirectoryPath = isDirectory
  * @since 0.0.0
  */
 export const buildOverrides = (args: Args, cwd: string): Result.Result<Ignore.Overrides | undefined, string> => {
-  if (Arr.isReadonlyArrayEmpty(args.globs)) return Result.succeed(undefined)
-  const globs = args.globs.map((g) => ({
-    glob: g.glob,
-    caseInsensitive: g.caseInsensitive || args.globCaseInsensitive
+  if (Array.isReadonlyArrayEmpty(args.globs)) return Result.succeed(undefined)
+  const globs = args.globs.map((glob) => ({
+    glob: glob.glob,
+    caseInsensitive: glob.caseInsensitive || args.globCaseInsensitive
   }))
   return Ignore.overrides(cwd, globs)
 }

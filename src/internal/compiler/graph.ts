@@ -3,21 +3,21 @@
  * WebAssembly compiler) see it: which parsers are leaves, which are shared
  * and which are small enough to inline everywhere.
  */
-import * as P from "effect/Predicate"
+import * as Predicate from "effect/Predicate"
 import type { Node, ParserLike } from "../node.js"
 import { children, nodeOf } from "../node.js"
 
 /** Whether a node is a token or a constant, always generated inline. */
 export const isLeaf = (node: Node): boolean =>
-  P.isTagged(node, "Succeed") ||
-  P.isTagged(node, "Fail") ||
-  P.isTagged(node, "Eof") ||
-  P.isTagged(node, "Location") ||
-  P.isTagged(node, "RestLen") ||
-  P.isTagged(node, "Any") ||
-  P.isTagged(node, "Literal") ||
-  P.isTagged(node, "OneOf") ||
-  P.isTagged(node, "TakeWhile")
+  Predicate.isTagged(node, "Succeed") ||
+  Predicate.isTagged(node, "Fail") ||
+  Predicate.isTagged(node, "Eof") ||
+  Predicate.isTagged(node, "Location") ||
+  Predicate.isTagged(node, "RestLen") ||
+  Predicate.isTagged(node, "Any") ||
+  Predicate.isTagged(node, "Literal") ||
+  Predicate.isTagged(node, "OneOf") ||
+  Predicate.isTagged(node, "TakeWhile")
 
 /**
  * How many times each parser reachable from `root` is used: one for every
@@ -33,12 +33,12 @@ export const countRefs = (root: ParserLike): WeakMap<ParserLike, number> => {
   const refs = new WeakMap<ParserLike, number>()
   const seen = new WeakSet<ParserLike>()
   const stack = [root]
-  for (let p = stack.pop(); p !== undefined; p = stack.pop()) {
-    if (seen.has(p)) continue
-    seen.add(p)
-    for (const c of children(nodeOf(p))) {
-      refs.set(c, (refs.get(c) ?? 0) + 1)
-      stack.push(c)
+  for (let parserLike = stack.pop(); parserLike !== undefined; parserLike = stack.pop()) {
+    if (seen.has(parserLike)) continue
+    seen.add(parserLike)
+    for (const current of children(nodeOf(parserLike))) {
+      refs.set(current, (refs.get(current) ?? 0) + 1)
+      stack.push(current)
     }
   }
   return refs
@@ -67,25 +67,30 @@ export const countInlined = (inlined: number): number => {
 }
 
 /** Whether a parser is small enough to inline wherever it is used. */
-export const isSmall = (p: ParserLike): boolean => {
+export const isSmall = (parserLike: ParserLike): boolean => {
   let budget = 6
-  const visit = (q: ParserLike): boolean => {
-    const node = nodeOf(q)
-    if (--budget < 0 || P.isTagged(node, "Suspend") || P.isTagged(node, "Escaped") || P.isTagged(node, "Dispatch"))
+  const visit = (query: ParserLike): boolean => {
+    const node = nodeOf(query)
+    if (
+      --budget < 0 ||
+      Predicate.isTagged(node, "Suspend") ||
+      Predicate.isTagged(node, "Escaped") ||
+      Predicate.isTagged(node, "Dispatch")
+    )
       return false
     return children(node).every(visit)
   }
-  return visit(p)
+  return visit(parserLike)
 }
 
 /** The node a `dispatch` selects on, and whether it is looked at with `peek`. */
 export const selectorOf = (selector: ParserLike): { readonly node: Node; readonly peek: boolean } => {
   const node = nodeOf(selector)
-  return P.isTagged(node, "Peek") ? { node: nodeOf(node.self), peek: true } : { node, peek: false }
+  return Predicate.isTagged(node, "Peek") ? { node: nodeOf(node.self), peek: true } : { node, peek: false }
 }
 
 /** ASCII lower case. */
-export const lowerAscii = (c: number): number => (c >= 65 && c <= 90 ? c + 32 : c)
+export const lowerAscii = (code: number): number => (code >= 65 && code <= 90 ? code + 32 : code)
 
 /** Whether a code is an ASCII letter. */
-export const isLetter = (c: number): boolean => (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+export const isLetter = (code: number): boolean => (code >= 65 && code <= 90) || (code >= 97 && code <= 122)

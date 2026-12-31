@@ -92,7 +92,7 @@ for (const { batch, records: count, rounds, size } of documents) {
     .map(([name, parse]) => ({
       name,
       run: () => {
-        for (let i = 0; i < batch; i++) parse(text)
+        for (let index = 0; index < batch; index++) parse(text)
       }
     }))
   for (const [{ name }, ms] of bestOf(cases, rounds)) {

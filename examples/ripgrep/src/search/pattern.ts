@@ -38,7 +38,8 @@ const backends: ReadonlyArray<Compile.Backend> = ["jit", "closure", "wasm", "non
  *
  * @since 0.0.0
  */
-export const backend = (value: string | undefined): Compile.Backend => backends.find((b) => b === value) ?? "jit"
+export const backend = (value: string | undefined): Compile.Backend =>
+  backends.find((other) => other === value) ?? "jit"
 
 /**
  * Compiles the patterns, or returns ripgrep's error message.
@@ -59,7 +60,7 @@ export const build = (
   compiler: Compile.Backend
 ): Result.Result<Patterns, string> => {
   const lineTerminator = args.nullData ? 0x00 : 0x0a
-  const patterns = args.multiline ? sources : sources.flatMap((p) => p.split("\n"))
+  const patterns = args.multiline ? sources : sources.flatMap((source) => source.split("\n"))
   return parseAll(args, patterns).pipe(
     Result.map((branches) => wrap(args, Ast.alternate(branches))),
     Result.flatMap((regex) => (args.multiline ? Result.succeed(regex) : banTerminator(regex, lineTerminator))),
@@ -80,7 +81,7 @@ const sourceOf = (args: Args, pattern: string): string => (args.fixedStrings ? S
 /** The regex flags for the command line: `-i` / `-S`, `--no-unicode`, `--multiline-dotall`, `--crlf`. */
 const flagsFor = (args: Args, patterns: ReadonlyArray<string>): number => {
   const smartInsensitive =
-    args.caseMode === "smart" && !patterns.some((p) => Syntax.hasUppercaseLiteral(sourceOf(args, p)))
+    args.caseMode === "smart" && !patterns.some((pattern) => Syntax.hasUppercaseLiteral(sourceOf(args, pattern)))
   return (
     Syntax.Flags.MultiLine |
     (args.unicode ? Syntax.Flags.Unicode : 0) |

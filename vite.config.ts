@@ -85,8 +85,7 @@ export default defineConfig({
       // express (the interpreter's erased step boundary, input kinds known at
       // run time, deliberate type lies in tests).
       "effect/casting-awareness": "off",
-      // Effect modules as namespaces, under the rule's aliases (`Arr`, `P`,
-      // `R`, `Str`, `Eq`, `Bool`) where it has one.
+      // Effect modules as namespaces, under their own names.
       "effect/prefer-namespace-imports": "error",
       "vite-plus/prefer-vite-plus-imports": "error",
       // The suites assert through local helpers (`expectSuccess`,
@@ -118,7 +117,7 @@ export default defineConfig({
           "effect/no-length-comparison": "off",
           "effect/no-runtime-typeof": "off",
           "effect/no-unsafe-dictionary-type": "off",
-          "effect/prefer-arr-match": "off",
+          "effect/prefer-array-match": "off",
           "effect/prefer-effect-is": "off",
           "effect/use-console-service": "off",
           "effect/use-filesystem-service": "off",
@@ -270,7 +269,7 @@ export default defineConfig({
       },
       // The parser runtime: every step function scans input a unit at a time
       // and the compilers build code in loops. The shape this rule asks for
-      // (`Arr.range` + `Arr.findFirstIndex` over the positions) scans a 1 MB
+      // (`Array.range` + `Array.findFirstIndex` over the positions) scans a 1 MB
       // run of digits 7x slower than the `while` loop it replaces (9.15 ms
       // against 1.26 ms, best of 30, Node 22; the `internal/tokens.ts` `scan`
       // loop), and recursion overflows the stack on long inputs. The example
@@ -385,7 +384,7 @@ export default defineConfig({
           "effect/avoid-try-catch": "off",
           "effect/imperative-loops": "off",
           "effect/no-length-comparison": "off",
-          "effect/prefer-arr-match": "off",
+          "effect/prefer-array-match": "off",
           "effect/avoid-direct-tag-checks": "off",
           "effect/no-known-value-widening": "off",
           "effect/no-unknown-parameters": "off"
@@ -487,7 +486,7 @@ export default defineConfig({
           "effect/avoid-untagged-errors": "off",
           "effect/avoid-try-catch": "off",
           "effect/avoid-direct-json": "off",
-          "effect/prefer-arr-sort": "off",
+          "effect/prefer-array-sort": "off",
           "effect/avoid-native-object-helpers": "off",
           "effect/use-console-service": "off",
           "effect/use-filesystem-service": "off",

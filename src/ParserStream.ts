@@ -29,7 +29,7 @@
  *
  * @since 0.1.0
  */
-import * as P from "effect/Predicate"
+import * as Predicate from "effect/Predicate"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
@@ -206,7 +206,7 @@ const BackoffThreshold = 64 * 1024
 
 type ChunkKind = 0 | 1 | 2
 
-const kindOf = (chunk: Chunkable): ChunkKind => (P.isString(chunk) ? 0 : chunk instanceof Uint8Array ? 1 : 2)
+const kindOf = (chunk: Chunkable): ChunkKind => (Predicate.isString(chunk) ? 0 : chunk instanceof Uint8Array ? 1 : 2)
 
 const kindName = (kind: ChunkKind): "string" | "bytes" | "array" =>
   kind === 0 ? "string" : kind === 1 ? "bytes" : "array"
@@ -247,9 +247,9 @@ class ChunkBuffer<I extends Chunkable> {
       return new ChunkKindError({ expected: kindName(current), actual: kindName(kind) })
     }
     this.current = kind
-    if (P.isString(chunk)) this.text += chunk
+    if (Predicate.isString(chunk)) this.text += chunk
     else if (chunk instanceof Uint8Array) this.appendBytes(chunk)
-    else for (let i = 0; i < chunk.length; i++) this.items.push(chunk[i])
+    else for (let index = 0; index < chunk.length; index++) this.items.push(chunk[index])
     return undefined
   }
 
@@ -433,15 +433,15 @@ export const parseMany: {
             state.reset(offset, { partial, context })
             state.resume = checkpoints
             // A compiled `Incomplete` is the interpreter's: only an error needs the interpreted run
-            const a = Run.runOn(parser, step, state, false)
-            if (a === Fail) {
+            const on = Run.runOn(parser, step, state, false)
+            if (on === Fail) {
               if (partial && state.mode === "Incomplete") break
               state.reset(offset, { partial, context })
               Run.runOn(parser, step, state)
               return Effect.fail(ParseError.fromFailure<E>(input, state.reportedFailure(), state.mode, state.encoding))
             }
             if (state.pos === offset) return Effect.fail(noProgress(input, offset))
-            out.push(a)
+            out.push(on)
             offset = state.pos
           }
           // Consuming input moves the offsets the checkpoints are keyed by
@@ -535,10 +535,10 @@ class Incremental<A, E, I extends Chunkable> {
   private attempt(): void {
     const state = new State(this.buffer.input(), { partial: true, context: this.context })
     state.resume = this.resume
-    const a = this.step(state)
+    const stepResult = this.step(state)
     this.attempted = this.buffer.size
-    if (a !== Fail) {
-      this.settled = { value: a, pos: state.pos }
+    if (stepResult !== Fail) {
+      this.settled = { value: stepResult, pos: state.pos }
     } else if (state.mode === "Incomplete") {
       this.restart = state.failure.offset
     } else {
@@ -556,16 +556,16 @@ class Incremental<A, E, I extends Chunkable> {
       const state = new State(this.buffer.input(), { context: this.context })
       const resumable = this.attempted > 0
       if (resumable) state.resume = this.resume
-      const a = this.step(state, resumable)
-      if (a !== Fail && state.pos === state.end) return Effect.succeed(a)
+      const stepResult = this.step(state, resumable)
+      if (stepResult !== Fail && state.pos === state.end) return Effect.succeed(stepResult)
     }
     // The error comes from an ordinary parse of the whole input, so it is the
     // same as if the input had been parsed in one go
     const all = this.buffer.input()
     const state = new State(all, { context: this.context })
-    const a = Stack.run(this.parser.step, state, this.parser)
-    if (a !== Fail && state.pos === state.end) return Effect.succeed(a)
-    if (a !== Fail) state.backtrack("Eof", ["end of input"])
+    const value = Stack.run(this.parser.step, state, this.parser)
+    if (value !== Fail && state.pos === state.end) return Effect.succeed(value)
+    if (value !== Fail) state.backtrack("Eof", ["end of input"])
     return Effect.fail(ParseError.fromFailure<E>(all, state.reportedFailure(), state.mode, state.encoding))
   }
 }
@@ -773,9 +773,13 @@ export const parseResponse: {
       const limit = limitIn(option, services)
       const size = declaredLength(self)
       if (size !== undefined && size > limit) return Effect.fail(new BufferLimitError({ limit, size }))
-      return parseReadable(self.body ?? new ReadableStream<Uint8Array>({ start: (c) => c.close() }), parser, {
-        maxBufferSize: limit
-      })
+      return parseReadable(
+        self.body ?? new ReadableStream<Uint8Array>({ start: (defaultController) => defaultController.close() }),
+        parser,
+        {
+          maxBufferSize: limit
+        }
+      )
     }).pipe(Effect.withSpan("ParserStream.parseResponse", { attributes: { status: self.status } }))
   }
 )

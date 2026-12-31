@@ -29,7 +29,7 @@
  * input) and, for numbers, as a value (`kind`, `next`, and the `f64`).
  * `next` is the index of the record after the node's last descendant, so a
  * reader steps over a subtree without visiting it. Strings are read as
- * effect-ext `Str`s over the input's own bytes (`Str.fromUtf8Unsafe` of a
+ * effect-ext `Str`s over the input's own bytes (`String.fromUtf8Unsafe` of a
  * `subarray`: `Text.utf8` has already validated them); only a string with
  * escapes is decoded into bytes of its own. A record can also be read as a
  * `BufferStruct` view (`node`).
@@ -39,10 +39,10 @@
  * the document's failure, and the tape is cleared when a parse starts. A
  * grammar that backtracks over records must truncate the tape itself.
  */
-import * as Arr from "effect/Array"
+import * as Array from "effect/Array"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
-import * as R from "effect/Record"
+import * as Record from "effect/Record"
 import * as Result from "effect/Result"
 import * as Allocator from "@thomasfosterau/effect-ext/Allocator"
 import * as BufferStruct from "@thomasfosterau/effect-ext/BufferStruct"
@@ -207,6 +207,7 @@ export const makeTape = (capacity = 1024): Effect.Effect<Tape, Allocator.Allocat
   Effect.gen(function* () {
     const allocator = yield* Allocator.Allocator
     const block = yield* Effect.fromResult(allocator.allocate(Math.max(capacity, 1) * RECORD, NumberNode.align))
+
     return new Tape(allocator, block)
   })
 
@@ -219,26 +220,26 @@ export const freeTape = (tape: Tape): Effect.Effect<void> => Effect.sync(() => t
 
 const ignore = (): void => {}
 
-const T = Text.utf8
+const utf8 = Text.utf8
 
-const hex4 = /*#__PURE__*/ T.takeWhile(Ascii.isHexDigit, 4).pipe(
+const hex4 = /*#__PURE__*/ utf8.takeWhile(Ascii.isHexDigit, 4).pipe(
   /*#__PURE__*/ Parser.map((digits) => parseInt(digits, 16)),
   /*#__PURE__*/ Parser.expected("4 hexadecimal digits")
 )
-const isHighSurrogate = (n: number) => n >= 0xd800 && n <= 0xdbff
-const isLowSurrogate = (n: number) => n >= 0xdc00 && n <= 0xdfff
+const isHighSurrogate = (count: number) => count >= 0xd800 && count <= 0xdbff
+const isLowSurrogate = (count: number) => count >= 0xdc00 && count <= 0xdfff
 
 // \uXXXX: a high surrogate must be followed by an escaped low surrogate
 const unicodeEscape = /*#__PURE__*/ Parser.alt(
   /*#__PURE__*/ hex4.pipe(
-    /*#__PURE__*/ Parser.filter((n) => !isHighSurrogate(n)),
-    /*#__PURE__*/ Parser.map((n) => String.fromCharCode(n))
+    /*#__PURE__*/ Parser.filter((count) => !isHighSurrogate(count)),
+    /*#__PURE__*/ Parser.map((count) => String.fromCharCode(count))
   ),
   /*#__PURE__*/ Parser.zipWith(
     hex4,
     /*#__PURE__*/ Parser.cut(
       /*#__PURE__*/ Parser.preceded(
-        /*#__PURE__*/ T.literal("\\u"),
+        /*#__PURE__*/ utf8.literal("\\u"),
         /*#__PURE__*/ hex4.pipe(/*#__PURE__*/ Parser.filter(isLowSurrogate))
       )
     ),
@@ -246,7 +247,7 @@ const unicodeEscape = /*#__PURE__*/ Parser.alt(
   )
 )
 
-const escapeChar = /*#__PURE__*/ Parser.dispatch(T.any, {
+const escapeChar = /*#__PURE__*/ Parser.dispatch(utf8.any, {
   '"': /*#__PURE__*/ Parser.succeed('"'),
   "\\": /*#__PURE__*/ Parser.succeed("\\"),
   "/": /*#__PURE__*/ Parser.succeed("/"),
@@ -259,7 +260,7 @@ const escapeChar = /*#__PURE__*/ Parser.dispatch(T.any, {
 }).pipe(/*#__PURE__*/ Parser.expected("escape sequence"))
 
 /** A run of a string's characters that need no decoding beyond UTF-8. */
-const stringRun = /*#__PURE__*/ T.takeTill(['"\\', /*#__PURE__*/ Token.range("\u0000", "\u001f")])
+const stringRun = /*#__PURE__*/ utf8.takeTill(['"\\', /*#__PURE__*/ Token.range("\u0000", "\u001f")])
 
 /**
  * A string's text, between its quotes. The grammar recognises it without
@@ -267,43 +268,44 @@ const stringRun = /*#__PURE__*/ T.takeTill(['"\\', /*#__PURE__*/ Token.range("\u
  * wants an escaped string's text runs this same parser on the string's
  * bytes, for its output.
  */
-const stringText = /*#__PURE__*/ T.escaped(stringRun, "\\", /*#__PURE__*/ Parser.cut(escapeChar))
+const stringText = /*#__PURE__*/ utf8.escaped(stringRun, "\\", /*#__PURE__*/ Parser.cut(escapeChar))
 const compiledStringText = /*#__PURE__*/ Compiler.jit(/*#__PURE__*/ Parser.named(stringText, "stringText"))
 
 /** The JSON grammar over UTF-8 bytes, appending a record to `tape` for each value. */
 export const jsonTape = (tape: Tape): Parser.Parser<void, Allocator.AllocationError, never, Uint8Array> => {
   type P<A> = Parser.Parser<A, never, never, Uint8Array>
 
-  /** Runs `f` with the offsets `p` consumed, without building `p`'s output. */
-  const spanned = <A>(p: P<A>, f: (_: void, start: number, end: number) => void): P<void> =>
-    Parser.tap(Parser.mapSpan(Parser.asVoid(p), f), ignore)
-  const record = <A>(kind: number, p: P<A>): P<void> => spanned(p, (_, start, end) => tape.push(kind, start, end))
+  /** Runs `transform` with the offsets `parser` consumed, without building `parser`'s output. */
+  const spanned = <A>(parser: P<A>, transform: (_: void, start: number, end: number) => void): P<void> =>
+    Parser.tap(Parser.mapSpan(Parser.asVoid(parser), transform), ignore)
+  const record = <A>(kind: number, parser: P<A>): P<void> =>
+    spanned(parser, (_, start, end) => tape.push(kind, start, end))
 
-  const ws = Parser.asVoid(T.takeWhile(" \t\r\n"))
-  const lexeme = <A>(p: P<A>): P<A> => Parser.terminated(p, ws)
+  const ws = Parser.asVoid(utf8.takeWhile(" \t\r\n"))
+  const lexeme = <A>(parser: P<A>): P<A> => Parser.terminated(parser, ws)
 
   // A string's text up to its first escape is one record; the rest, if there
   // is any, extends it and marks it as escaped
-  const escapes = Parser.preceded(Parser.peek(T.literal("\\")), stringText)
+  const escapes = Parser.preceded(Parser.peek(utf8.literal("\\")), stringText)
   const stringBody = Parser.terminated(
     record(Kind.String, stringRun),
     Parser.opt(spanned(escapes, (_, _start, end) => tape.escaped(end)))
   )
-  const string = Parser.preceded(T.literal('"'), Parser.cut(Parser.terminated(stringBody, T.literal('"')))).pipe(
+  const string = Parser.preceded(utf8.literal('"'), Parser.cut(Parser.terminated(stringBody, utf8.literal('"')))).pipe(
     Parser.context("string")
   )
 
   const number = Parser.asVoid(
-    T.float.pipe(
+    utf8.float.pipe(
       Parser.filter(Number.isFinite),
       Parser.tap((value) => tape.number(value))
     )
   )
 
-  const comma = lexeme(T.literal(","))
+  const comma = lexeme(utf8.literal(","))
   const enter = (kind: number, bracket: string) =>
-    lexeme(spanned(T.literal(bracket), (_, start) => tape.enter(kind, start)))
-  const leave = (bracket: string) => spanned(T.literal(bracket), (_, _start, end) => tape.leave(end))
+    lexeme(spanned(utf8.literal(bracket), (_, start) => tape.enter(kind, start)))
+  const leave = (bracket: string) => spanned(utf8.literal(bracket), (_, _start, end) => tape.leave(end))
 
   const array: P<void> = Parser.preceded(
     enter(Kind.Array, "["),
@@ -323,7 +325,7 @@ export const jsonTape = (tape: Tape): Parser.Parser<void, Allocator.AllocationEr
   const member = Parser.asVoid(
     Parser.separatedPair(
       lexeme(string),
-      Parser.cut(lexeme(T.literal(":"))),
+      Parser.cut(lexeme(utf8.literal(":"))),
       Parser.suspend(() => value)
     )
   )
@@ -334,10 +336,10 @@ export const jsonTape = (tape: Tape): Parser.Parser<void, Allocator.AllocationEr
   ).pipe(Parser.context("object"))
 
   const value: P<void> = lexeme(
-    Parser.dispatch(Parser.peek(T.any), {
-      n: record(Kind.Null, T.literal("null")),
-      t: record(Kind.True, T.literal("true")),
-      f: record(Kind.False, T.literal("false")),
+    Parser.dispatch(Parser.peek(utf8.any), {
+      n: record(Kind.Null, utf8.literal("null")),
+      t: record(Kind.True, utf8.literal("true")),
+      f: record(Kind.False, utf8.literal("false")),
       '"': string,
       "[": Parser.suspend(() => array),
       "{": Parser.suspend(() => object),
@@ -435,11 +437,11 @@ export const children = (doc: Document, index: number): Array<number> => {
     kind(doc, index) === Kind.Object
       ? (key: number) => next(doc, next(doc, key))
       : (element: number) => next(doc, element)
-  return Arr.unfold(index + 1, (child) => (child < end ? Option.some([child, after(child)] as const) : Option.none()))
+  return Array.unfold(index + 1, (child) => (child < end ? Option.some([child, after(child)] as const) : Option.none()))
 }
 
 const equalAt = (input: Uint8Array, start: number, wanted: Uint8Array): boolean => {
-  for (let i = 0; i < wanted.length; i++) if (input[start + i] !== wanted[i]) return false
+  for (let index = 0; index < wanted.length; index++) if (input[start + index] !== wanted[index]) return false
   return true
 }
 
@@ -475,14 +477,14 @@ export const get = (doc: Document, index: number, key: string): Option.Option<nu
 
 /** Builds the JavaScript value of the node at `index`, as `JSON.parse` would. */
 export const toJson = (doc: Document, index: number): Json => {
-  const k = kind(doc, index)
-  if (k === Kind.Null) return null
-  if (k === Kind.False) return false
-  if (k === Kind.True) return true
-  if (k === Kind.Number) return number(doc, index)
-  if (k === Kind.Array) return children(doc, index).map((child) => toJson(doc, child))
-  if (k === Kind.Object) {
-    return R.fromEntries(children(doc, index).map((key) => [text(doc, key), toJson(doc, key + 1)] as const))
+  const position = kind(doc, index)
+  if (position === Kind.Null) return null
+  if (position === Kind.False) return false
+  if (position === Kind.True) return true
+  if (position === Kind.Number) return number(doc, index)
+  if (position === Kind.Array) return children(doc, index).map((child) => toJson(doc, child))
+  if (position === Kind.Object) {
+    return Record.fromEntries(children(doc, index).map((key) => [text(doc, key), toJson(doc, key + 1)] as const))
   }
   return text(doc, index)
 }
