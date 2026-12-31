@@ -1,5 +1,11 @@
 # @thomasfosterau/effect-parse
 
+## 0.11.1
+
+### Patch Changes
+
+- [#266](https://github.com/thomasfosterau/effect-parse/pull/266) [`8d13e98`](https://github.com/thomasfosterau/effect-parse/commit/8d13e987e5c252e4fefdb43d562c13b99c0ef5b0) Thanks [@thomasfosterau](https://github.com/thomasfosterau)! - Spell out the one-letter parameter names in the declarations and doc comments, so an editor shows what each argument is. Behaviour is unchanged.
+
 ## 0.11.0
 
 ### Minor Changes
