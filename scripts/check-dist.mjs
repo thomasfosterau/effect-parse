@@ -36,7 +36,7 @@ for (const subpath of Object.keys(pkg.exports)) {
 
 const dist = new URL("../dist/", import.meta.url)
 const deferred = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression", "ClassBody"])
-for (const file of (await readdir(dist, { recursive: true })).filter((f) => f.endsWith(".js")).sort()) {
+for (const file of (await readdir(dist, { recursive: true })).filter((field) => field.endsWith(".js")).sort()) {
   const source = await readFile(new URL(file, dist), "utf8")
   const unmarked = []
   const visit = (node) => {
@@ -55,7 +55,7 @@ for (const file of (await readdir(dist, { recursive: true })).filter((f) => f.en
   }
   for (const statement of parseAst(source, undefined, file).body) {
     const declaration = statement.type.startsWith("Export") ? statement.declaration : statement
-    if (declaration?.type === "VariableDeclaration") declaration.declarations.forEach((d) => visit(d.init))
+    if (declaration?.type === "VariableDeclaration") declaration.declarations.forEach((data) => visit(data.init))
     if (declaration?.type === "ClassDeclaration") visit(declaration.superClass)
   }
   for (const start of unmarked) {
@@ -74,9 +74,11 @@ if (failures === 0) console.log("ok: every top-level call in dist/ is marked /*#
 const importsOf = async (file) => {
   const source = await readFile(new URL(file, dist), "utf8")
   return parseAst(source, undefined, file)
-    .body.filter((s) => (s.type === "ImportDeclaration" || s.type.startsWith("Export")) && s.source != null)
-    .map((s) => new URL(s.source.value, new URL(file, dist)).href.slice(dist.href.length))
-    .filter((f) => !f.startsWith("..") && f.endsWith(".js") && !f.includes(":"))
+    .body.filter(
+      (state) => (state.type === "ImportDeclaration" || state.type.startsWith("Export")) && state.source != null
+    )
+    .map((state) => new URL(state.source.value, new URL(file, dist)).href.slice(dist.href.length))
+    .filter((field) => !field.startsWith("..") && field.endsWith(".js") && !field.includes(":"))
 }
 const reachable = async (entry) => {
   const seen = new Set()
@@ -90,7 +92,9 @@ const reachable = async (entry) => {
 }
 const compilers = ["internal/compiler/closure.js", "internal/compiler/jit.js", "internal/compiler/wasm.js"]
 let compilerFailures = 0
-for (const file of (await readdir(dist)).filter((f) => f.endsWith(".js") && f !== "index.js" && f !== "Compiler.js")) {
+for (const file of (await readdir(dist)).filter(
+  (field) => field.endsWith(".js") && field !== "index.js" && field !== "Compiler.js"
+)) {
   for (const compiler of compilers) {
     if ((await reachable(file)).has(compiler)) {
       compilerFailures++

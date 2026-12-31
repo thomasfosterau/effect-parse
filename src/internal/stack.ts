@@ -8,7 +8,7 @@
  * their `Result` contract on untrusted input. A left-recursive `suspend`
  * overflows the same way whatever the input, and is reported as such.
  */
-import * as P from "effect/Predicate"
+import * as Predicate from "effect/Predicate"
 import type { Fail } from "../Input.js"
 import { State } from "../Input.js"
 import * as Leftmost from "./leftmost.js"
@@ -23,13 +23,13 @@ const tooDeepMessage = "input is nested too deeply: parsing exhausted the call s
  * and JavaScriptCore, an `InternalError` ("too much recursion") in
  * SpiderMonkey.
  */
-export const isStackOverflow = (e: unknown): boolean =>
-  (e instanceof RangeError && /call stack/i.test(e.message)) ||
-  (P.hasProperty(e, "name") &&
-    P.hasProperty(e, "message") &&
-    e.name === "InternalError" &&
-    P.isString(e.message) &&
-    /recursion/i.test(e.message))
+export const isStackOverflow = (entry: unknown): boolean =>
+  (entry instanceof RangeError && /call stack/i.test(entry.message)) ||
+  (Predicate.hasProperty(entry, "name") &&
+    Predicate.hasProperty(entry, "message") &&
+    entry.name === "InternalError" &&
+    Predicate.isString(entry.message) &&
+    /recursion/i.test(entry.message))
 
 /**
  * Runs `step`, turning a call-stack overflow into an unrecoverable
@@ -42,9 +42,9 @@ export const run = <S extends State<any>, A>(step: (state: S) => A, state: S, ro
   const frames = state.frames
   try {
     return step(state)
-  } catch (e) {
+  } catch (error) {
     state.frames = frames
-    if (!isStackOverflow(e)) throw e
+    if (!isStackOverflow(error)) throw error
     const loop = root === undefined ? undefined : findLoop(root, state, start)
     return loop === undefined ? tooDeep(state) : state.failMessage("Cut", "LeftRecursion", Recursion.loopMessage(loop))
   }
@@ -58,8 +58,8 @@ const findLoop = (root: ParserLike, state: State<any>, start: number): ReadonlyA
   if (state.recovered !== undefined) probed.recovered = []
   try {
     return Recursion.probe(root.step, probed)
-  } catch (e) {
-    if (!isStackOverflow(e)) throw e
+  } catch (error) {
+    if (!isStackOverflow(error)) throw error
     return undefined
   }
 }

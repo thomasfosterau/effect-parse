@@ -37,18 +37,18 @@ interface Outline {
 
 /** Everything observable about a tree, for comparisons. */
 const snapshot = <I extends Input.Input>(tree: Syntax.Tree<unknown, unknown, I>) => {
-  const outline = (n: Syntax.SyntaxNode<I>): Outline => ({
-    kind: n.kind,
-    named: n.named,
-    field: n.field,
-    start: n.start,
-    end: n.end,
-    value: n.value,
-    children: n.children.map(outline)
+  const outline = (syntaxNode: Syntax.SyntaxNode<I>): Outline => ({
+    kind: syntaxNode.kind,
+    named: syntaxNode.named,
+    field: syntaxNode.field,
+    start: syntaxNode.start,
+    end: syntaxNode.end,
+    value: syntaxNode.value,
+    children: syntaxNode.children.map(outline)
   })
   return {
     value: tree.value,
-    errors: tree.errors.map((e) => ({ offset: e.offset, mode: e.mode, message: e.message })),
+    errors: tree.errors.map((error) => ({ offset: error.offset, mode: error.mode, message: error.message })),
     root: outline(tree.root)
   }
 }
@@ -61,7 +61,7 @@ describe("Syntax", () => {
       expect(tree.hasErrors).toBe(false)
       const root = tree.root
       expect([root.kind, root.start, root.end]).toEqual(["list", 0, 9])
-      expect(root.children.map((c) => [c.kind, c.named, c.text])).toEqual([
+      expect(root.children.map((child) => [child.kind, child.named, child.text])).toEqual([
         ["[", false, "["],
         ["number", true, "1"],
         [",", false, ","],
@@ -70,7 +70,7 @@ describe("Syntax", () => {
         ["number", true, "3"],
         ["]", false, "]"]
       ])
-      expect(root.namedChildren.map((c) => c.value)).toEqual([1, 22, 3])
+      expect(root.namedChildren.map((namedChild) => namedChild.value)).toEqual([1, 22, 3])
       expect(String(tree)).toBe("(list (number) (number) (number))")
     })
 
@@ -92,20 +92,20 @@ describe("Syntax", () => {
       expect(some(second.childByField("key")).text).toBe("b")
       expect(some(second.childByField("value")).value).toBe(2)
       expect(second.childByField("other")).toEqual(Option.none())
-      expect(second.childrenByField("key").map((n) => n.text)).toEqual(["b"])
-      expect(second.child(0).pipe(Option.flatMap((n) => n.field))).toEqual(Option.some("key"))
+      expect(second.childrenByField("key").map((syntaxNode) => syntaxNode.text)).toEqual(["b"])
+      expect(second.child(0).pipe(Option.flatMap((syntaxNode) => syntaxNode.field))).toEqual(Option.some("key"))
     })
 
     it("navigates parents and siblings", () => {
       const tree = Syntax.parse(list, "[1,2,3]")
       const two = tree.descendantAt(3)
       expect([two.kind, two.text]).toEqual(["number", "2"])
-      expect(Option.map(two.parent, (n) => n.kind)).toEqual(Option.some("list"))
-      expect(Option.map(two.nextSibling, (n) => n.kind)).toEqual(Option.some(","))
-      expect(Option.map(two.nextNamedSibling, (n) => n.text)).toEqual(Option.some("3"))
-      expect(Option.map(two.previousNamedSibling, (n) => n.text)).toEqual(Option.some("1"))
-      expect(Option.map(two.previousSibling, (n) => n.text)).toEqual(Option.some(","))
-      expect(Option.map(tree.root.child(-1), (n) => n.kind)).toEqual(Option.some("]"))
+      expect(Option.map(two.parent, (syntaxNode) => syntaxNode.kind)).toEqual(Option.some("list"))
+      expect(Option.map(two.nextSibling, (syntaxNode) => syntaxNode.kind)).toEqual(Option.some(","))
+      expect(Option.map(two.nextNamedSibling, (syntaxNode) => syntaxNode.text)).toEqual(Option.some("3"))
+      expect(Option.map(two.previousNamedSibling, (syntaxNode) => syntaxNode.text)).toEqual(Option.some("1"))
+      expect(Option.map(two.previousSibling, (syntaxNode) => syntaxNode.text)).toEqual(Option.some(","))
+      expect(Option.map(tree.root.child(-1), (syntaxNode) => syntaxNode.kind)).toEqual(Option.some("]"))
       expect(tree.root.child(99)).toEqual(Option.none())
       expect(tree.root.parent).toEqual(Option.none())
     })
@@ -118,7 +118,7 @@ describe("Syntax", () => {
       expect(tree.descendantAt(3).kind).toBe(",")
       expect(tree.root.namedDescendantAt(3).kind).toBe("list")
       expect(tree.descendantAt(7).kind).toBe("list")
-      expect(Option.map(tree.root.childAt(3), (n) => n.kind)).toEqual(Option.some(","))
+      expect(Option.map(tree.root.childAt(3), (syntaxNode) => syntaxNode.kind)).toEqual(Option.some(","))
       expect(tree.root.childIndexAt(100)).toBe(-1)
     })
 
@@ -138,8 +138,15 @@ describe("Syntax", () => {
       cursor.reset(tree.root)
       cursor.gotoDescendantAt(3)
       expect(cursor.node.text).toBe("2")
-      expect([...tree.root.descendants()].map((n) => n.kind)).toEqual(["list", "[", "number", ",", "number", "]"])
-      expect([...tree.root.descendantsOfKind("number")].map((n) => n.value)).toEqual([1, 2])
+      expect([...tree.root.descendants()].map((syntaxNode) => syntaxNode.kind)).toEqual([
+        "list",
+        "[",
+        "number",
+        ",",
+        "number",
+        "]"
+      ])
+      expect([...tree.root.descendantsOfKind("number")].map((syntaxNode) => syntaxNode.value)).toEqual([1, 2])
       // A cursor started at a node stays inside it
       const sub = some(tree.root.child(1)).walk()
       expect(sub.gotoNextSibling()).toBe(false)
@@ -154,7 +161,7 @@ describe("Syntax", () => {
       const text = "a\n😀b"
       const t2 = Syntax.parse(
         Parser.preceded(
-          Token.takeWhile((c: string) => c !== "b"),
+          Token.takeWhile((character: string) => character !== "b"),
           Syntax.node(Token.literal("b"), "b")
         ),
         text
@@ -165,37 +172,42 @@ describe("Syntax", () => {
     it("parses byte and array inputs", () => {
       const bytes = Syntax.node(Text.utf8.literal("é"), "e")
       const tree = Syntax.parse(Parser.repeat(bytes), new TextEncoder().encode("éé"))
-      expect(tree.root.children.map((c) => [c.start, c.end])).toEqual([
+      expect(tree.root.children.map((child) => [child.start, child.end])).toEqual([
         [0, 2],
         [2, 4]
       ])
       expect(some(tree.root.child(0)).text).toEqual(new Uint8Array([0xc3, 0xa9]))
       const tokens = Syntax.node(Token.anyToken<ReadonlyArray<number>>(), "t")
-      expect(Syntax.parse(Parser.repeat(tokens), [1, 2, 3]).root.namedChildren.map((n) => n.value)).toEqual([1, 2, 3])
+      expect(
+        Syntax.parse(Parser.repeat(tokens), [1, 2, 3]).root.namedChildren.map((namedChild) => namedChild.value)
+      ).toEqual([1, 2, 3])
     })
   })
 
   describe("backtracking", () => {
     it("drops the nodes of abandoned alternatives", () => {
       const call = Syntax.node(Parser.seq(name, Token.literal("(")), "call")
-      const p = Parser.alt(call, Parser.seq(name, Token.literal("!")))
-      expect(String(Syntax.parse(p, "ab!"))).toBe("(document (name))")
+      const firstParser = Parser.alt(call, Parser.seq(name, Token.literal("!")))
+      expect(String(Syntax.parse(firstParser, "ab!"))).toBe("(document (name))")
       // An alternative that consumed the same input without nodes
-      const q = Parser.alt(Parser.seq(name, Token.literal("(")), Parser.seq(Ascii.alpha1, Token.literal("!")))
-      expect(String(Syntax.parse(q, "ab!"))).toBe("(document)")
+      const secondParser = Parser.alt(
+        Parser.seq(name, Token.literal("(")),
+        Parser.seq(Ascii.alpha1, Token.literal("!"))
+      )
+      expect(String(Syntax.parse(secondParser, "ab!"))).toBe("(document)")
     })
 
     it("drops the nodes built by lookahead", () => {
-      const p = Parser.preceded(Parser.peek(name), Ascii.alpha1)
-      expect(String(Syntax.parse(p, "ab"))).toBe("(document)")
-      const q = Parser.preceded(Parser.not(number), name)
-      expect(String(Syntax.parse(q, "ab"))).toBe("(document (name))")
+      const firstParser = Parser.preceded(Parser.peek(name), Ascii.alpha1)
+      expect(String(Syntax.parse(firstParser, "ab"))).toBe("(document)")
+      const secondParser = Parser.preceded(Parser.not(number), name)
+      expect(String(Syntax.parse(secondParser, "ab"))).toBe("(document (name))")
     })
 
     it("drops the nodes of a repetition's failed last attempt", () => {
       const item = Syntax.node(Parser.seq(number, Token.literal(";")), "item")
-      const p = Parser.terminated(Parser.repeat(item), Parser.seq(Ascii.digit1, Token.literal(".")))
-      expect(String(Syntax.parse(p, "1;2;3."))).toBe("(document (item (number)) (item (number)))")
+      const parser = Parser.terminated(Parser.repeat(item), Parser.seq(Ascii.digit1, Token.literal(".")))
+      expect(String(Syntax.parse(parser, "1;2;3."))).toBe("(document (item (number)) (item (number)))")
     })
 
     it("adds no node for an empty match", () => {
@@ -211,7 +223,7 @@ describe("Syntax", () => {
         "(document (array (number) (ERROR) (number) (object (ERROR) (pair key: (string) value: (number)))))"
       )
       expect(tree.value).toEqual(Option.some([1, 3, { b: 2 }]))
-      expect(tree.errors.map((e) => e.offset)).toEqual([4, 17])
+      expect(tree.errors.map((error) => error.offset)).toEqual([4, 17])
       const errorNode = tree.root.descendantAt(5)
       expect([errorNode.kind, errorNode.isError, errorNode.text]).toEqual([Syntax.ERROR, true, "tru"])
       expect(some(errorNode.error).message).toContain("expected")
@@ -246,7 +258,7 @@ describe("Syntax", () => {
         docs.forEach((doc) => {
           const interpreted = Parser.parse(Json.json, doc)
           const fast = Parser.parse(compiled, doc)
-          const message = (e: { readonly message: string }) => e.message
+          const message = (entry: { readonly message: string }) => entry.message
           expect(Result.mapError(fast, message)).toEqual(Result.mapError(interpreted, message))
         })
       })
@@ -259,7 +271,7 @@ describe("Syntax", () => {
       let parsed = 0
       const counted = Syntax.node(Ascii.decInt.pipe(Parser.tap(() => parsed++)), "number")
       const items = Syntax.node(Parser.separated(counted, Token.literal(",")), "items")
-      const text = Array.from({ length: 1000 }, (_, i) => String(i)).join(",")
+      const text = Array.from({ length: 1000 }, (_, index) => String(index)).join(",")
       const tree = Syntax.parse(items, text)
       expect(parsed).toBe(1000)
       parsed = 0
@@ -274,7 +286,8 @@ describe("Syntax", () => {
     it("keeps the values of reused nodes", () => {
       const tree = Syntax.parse(Json.json, '[{"a": 1}, {"b": 2}]')
       const edited = Syntax.reparse(tree, '[{"a": 1}, {"b": 3}]')
-      const at = (t: typeof tree, i: number, j: number) => some(some(t.root.child(i)).child(j)).value
+      const at = (target: typeof tree, index: number, innerIndex: number) =>
+        some(some(target.root.child(index)).child(innerIndex)).value
       expect(at(edited, 0, 1)).toBe(at(tree, 0, 1))
       expect(at(edited, 0, 3)).toEqual({ b: 3 })
     })
@@ -284,49 +297,49 @@ describe("Syntax", () => {
       const names = Parser.separated(name, Token.literal(" "))
       const tree = Syntax.parse(names, "ab cd")
       const joined = Syntax.reparse(tree, "abcd", { start: 2, oldEnd: 3, newEnd: 2 })
-      expect(joined.root.children.map((c) => c.text)).toEqual(["abcd"])
+      expect(joined.root.children.map((child) => child.text)).toEqual(["abcd"])
       const appended = Syntax.replace(Syntax.parse(names, "ab"), 2, 2, "c")
-      expect(appended.root.children.map((c) => c.text)).toEqual(["abc"])
+      expect(appended.root.children.map((child) => child.text)).toEqual(["abc"])
       expect(appended.reused).toBe(0)
     })
 
     it("re-parses nodes whose lookahead peeked past their end", () => {
       // `a` is only a node before "bc": the peek reads two units further than the node ends,
       // and records no failure, so only where the cursor went says how far the node looked
-      const a = Syntax.node(Parser.terminated(Token.literal("a"), Parser.peek(Token.literal("bc"))), "a")
+      const parser = Syntax.node(Parser.terminated(Token.literal("a"), Parser.peek(Token.literal("bc"))), "a")
       const doc = Parser.seq(
-        Parser.alt(a, Token.literal("a")),
+        Parser.alt(parser, Token.literal("a")),
         Token.takeWhile(() => true)
       )
       const tree = Syntax.parse(doc, "abc")
-      expect(tree.root.children.map((c) => c.kind)).toEqual(["a"])
+      expect(tree.root.children.map((child) => child.kind)).toEqual(["a"])
       const edited = Syntax.replace(tree, 2, 3, "x")
       expect(edited.reused).toBe(0)
       expect(snapshot(edited)).toEqual(snapshot(Syntax.parse(doc, "abx")))
     })
 
     it("re-parses nodes whose tokens read past where they stopped", () => {
-      const T = Text.string
+      const textString = Text.string
       // [grammar, input, edit start, replacement]: each node's parse read the edited unit without consuming it
       const cases: ReadonlyArray<readonly [Parser.Parser<unknown>, string, number, string]> = [
         // A literal that failed part way, before a shorter alternative matched
         [Parser.alt(Token.literal("abcd"), Token.literal("ab")), "abcz", 3, "d"],
-        [Parser.alt(T.literal("abcd"), T.literal("ab")), "abcz", 3, "d"],
+        [Parser.alt(textString.literal("abcd"), textString.literal("ab")), "abcz", 3, "d"],
         [Parser.alt(Ascii.caseless("abcd"), Token.literal("ab")), "abcz", 3, "D"],
-        [Parser.alt(T.caseless("abcd"), T.literal("ab")), "abcz", 3, "D"],
+        [Parser.alt(textString.caseless("abcd"), textString.literal("ab")), "abcz", 3, "D"],
         // `takeUntil` reads the delimiter it stops at
         [Token.takeUntil("ab"), "xxab", 3, "c"],
-        [T.takeUntil("ab"), "xxab", 3, "c"],
+        [textString.takeUntil("ab"), "xxab", 3, "c"],
         // `tillLineEnding` reads the line feed after a carriage return
         [Ascii.tillLineEnding, "ab\r\n", 3, "x"],
-        [T.tillLineEnding, "ab\r\n", 3, "x"]
+        [textString.tillLineEnding, "ab\r\n", 3, "x"]
       ]
-      cases.forEach(([p, input, at, text]) => {
-        const grammar = Parser.seq(Syntax.node(p, "x"), Token.rest)
+      cases.forEach(([parser, input, at, text]) => {
+        const grammar = Parser.seq(Syntax.node(parser, "x"), Token.rest)
         const edited = Syntax.replace(Syntax.parse(grammar, input), at, at + 1, text)
         expect(
           snapshot(edited),
-          `${Option.getOrElse(p.name, () => "parser")} on ${Formatter.formatJson(input)}`
+          `${Option.getOrElse(parser.name, () => "parser")} on ${Formatter.formatJson(input)}`
         ).toEqual(snapshot(Syntax.parse(grammar, edited.input)))
         expect(edited.reused).toBe(0)
       })
@@ -346,9 +359,9 @@ describe("Syntax", () => {
     })
 
     it("finds nodes near and far from the last one reused in a long list", () => {
-      const text = `[${Array.from({ length: 60 }, (_, i) => i).join(",")}]`
+      const text = `[${Array.from({ length: 60 }, (_, index) => index).join(",")}]`
       const tree = Syntax.parse(list, text)
-      const at = (n: number) => text.indexOf(`,${n},`) + 1
+      const at = (count: number) => text.indexOf(`,${count},`) + 1
       const edits = [
         // Drops elements, so the next node reused is far along the list
         { start: at(10), oldEnd: at(40), newEnd: at(10) },
@@ -400,7 +413,7 @@ describe("Syntax", () => {
       expect(fixed.hasErrors).toBe(false)
       expect(fixed.value).toEqual(Option.some([1, true, 3]))
       const broken = Syntax.replace(fixed, 1, 2, "x")
-      expect(broken.errors.map((e) => e.offset)).toEqual([1])
+      expect(broken.errors.map((error) => error.offset)).toEqual([1])
       expect(snapshot(broken)).toEqual(snapshot(Syntax.parse(Json.json, broken.input)))
     })
 
@@ -423,7 +436,7 @@ describe("Syntax", () => {
       docs.forEach((doc) => {
         let tree = Syntax.parse(grammar, doc)
         expect(snapshot(tree)).toEqual(snapshot(Syntax.parse(grammar, doc)))
-        Array.from({ length: 12 }).forEach((_, i) => {
+        Array.from({ length: 12 }).forEach((_, index) => {
           const text = tree.input
           const start = Math.floor(random() * (text.length + 1))
           const end = Math.min(text.length, start + Math.floor(random() * 4) * Math.floor(random() * 2))
@@ -433,7 +446,7 @@ describe("Syntax", () => {
           ).join("")
           // Alternate between explicit edits and edits found by comparing the inputs
           const next =
-            i % 2 === 0
+            index % 2 === 0
               ? Syntax.replace(tree, start, end, insert)
               : Syntax.reparse(tree, text.slice(0, start) + insert + text.slice(end))
           const fresh = Syntax.parse(grammar, next.input)
@@ -441,7 +454,7 @@ describe("Syntax", () => {
           // Parse the old text again from the edited tree, too
           // (every third edit)
           const again =
-            i % 3 === 0
+            index % 3 === 0
               ? { reparsed: snapshot(Syntax.reparse(next, text)), parsed: snapshot(Syntax.parse(grammar, text)) }
               : undefined
           expect(again?.reparsed).toEqual(again?.parsed)
@@ -474,10 +487,10 @@ describe("Syntax", () => {
         length: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 4 })),
         insert: Schema.String.check(Schema.isMaxLength(3))
       },
-      ({ doc, start: s, length, insert }) => {
+      ({ doc, start: value, length, insert }) => {
         const text = jsonText(doc, '[]{},:"1a \nt-e.')
         const tree = Syntax.parse(Json.json, text)
-        const start = s % (text.length + 1)
+        const start = value % (text.length + 1)
         const next = Syntax.replace(tree, start, Math.min(text.length, start + length), insert)
         assert.deepStrictEqual(snapshot(next), snapshot(Syntax.parse(Json.json, next.input)))
         assert.deepStrictEqual(snapshot(Syntax.reparse(next, text)), snapshot(tree))
@@ -488,8 +501,8 @@ describe("Syntax", () => {
     it("agrees with fresh parses: lookahead", () => {
       // Keywords need a boundary, comments end at a delimiter, and literals share prefixes
       const sp = Token.takeWhile(" ")
-      const keyword = (k: string) =>
-        Syntax.token(Parser.terminated(Token.literal(k), Parser.not(Ascii.alphanumeric1)), k)
+      const keyword = (key: string) =>
+        Syntax.token(Parser.terminated(Token.literal(key), Parser.not(Ascii.alphanumeric1)), key)
       const ident = Syntax.node(
         Parser.preceded(Parser.not(Parser.alt(keyword("let"), keyword("fn"))), Ascii.alpha1),
         "ident"
@@ -522,24 +535,26 @@ describe("Syntax", () => {
     })
 
     it("re-parses little of a large document", () => {
-      const records = Array.from({ length: 300 }, (_, i) => ({
-        id: i,
-        name: `n${i}`,
+      const records = Array.from({ length: 300 }, (_, index) => ({
+        id: index,
+        name: `n${index}`,
         tags: ["a", "b"],
-        ok: i % 2 === 0
+        ok: index % 2 === 0
       }))
       const text = Formatter.formatJson(records, { space: 2 })
       const tree = Syntax.parse(Json.json, text)
       const total = [...tree.root.descendants()].length
       const at = text.indexOf('"n150"')
       const edited = Syntax.replace(tree, at + 1, at + 5, "renamed")
-      expect(edited.value).toEqual(Option.some(records.map((r) => (r.id === 150 ? { ...r, name: "renamed" } : r))))
+      expect(edited.value).toEqual(
+        Option.some(records.map((record) => (record.id === 150 ? { ...record, name: "renamed" } : record)))
+      )
       // Every record but the edited one is reused whole, as one node
       expect(edited.reused).toBeGreaterThan(299)
       // The nodes built again: those not shared with the old tree
-      const old = new WeakSet([...tree.root.descendants()].map((n) => n.green))
+      const old = new WeakSet([...tree.root.descendants()].map((syntaxNode) => syntaxNode.green))
 
-      const fresh = [...edited.root.descendants()].filter((n) => !old.has(n.green)).length
+      const fresh = [...edited.root.descendants()].filter((syntaxNode) => !old.has(syntaxNode.green)).length
       expect(fresh).toBeLessThan(total / 100)
       expect(snapshot(edited)).toEqual(snapshot(Syntax.parse(Json.json, edited.input)))
     })
@@ -579,12 +594,14 @@ describe("Syntax", () => {
         )
       )
       const product = Syntax.node(
-        Parser.separatedFoldl1(atom, Syntax.token(Token.oneOf("*/"), "op"), (l, op, r) => (op === "*" ? l * r : l / r)),
+        Parser.separatedFoldl1(atom, Syntax.token(Token.oneOf("*/"), "op"), (length, op, right) =>
+          op === "*" ? length * right : length / right
+        ),
         "product"
       )
       const sum: Parser.Parser<number, unknown> = Syntax.node(
-        Parser.separatedFoldl1(product, Syntax.token(Token.oneOf("+-"), "op"), (l, op, r) =>
-          op === "+" ? l + r : l - r
+        Parser.separatedFoldl1(product, Syntax.token(Token.oneOf("+-"), "op"), (length, op, right) =>
+          op === "+" ? length + right : length - right
         ),
         "sum"
       )
@@ -604,9 +621,9 @@ describe("Syntax", () => {
           )
         ),
         operators: [
-          Expression.prefix(Token.literal("-"), 3, (_, x) => -x),
-          Expression.infixLeft(Token.literal("*"), 2, (l, _, r) => l * r),
-          Expression.infixLeft(Token.literal("+"), 1, (l, _, r) => l + r)
+          Expression.prefix(Token.literal("-"), 3, (_, xValue) => -xValue),
+          Expression.infixLeft(Token.literal("*"), 2, (length, _, right) => length * right),
+          Expression.infixLeft(Token.literal("+"), 1, (length, _, right) => length + right)
         ]
       })
       differential(pratt, ["1 + 2 * 3", "(1)*-(2+3)", " 4 "], ["1", "+", " ", "(", ")", "*", "-"], 5)

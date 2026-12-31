@@ -6,7 +6,7 @@
  * @since 0.0.0
  */
 import type { Ranges } from "./charset.ts"
-import * as Arr from "effect/Array"
+import * as Array from "effect/Array"
 
 import { at as arrayAt } from "../../../../src/internal/array.ts"
 /**
@@ -69,7 +69,9 @@ export const empty: Regex = { _tag: "Empty" }
  */
 export const concat = (subs: ReadonlyArray<Regex>): Regex => {
   const out: Array<Regex> = []
-  for (const sub of subs.flatMap((s) => (s._tag === "Concat" ? s.subs : s._tag === "Empty" ? [] : [s]))) {
+  for (const sub of subs.flatMap((regex) =>
+    regex._tag === "Concat" ? regex.subs : regex._tag === "Empty" ? [] : [regex]
+  )) {
     const last = out.at(-1)
     if (last?._tag === "Literal" && sub._tag === "Literal") {
       out[out.length - 1] = { _tag: "Literal", text: last.text + sub.text }
@@ -77,7 +79,7 @@ export const concat = (subs: ReadonlyArray<Regex>): Regex => {
       out.push(sub)
     }
   }
-  if (Arr.isReadonlyArrayEmpty(out)) return empty
+  if (Array.isReadonlyArrayEmpty(out)) return empty
   return out.length === 1 ? arrayAt(out, 0) : { _tag: "Concat", subs: out }
 }
 
@@ -109,7 +111,7 @@ export const minLength = (regex: Regex): number => {
     case "Capture":
       return minLength(regex.sub)
     case "Concat":
-      return regex.subs.reduce((n, s) => n + minLength(s), 0)
+      return regex.subs.reduce((total, sub) => total + minLength(sub), 0)
     case "Alternate":
       return Math.min(...regex.subs.map(minLength))
   }
@@ -134,21 +136,21 @@ export interface Numbered {
  */
 export const numberCaptures = (regex: Regex): Numbered => {
   const names: Array<string | undefined> = [undefined]
-  const go = (r: Regex): Regex => {
-    switch (r._tag) {
+  const go = (result: Regex): Regex => {
+    switch (result._tag) {
       case "Capture": {
         const index = names.length
-        names.push(r.name)
-        return { ...r, index, sub: go(r.sub) }
+        names.push(result.name)
+        return { ...result, index, sub: go(result.sub) }
       }
       case "Repeat":
-        return { ...r, sub: go(r.sub) }
+        return { ...result, sub: go(result.sub) }
       case "Concat":
-        return { _tag: "Concat", subs: r.subs.map(go) }
+        return { _tag: "Concat", subs: result.subs.map(go) }
       case "Alternate":
-        return { _tag: "Alternate", subs: r.subs.map(go) }
+        return { _tag: "Alternate", subs: result.subs.map(go) }
       default:
-        return r
+        return result
     }
   }
   return { regex: go(regex), names }
@@ -160,17 +162,17 @@ export const numberCaptures = (regex: Regex): Numbered => {
  *
  * @since 0.0.0
  */
-export const mapClasses = (regex: Regex, f: (set: Ranges) => Ranges): Regex => {
+export const mapClasses = (regex: Regex, transform: (set: Ranges) => Ranges): Regex => {
   switch (regex._tag) {
     case "Class":
-      return { _tag: "Class", set: f(regex.set) }
+      return { _tag: "Class", set: transform(regex.set) }
     case "Repeat":
     case "Capture":
-      return { ...regex, sub: mapClasses(regex.sub, f) }
+      return { ...regex, sub: mapClasses(regex.sub, transform) }
     case "Concat":
-      return { _tag: "Concat", subs: regex.subs.map((s) => mapClasses(s, f)) }
+      return { _tag: "Concat", subs: regex.subs.map((sub) => mapClasses(sub, transform)) }
     case "Alternate":
-      return { _tag: "Alternate", subs: regex.subs.map((s) => mapClasses(s, f)) }
+      return { _tag: "Alternate", subs: regex.subs.map((sub) => mapClasses(sub, transform)) }
     default:
       return regex
   }
@@ -190,7 +192,7 @@ export const literalContains = (regex: Regex, char: string): boolean => {
       return literalContains(regex.sub, char)
     case "Concat":
     case "Alternate":
-      return regex.subs.some((s) => literalContains(s, char))
+      return regex.subs.some((sub) => literalContains(sub, char))
     default:
       return false
   }

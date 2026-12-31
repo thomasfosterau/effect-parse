@@ -17,7 +17,7 @@ import * as Ast from "./ast.ts"
 import type { Regex } from "./ast.ts"
 import * as CharSet from "./charset.ts"
 import type { Ranges } from "./charset.ts"
-import * as Arr from "effect/Array"
+import * as Array from "effect/Array"
 
 /**
  * Regex flags, as a bit set.
@@ -68,8 +68,8 @@ type Escape =
   | { readonly _tag: "Look"; readonly look: Ast.Look }
 
 const char = (codePoint: number): Escape => ({ _tag: "Char", codePoint })
-const set = (s: Ranges): Escape => ({ _tag: "Set", set: s })
-const look = (l: Ast.Look): Escape => ({ _tag: "Look", look: l })
+const set = (ranges: Ranges): Escape => ({ _tag: "Set", set: ranges })
+const look = (left: Ast.Look): Escape => ({ _tag: "Look", look: left })
 
 /** Fails without backtracking: the pattern is malformed here. */
 const invalid = (message: string): Parser.Parser<never> => Parser.cut(Parser.failMessage(message))
@@ -77,17 +77,17 @@ const invalid = (message: string): Parser.Parser<never> => Parser.cut(Parser.fai
 const hexDigits = (max: number) => Token.takeWhile(Ascii.isHexDigit, { min: 1, max })
 
 const scalarFrom = (hex: string): Parser.Parser<number> => {
-  const c = Number.parseInt(hex, 16)
-  return c > 0x10ffff || (c >= 0xd800 && c <= 0xdfff)
+  const int = Number.parseInt(hex, 16)
+  return int > 0x10ffff || (int >= 0xd800 && int <= 0xdfff)
     ? invalid(`invalid Unicode scalar value \\x{${hex}}`)
-    : Parser.succeed(c)
+    : Parser.succeed(int)
 }
 
 /** `\x7F`, `\x{10FFFF}`, `\u007F`, `\u{7F}`, `\U0000007F`, `\U{7F}`. */
 const hexEscape = (fixed: number): Parser.Parser<number> =>
   Parser.alt(
     Parser.delimited(Token.literal("{"), hexDigits(8), Token.literal("}")),
-    Token.take(fixed).pipe(Parser.filter((s) => /^[0-9a-fA-F]+$/.test(s)))
+    Token.take(fixed).pipe(Parser.filter((text) => /^[0-9a-fA-F]+$/.test(text)))
   ).pipe(
     Parser.flatMap(scalarFrom),
     Parser.orElse(() => invalid("invalid hexadecimal escape"))
@@ -133,25 +133,29 @@ const simpleEscapes: ReadonlyMap<string, number> = new Map([
 /** The escapes allowed in and out of classes: code points and character sets. */
 const classEscapes = (unicode: boolean): ReadonlyMap<string, Parser.Parser<Escape>> =>
   new Map<string, Parser.Parser<Escape>>([
-    ...[...simpleEscapes].map(([c, cp]) => [c, Parser.succeed(char(cp))] as const),
+    ...[...simpleEscapes].map(([character, cp]) => [character, Parser.succeed(char(cp))] as const),
     ["x", Parser.map(hexEscape(2), char)],
     ["u", Parser.map(hexEscape(4), char)],
     ["U", Parser.map(hexEscape(8), char)],
     // Built on first use: the Unicode tables take milliseconds to compute.
-    ...["d", "s", "w"].map((c) => [c, Parser.sync(() => set(perlClass(c, unicode)))] as const),
-    ...["D", "S", "W"].map((c) => [c, Parser.sync(() => set(CharSet.negate(perlClass(c, unicode))))] as const),
+    ...["d", "s", "w"].map((character) => [character, Parser.sync(() => set(perlClass(character, unicode)))] as const),
+    ...["D", "S", "W"].map(
+      (character) => [character, Parser.sync(() => set(CharSet.negate(perlClass(character, unicode))))] as const
+    ),
     ["p", Parser.map(unicodeClass(false), set)],
     ["P", Parser.map(unicodeClass(true), set)]
   ])
 
 /** The escapes allowed only outside classes: assertions. */
 const lookEscapes = (unicode: boolean): ReadonlyMap<string, Parser.Parser<Escape>> => {
-  const ascii = (u: Ast.Look, a: Ast.Look): Escape => look(unicode ? u : a)
+  const ascii = (firstLook: Ast.Look, secondLook: Ast.Look): Escape => look(unicode ? firstLook : secondLook)
   return new Map<string, Parser.Parser<Escape>>([
     [
       "b",
       Parser.alt(
-        ...wordBoundaryLooks.map(([text, u, a]) => Parser.as(Token.literal(text), ascii(u, a))),
+        ...wordBoundaryLooks.map(([text, firstLook, secondLook]) =>
+          Parser.as(Token.literal(text), ascii(firstLook, secondLook))
+        ),
         Parser.succeed(ascii("WordBoundary", "WordBoundaryAscii"))
       )
     ],
@@ -164,17 +168,19 @@ const lookEscapes = (unicode: boolean): ReadonlyMap<string, Parser.Parser<Escape
 }
 
 /** Any ASCII character that is not a letter or digit may be escaped to stand for itself. */
-const escapedPunctuation = (c: string): Parser.Parser<Escape> =>
-  c.length === 1 && c < "\x80" && !/[0-9A-Za-z]/.test(c)
-    ? Parser.succeed(char(c.charCodeAt(0)))
-    : invalid(`unrecognized escape sequence \\${c}`)
+const escapedPunctuation = (character: string): Parser.Parser<Escape> =>
+  character.length === 1 && character < "\x80" && !/[0-9A-Za-z]/.test(character)
+    ? Parser.succeed(char(character.charCodeAt(0)))
+    : invalid(`unrecognized escape sequence \\${character}`)
 
 /** The escape sequences after a `\`, under the given flags. */
 const escapeBody = (flags: number, inClass: boolean): Parser.Parser<Escape> => {
   const unicode = on(flags, Flags.Unicode)
   const classes = classEscapes(unicode)
   const looks: ReadonlyMap<string, Parser.Parser<Escape>> = inClass ? new Map() : lookEscapes(unicode)
-  return Token.any.pipe(Parser.flatMap((c) => classes.get(c) ?? looks.get(c) ?? escapedPunctuation(c)))
+  return Token.any.pipe(
+    Parser.flatMap((character) => classes.get(character) ?? looks.get(character) ?? escapedPunctuation(character))
+  )
 }
 
 /** One flag group body: `i-s`, `x`, `-U`. */
@@ -184,25 +190,26 @@ const flagChange: Parser.Parser<FlagChange> = Parser.gen(function* () {
   let negated = false
   let any = false
   while (true) {
-    const c = yield* Parser.optional(Token.oneOf("imsUxuR-"))
-    if (c === undefined) break
-    if (c === "-") {
+    const optionalText = yield* Parser.optional(Token.oneOf("imsUxuR-"))
+    if (optionalText === undefined) break
+    if (optionalText === "-") {
       if (negated) return yield* invalid("repeated negation in flags")
       negated = true
       continue
     }
     any = true
-    const bit = flagLetters.get(c) ?? 0
+    const bit = flagLetters.get(optionalText) ?? 0
     if (negated) clearFlags |= bit
     else setFlags |= bit
   }
   // Backtracks: `(?P<name>` and `(?<name>` also start with `(?`.
   if (!any) return yield* Parser.failMessage("empty flag group")
+
   return { set: setFlags, clear: clearFlags }
 })
 
 const groupName = Token.takeWhile(
-  Token.codePoints("group name", (c) => /[\w.[\]]/.test(String.fromCodePoint(c))),
+  Token.codePoints("group name", (code) => /[\w.[\]]/.test(String.fromCodePoint(code))),
   {
     min: 1
   }
@@ -234,12 +241,12 @@ const flagDirective: Parser.Parser<FlagChange> = Parser.delimited(Token.literal(
 
 const buildGrammar = (flags: number): Grammar => {
   const verbose = on(flags, Flags.IgnoreWhitespace)
-  const fold = (s: Ranges): Ranges => (on(flags, Flags.CaseInsensitive) ? CharSet.caseFold(s) : s)
+  const fold = (ranges: Ranges): Ranges => (on(flags, Flags.CaseInsensitive) ? CharSet.caseFold(ranges) : ranges)
   const comment = Parser.preceded(Token.literal("#"), Token.takeTill("\n"))
   const ws: Parser.Parser<void> = verbose
     ? Parser.asVoid(Parser.repeat(Parser.alt(Ascii.multispace1, comment)))
     : Parser.void_
-  const tok = <A>(p: Parser.Parser<A>) => Parser.preceded(ws, p)
+  const tok = <A>(parser: Parser.Parser<A>) => Parser.preceded(ws, parser)
 
   const literalChar = (codePoint: number): Regex => {
     if (on(flags, Flags.CaseInsensitive)) {
@@ -255,13 +262,15 @@ const buildGrammar = (flags: number): Grammar => {
   const classLiteral: Parser.Parser<number> = Parser.preceded(
     Parser.not(Parser.alt(Token.literal("&&"), Token.literal("--"), Token.literal("~~"))),
     Token.noneOf(classSpecial)
-  ).pipe(Parser.map((c) => c.codePointAt(0) ?? 0))
+  ).pipe(Parser.map((character) => character.codePointAt(0) ?? 0))
 
   const classEscape = Parser.preceded(Token.literal("\\"), escapeBody(flags, true))
 
   /** A single character in a class, as an escape or a literal. */
   const classChar: Parser.Parser<number> = Parser.alt(
-    classEscape.pipe(Parser.filterMap((e) => (e._tag === "Char" ? Option.some(e.codePoint) : Option.none()))),
+    classEscape.pipe(
+      Parser.filterMap((entry) => (entry._tag === "Char" ? Option.some(entry.codePoint) : Option.none()))
+    ),
     classLiteral
   )
 
@@ -271,6 +280,7 @@ const buildGrammar = (flags: number): Grammar => {
     if (dash === undefined) return CharSet.of(from)
     const to = yield* Parser.cut(classChar)
     if (to < from) return yield* invalid("invalid character class range")
+
     return CharSet.normalize([[from, to]])
   })
 
@@ -281,13 +291,14 @@ const buildGrammar = (flags: number): Grammar => {
     yield* Token.literal(":]")
     const found = CharSet.posixClasses.get(name)
     if (found === undefined) return yield* invalid(`invalid ASCII character class: ${name}`)
+
     return negated === undefined ? found : CharSet.negate(found)
   })
 
   const classItem: Parser.Parser<Ranges> = Parser.alt(
     posix,
     Parser.suspend(() => bracketClass),
-    classEscape.pipe(Parser.filterMap((e) => (e._tag === "Set" ? Option.some(e.set) : Option.none()))),
+    classEscape.pipe(Parser.filterMap((entry) => (entry._tag === "Set" ? Option.some(entry.set) : Option.none()))),
     range
   )
 
@@ -304,7 +315,8 @@ const buildGrammar = (flags: number): Grammar => {
         if (item === undefined) break
         items.push(item)
       }
-      if (Arr.isReadonlyArrayEmpty(items)) return yield* invalid("empty character class")
+      if (Array.isReadonlyArrayEmpty(items)) return yield* invalid("empty character class")
+
       return CharSet.union(...items)
     })
 
@@ -331,6 +343,7 @@ const buildGrammar = (flags: number): Grammar => {
     const negated = yield* Parser.optional(Token.literal("^"))
     const body = yield* Parser.cut(classBody)
     yield* Parser.cut(Parser.expected(Token.literal("]"), "closing ]"))
+
     const folded = fold(body)
     return negated === undefined ? folded : CharSet.negate(folded)
   })
@@ -359,24 +372,24 @@ const buildGrammar = (flags: number): Grammar => {
     Token.literal("\\"),
     Parser.cut(escapeBody(flags, false))
   ).pipe(
-    Parser.map((e): Regex => {
-      switch (e._tag) {
+    Parser.map((entry): Regex => {
+      switch (entry._tag) {
         case "Char":
-          return literalChar(e.codePoint)
+          return literalChar(entry.codePoint)
         case "Set":
-          return { _tag: "Class", set: fold(e.set) }
+          return { _tag: "Class", set: fold(entry.set) }
         case "Look":
-          return { _tag: "Look", look: e.look }
+          return { _tag: "Look", look: entry.look }
       }
     })
   )
 
   const literalSpecial = verbose ? "\\.+*?()|[{^$# \t\n\r\f\v" : "\\.+*?()|[{^$"
   const literal: Parser.Parser<Regex> = Token.noneOf(literalSpecial).pipe(
-    Parser.map((c) => literalChar(c.codePointAt(0) ?? 0))
+    Parser.map((character) => literalChar(character.codePointAt(0) ?? 0))
   )
 
-  const classAtom: Parser.Parser<Regex> = Parser.map(bracketClass, (s): Regex => ({ _tag: "Class", set: s }))
+  const classAtom: Parser.Parser<Regex> = Parser.map(bracketClass, (ranges): Regex => ({ _tag: "Class", set: ranges }))
 
   const group: Parser.Parser<Regex> = Parser.gen(function* () {
     yield* Token.literal("(")
@@ -399,6 +412,7 @@ const buildGrammar = (flags: number): Grammar => {
     const inner = change === undefined ? flags : applyFlags(flags, change)
     const body = yield* Parser.cut(grammar(inner).branches)
     yield* Parser.cut(Parser.expected(Token.literal(")"), "closing )"))
+
     return Ast.alternate(body)
   })
 
@@ -416,6 +430,7 @@ const buildGrammar = (flags: number): Grammar => {
     yield* ws
     yield* Parser.cut(Parser.expected(Token.literal("}"), "closing }"))
     if (max < min) return yield* invalid("invalid repetition range")
+
     return { min, max, greedy: true }
   })
 
@@ -428,18 +443,24 @@ const buildGrammar = (flags: number): Grammar => {
     ),
     Parser.optional(tok(Token.literal("?")))
   ).pipe(
-    Parser.map(([q, lazy]) => {
+    Parser.map(([query, lazy]) => {
       const greedy = (lazy === undefined) !== on(flags, Flags.SwapGreed)
-      return { ...q, greedy }
+      return { ...query, greedy }
     })
   )
 
   const piece: Parser.Parser<Regex> = Parser.gen(function* () {
     let regex = yield* atom
     while (true) {
-      const q = yield* Parser.optional(tok(quantifier))
-      if (q === undefined) return regex
-      regex = { _tag: "Repeat", sub: regex, min: q.min, max: q.max, greedy: q.greedy }
+      const optionalResult = yield* Parser.optional(tok(quantifier))
+      if (optionalResult === undefined) return regex
+      regex = {
+        _tag: "Repeat",
+        sub: regex,
+        min: optionalResult.min,
+        max: optionalResult.max,
+        greedy: optionalResult.greedy
+      }
     }
   })
 
@@ -457,9 +478,9 @@ const buildGrammar = (flags: number): Grammar => {
         done.push(Ast.concat([...items, rest[0] ?? Ast.empty]), ...rest.slice(1))
         return done
       }
-      const p = yield* Parser.optional(piece)
-      if (p !== undefined) {
-        items.push(p)
+      const regex = yield* Parser.optional(piece)
+      if (regex !== undefined) {
+        items.push(regex)
         continue
       }
       const alternative = yield* Parser.optional(bar)
@@ -467,6 +488,7 @@ const buildGrammar = (flags: number): Grammar => {
       done.push(Ast.concat(items))
       items = []
     }
+
     done.push(Ast.concat(items))
     return done
   })
@@ -508,7 +530,8 @@ export const parse = (pattern: string, flags: number): Result.Result<Parsed, Par
  *
  * @since 0.0.0
  */
-export const escape = (text: string): string => text.replaceAll(/[\\.+*?()|[\]{}^$#&\-~ \t\n]/g, (c) => `\\${c}`)
+export const escape = (text: string): string =>
+  text.replaceAll(/[\\.+*?()|[\]{}^$#&\-~ \t\n]/g, (character) => `\\${character}`)
 
 /**
  * Whether a pattern contains an uppercase literal character (escapes

@@ -36,39 +36,39 @@ const noop = () => {}
  *
  * @since 0.0.0
  */
-export const summaryPrinter = (o: SummaryOptions, out: Output): Printer => {
+export const summaryPrinter = (summaryOptions: SummaryOptions, out: Output): Printer => {
   const path = (info: FileInfo) => {
-    const spec = o.colors?.get("path")
+    const spec = summaryOptions.colors?.get("path")
     if (spec === undefined) out.text(info.path)
     else out.text(Color.start(spec) + info.path + Color.reset)
   }
   const pathLine = (info: FileInfo) => {
     path(info)
-    out.text(o.nullPath ? "\0" : o.lineTerminator)
+    out.text(summaryOptions.nullPath ? "\0" : summaryOptions.lineTerminator)
     out.endLine()
   }
   /** `-c` / `--count-matches`: `path:count`. */
   const count = (info: FileInfo, result: SearchResult) => {
     // ripgrep prints no count for an implicit file it stopped searching at binary data.
     if (result.stoppedAtBinary) return
-    const n = o.mode === "count" || o.invert ? result.matchedLines : result.matches
-    if (n === 0 && !o.includeZero) return
-    if (o.withFilename) {
+    const matchedLines = summaryOptions.mode === "count" || summaryOptions.invert ? result.matchedLines : result.matches
+    if (matchedLines === 0 && !summaryOptions.includeZero) return
+    if (summaryOptions.withFilename) {
       path(info)
-      out.text(o.nullPath ? "\0" : o.fieldMatchSeparator)
+      out.text(summaryOptions.nullPath ? "\0" : summaryOptions.fieldMatchSeparator)
     }
-    out.text(`${n}${o.lineTerminator}`)
+    out.text(`${matchedLines}${summaryOptions.lineTerminator}`)
     out.endLine()
   }
   const end = (info: FileInfo, result: SearchResult): boolean => {
     const matched = result.matchedLines > 0 || result.binaryMatched
-    if (o.mode === "filesWithoutMatch") {
+    if (summaryOptions.mode === "filesWithoutMatch") {
       const printed = !matched && !result.binaryQuit
-      if (printed && !o.quiet) pathLine(info)
+      if (printed && !summaryOptions.quiet) pathLine(info)
       return printed
     }
-    if (o.quiet) return matched
-    if (o.mode === "filesWithMatches") {
+    if (summaryOptions.quiet) return matched
+    if (summaryOptions.mode === "filesWithMatches") {
       if (matched) pathLine(info)
     } else {
       count(info, result)
@@ -76,17 +76,17 @@ export const summaryPrinter = (o: SummaryOptions, out: Output): Printer => {
     return matched
   }
   return {
-    countsOnly: o.mode !== "countMatches" && !o.stats,
-    allMatches: o.mode === "countMatches" || o.stats,
+    countsOnly: summaryOptions.mode !== "countMatches" && !summaryOptions.stats,
+    allMatches: summaryOptions.mode === "countMatches" || summaryOptions.stats,
     lineNumbers: false,
     file: (info) => ({
       sink: { matched: noop, context: noop, contextBreak: noop },
       end: (result: SearchResult) => Printers.ended(end(info, result))
     }),
-    finish: (t: Totals) => {
-      if (o.stats) {
-        t.bytesPrinted = out.written
-        out.text(Printers.statsText(t))
+    finish: (totals: Totals) => {
+      if (summaryOptions.stats) {
+        totals.bytesPrinted = out.written
+        out.text(Printers.statsText(totals))
       }
     }
   }

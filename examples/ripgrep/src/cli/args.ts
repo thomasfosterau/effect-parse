@@ -1,4 +1,4 @@
-import * as Str from "effect/String"
+import * as String from "effect/String"
 
 import { at as arrayAt } from "../../../../src/internal/array.ts"
 /**
@@ -315,16 +315,16 @@ const sizeSuffixes: ReadonlyMap<string, number> = new Map([
 ])
 
 const size = (args: Args, flag: string, value: string): number => {
-  const m = /^(\d+)([KMG]?)$/i.exec(value)
-  if (m === null) {
+  const match = /^(\d+)([KMG]?)$/i.exec(value)
+  if (match === null) {
     usage(args, `invalid ${flag} value '${value}'`)
     return 0
   }
-  return Number(m[1]) * (sizeSuffixes.get((m[2] ?? "").toUpperCase()) ?? 1)
+  return Number(match[1]) * (sizeSuffixes.get((match[2] ?? "").toUpperCase()) ?? 1)
 }
 
 const oneOf = <T extends string>(args: Args, flag: string, value: string, choices: readonly [T, ...Array<T>]): T => {
-  const found = choices.find((c) => c === value)
+  const found = choices.find((choice) => choice === value)
   if (found === undefined) {
     usage(args, `invalid value '${value}' for ${flag}: choose from ${choices.join(", ")}`)
     return choices[0]
@@ -347,7 +347,7 @@ export const flags: ReadonlyArray<Flag> = [
     value: "PATTERN",
     category: "input",
     doc: "A pattern to search for.",
-    apply: (a, v) => a.patterns.push(v)
+    apply: (args, value) => args.patterns.push(value)
   },
   {
     long: "file",
@@ -355,7 +355,7 @@ export const flags: ReadonlyArray<Flag> = [
     value: "PATTERNFILE",
     category: "input",
     doc: "Search for patterns from the given file.",
-    apply: (a, v) => a.patternFiles.push(v)
+    apply: (args, value) => args.patternFiles.push(value)
   },
   {
     long: "pre",
@@ -363,15 +363,15 @@ export const flags: ReadonlyArray<Flag> = [
     negated: "no-pre",
     category: "input",
     doc: "Search output of COMMAND for each PATH.",
-    apply: (a, v) => (a.pre = v === "" ? undefined : v),
-    negate: (a) => (a.pre = undefined)
+    apply: (args, value) => (args.pre = value === "" ? undefined : value),
+    negate: (args) => (args.pre = undefined)
   },
   {
     long: "pre-glob",
     value: "GLOB",
     category: "input",
     doc: "Include or exclude files from a preprocessor.",
-    apply: (a, v) => a.preGlobs.push(v)
+    apply: (args, value) => args.preGlobs.push(value)
   },
   {
     long: "search-zip",
@@ -379,8 +379,8 @@ export const flags: ReadonlyArray<Flag> = [
     negated: "no-search-zip",
     category: "input",
     doc: "Search in compressed files.",
-    apply: (a) => (a.searchZip = true),
-    negate: (a) => (a.searchZip = false)
+    apply: (args) => (args.searchZip = true),
+    negate: (args) => (args.searchZip = false)
   },
   // ---- Search ---------------------------------------------------------------
   {
@@ -388,24 +388,24 @@ export const flags: ReadonlyArray<Flag> = [
     short: "s",
     category: "search",
     doc: "Search case sensitively (default).",
-    apply: (a) => (a.caseMode = "sensitive")
+    apply: (args) => (args.caseMode = "sensitive")
   },
   {
     long: "crlf",
     negated: "no-crlf",
     category: "search",
     doc: "Use CRLF line terminators (nice for Windows).",
-    apply: (a) => (a.crlf = true),
-    negate: (a) => (a.crlf = false)
+    apply: (args) => (args.crlf = true),
+    negate: (args) => (args.crlf = false)
   },
   {
     long: "dfa-size-limit",
     value: "NUM",
     category: "search",
     doc: "The upper size limit of the regex DFA.",
-    apply: (a, v) => {
-      size(a, "--dfa-size-limit", v)
-      a.dfaSizeLimit = v
+    apply: (args, value) => {
+      size(args, "--dfa-size-limit", value)
+      args.dfaSizeLimit = value
     }
   },
   {
@@ -415,15 +415,15 @@ export const flags: ReadonlyArray<Flag> = [
     negated: "no-encoding",
     category: "search",
     doc: "Specify the text encoding of files to search.",
-    apply: (a, v) => (a.encoding = v),
-    negate: (a) => (a.encoding = undefined)
+    apply: (args, value) => (args.encoding = value),
+    negate: (args) => (args.encoding = undefined)
   },
   {
     long: "engine",
     value: "ENGINE",
     category: "search",
     doc: "Specify which regex engine to use.",
-    apply: (a, v) => (a.engine = oneOf(a, "--engine", v, ["default", "pcre2", "auto"]))
+    apply: (args, value) => (args.engine = oneOf(args, "--engine", value, ["default", "pcre2", "auto"]))
   },
   {
     long: "fixed-strings",
@@ -431,15 +431,15 @@ export const flags: ReadonlyArray<Flag> = [
     negated: "no-fixed-strings",
     category: "search",
     doc: "Treat all patterns as literals.",
-    apply: (a) => (a.fixedStrings = true),
-    negate: (a) => (a.fixedStrings = false)
+    apply: (args) => (args.fixedStrings = true),
+    negate: (args) => (args.fixedStrings = false)
   },
   {
     long: "ignore-case",
     short: "i",
     category: "search",
     doc: "Case insensitive search.",
-    apply: (a) => (a.caseMode = "insensitive")
+    apply: (args) => (args.caseMode = "insensitive")
   },
   {
     long: "invert-match",
@@ -447,17 +447,17 @@ export const flags: ReadonlyArray<Flag> = [
     negated: "no-invert-match",
     category: "search",
     doc: "Invert matching.",
-    apply: (a) => (a.invertMatch = true),
-    negate: (a) => (a.invertMatch = false)
+    apply: (args) => (args.invertMatch = true),
+    negate: (args) => (args.invertMatch = false)
   },
   {
     long: "line-regexp",
     short: "x",
     category: "search",
     doc: "Show matches surrounded by line boundaries.",
-    apply: (a) => {
-      a.lineRegexp = true
-      a.wordRegexp = false
+    apply: (args) => {
+      args.lineRegexp = true
+      args.wordRegexp = false
     }
   },
   {
@@ -466,15 +466,15 @@ export const flags: ReadonlyArray<Flag> = [
     value: "NUM",
     category: "search",
     doc: "Limit the number of matching lines.",
-    apply: (a, v) => (a.maxCount = number(a, "--max-count", v))
+    apply: (args, value) => (args.maxCount = number(args, "--max-count", value))
   },
   {
     long: "mmap",
     negated: "no-mmap",
     category: "search",
     doc: "Search with memory maps when possible.",
-    apply: (a) => (a.mmap = true),
-    negate: (a) => (a.mmap = false)
+    apply: (args) => (args.mmap = true),
+    negate: (args) => (args.mmap = false)
   },
   {
     long: "multiline",
@@ -482,30 +482,30 @@ export const flags: ReadonlyArray<Flag> = [
     negated: "no-multiline",
     category: "search",
     doc: "Enable searching across multiple lines.",
-    apply: (a) => (a.multiline = true),
-    negate: (a) => (a.multiline = false)
+    apply: (args) => (args.multiline = true),
+    negate: (args) => (args.multiline = false)
   },
   {
     long: "multiline-dotall",
     negated: "no-multiline-dotall",
     category: "search",
     doc: "Make '.' match line terminators.",
-    apply: (a) => (a.multilineDotall = true),
-    negate: (a) => (a.multilineDotall = false)
+    apply: (args) => (args.multilineDotall = true),
+    negate: (args) => (args.multilineDotall = false)
   },
   {
     long: "no-unicode",
     negated: "unicode",
     category: "search",
     doc: "Disable Unicode mode.",
-    apply: (a) => (a.unicode = false),
-    negate: (a) => (a.unicode = true)
+    apply: (args) => (args.unicode = false),
+    negate: (args) => (args.unicode = true)
   },
   {
     long: "null-data",
     category: "search",
     doc: "Use NUL as a line terminator.",
-    apply: (a) => (a.nullData = true)
+    apply: (args) => (args.nullData = true)
   },
   {
     long: "pcre2",
@@ -513,17 +513,17 @@ export const flags: ReadonlyArray<Flag> = [
     negated: "no-pcre2",
     category: "search",
     doc: "Enable PCRE2 matching.",
-    apply: (a) => (a.pcre2 = true),
-    negate: (a) => (a.pcre2 = false)
+    apply: (args) => (args.pcre2 = true),
+    negate: (args) => (args.pcre2 = false)
   },
   {
     long: "regex-size-limit",
     value: "NUM",
     category: "search",
     doc: "The size limit of the compiled regex.",
-    apply: (a, v) => {
-      size(a, "--regex-size-limit", v)
-      a.regexSizeLimit = v
+    apply: (args, value) => {
+      size(args, "--regex-size-limit", value)
+      args.regexSizeLimit = value
     }
   },
   {
@@ -531,13 +531,13 @@ export const flags: ReadonlyArray<Flag> = [
     short: "S",
     category: "search",
     doc: "Smart case search.",
-    apply: (a) => (a.caseMode = "smart")
+    apply: (args) => (args.caseMode = "smart")
   },
   {
     long: "stop-on-nonmatch",
     category: "search",
     doc: "Stop searching after a non-match.",
-    apply: (a) => (a.stopOnNonmatch = true)
+    apply: (args) => (args.stopOnNonmatch = true)
   },
   {
     long: "text",
@@ -545,8 +545,8 @@ export const flags: ReadonlyArray<Flag> = [
     negated: "no-text",
     category: "search",
     doc: "Search binary files as if they were text.",
-    apply: (a) => (a.text = true),
-    negate: (a) => (a.text = false)
+    apply: (args) => (args.text = true),
+    negate: (args) => (args.text = false)
   },
   {
     long: "threads",
@@ -554,16 +554,16 @@ export const flags: ReadonlyArray<Flag> = [
     value: "NUM",
     category: "search",
     doc: "Set the approximate number of threads to use.",
-    apply: (a, v) => (a.threads = number(a, "--threads", v))
+    apply: (args, value) => (args.threads = number(args, "--threads", value))
   },
   {
     long: "word-regexp",
     short: "w",
     category: "search",
     doc: "Show matches surrounded by word boundaries.",
-    apply: (a) => {
-      a.wordRegexp = true
-      a.lineRegexp = false
+    apply: (args) => {
+      args.wordRegexp = true
+      args.lineRegexp = false
     }
   },
   {
@@ -571,16 +571,16 @@ export const flags: ReadonlyArray<Flag> = [
     negated: "no-auto-hybrid-regex",
     category: "search",
     doc: "(DEPRECATED) Use PCRE2 if appropriate.",
-    apply: (a) => (a.autoHybridRegex = true),
-    negate: (a) => (a.autoHybridRegex = false)
+    apply: (args) => (args.autoHybridRegex = true),
+    negate: (args) => (args.autoHybridRegex = false)
   },
   {
     long: "no-pcre2-unicode",
     negated: "pcre2-unicode",
     category: "search",
     doc: "(DEPRECATED) Disable Unicode mode for PCRE2.",
-    apply: (a) => (a.pcre2Unicode = false),
-    negate: (a) => (a.pcre2Unicode = true)
+    apply: (args) => (args.pcre2Unicode = false),
+    negate: (args) => (args.pcre2Unicode = true)
   },
   // ---- Filter ---------------------------------------------------------------
   {
@@ -588,8 +588,8 @@ export const flags: ReadonlyArray<Flag> = [
     negated: "no-binary",
     category: "filter",
     doc: "Search binary files.",
-    apply: (a) => (a.binary = true),
-    negate: (a) => (a.binary = false)
+    apply: (args) => (args.binary = true),
+    negate: (args) => (args.binary = false)
   },
   {
     long: "follow",
@@ -597,8 +597,8 @@ export const flags: ReadonlyArray<Flag> = [
     negated: "no-follow",
     category: "filter",
     doc: "Follow symbolic links.",
-    apply: (a) => (a.follow = true),
-    negate: (a) => (a.follow = false)
+    apply: (args) => (args.follow = true),
+    negate: (args) => (args.follow = false)
   },
   {
     long: "glob",
@@ -606,15 +606,15 @@ export const flags: ReadonlyArray<Flag> = [
     value: "GLOB",
     category: "filter",
     doc: "Include or exclude file paths.",
-    apply: (a, v) => a.globs.push({ glob: v, caseInsensitive: false })
+    apply: (args, value) => args.globs.push({ glob: value, caseInsensitive: false })
   },
   {
     long: "glob-case-insensitive",
     negated: "no-glob-case-insensitive",
     category: "filter",
     doc: "Process all glob patterns case insensitively.",
-    apply: (a) => (a.globCaseInsensitive = true),
-    negate: (a) => (a.globCaseInsensitive = false)
+    apply: (args) => (args.globCaseInsensitive = true),
+    negate: (args) => (args.globCaseInsensitive = false)
   },
   {
     long: "hidden",
@@ -622,30 +622,30 @@ export const flags: ReadonlyArray<Flag> = [
     negated: "no-hidden",
     category: "filter",
     doc: "Search hidden files and directories.",
-    apply: (a) => (a.hidden = true),
-    negate: (a) => (a.hidden = false)
+    apply: (args) => (args.hidden = true),
+    negate: (args) => (args.hidden = false)
   },
   {
     long: "iglob",
     value: "GLOB",
     category: "filter",
     doc: "Include/exclude paths case insensitively.",
-    apply: (a, v) => a.globs.push({ glob: v, caseInsensitive: true })
+    apply: (args, value) => args.globs.push({ glob: value, caseInsensitive: true })
   },
   {
     long: "ignore-file",
     value: "PATH",
     category: "filter",
     doc: "Specify additional ignore files.",
-    apply: (a, v) => a.ignoreFiles.push(v)
+    apply: (args, value) => args.ignoreFiles.push(value)
   },
   {
     long: "ignore-file-case-insensitive",
     negated: "no-ignore-file-case-insensitive",
     category: "filter",
     doc: "Process ignore files case insensitively.",
-    apply: (a) => (a.ignoreFileCaseInsensitive = true),
-    negate: (a) => (a.ignoreFileCaseInsensitive = false)
+    apply: (args) => (args.ignoreFileCaseInsensitive = true),
+    negate: (args) => (args.ignoreFileCaseInsensitive = false)
   },
   {
     long: "max-depth",
@@ -654,86 +654,86 @@ export const flags: ReadonlyArray<Flag> = [
     aliases: ["maxdepth"],
     category: "filter",
     doc: "Descend at most NUM directories.",
-    apply: (a, v) => (a.maxDepth = number(a, "--max-depth", v))
+    apply: (args, value) => (args.maxDepth = number(args, "--max-depth", value))
   },
   {
     long: "max-filesize",
     value: "NUM",
     category: "filter",
     doc: "Ignore files larger than NUM in size.",
-    apply: (a, v) => (a.maxFilesize = size(a, "--max-filesize", v))
+    apply: (args, value) => (args.maxFilesize = size(args, "--max-filesize", value))
   },
   {
     long: "no-ignore",
     negated: "ignore",
     category: "filter",
     doc: "Don't use ignore files.",
-    apply: (a) => (a.noIgnore = true),
-    negate: (a) => (a.noIgnore = false)
+    apply: (args) => (args.noIgnore = true),
+    negate: (args) => (args.noIgnore = false)
   },
   {
     long: "no-ignore-dot",
     negated: "ignore-dot",
     category: "filter",
     doc: "Don't use .ignore or .rgignore files.",
-    apply: (a) => (a.noIgnoreDot = true),
-    negate: (a) => (a.noIgnoreDot = false)
+    apply: (args) => (args.noIgnoreDot = true),
+    negate: (args) => (args.noIgnoreDot = false)
   },
   {
     long: "no-ignore-exclude",
     negated: "ignore-exclude",
     category: "filter",
     doc: "Don't use local exclusion files.",
-    apply: (a) => (a.noIgnoreExclude = true),
-    negate: (a) => (a.noIgnoreExclude = false)
+    apply: (args) => (args.noIgnoreExclude = true),
+    negate: (args) => (args.noIgnoreExclude = false)
   },
   {
     long: "no-ignore-files",
     negated: "ignore-files",
     category: "filter",
     doc: "Don't use --ignore-file arguments.",
-    apply: (a) => (a.noIgnoreFiles = true),
-    negate: (a) => (a.noIgnoreFiles = false)
+    apply: (args) => (args.noIgnoreFiles = true),
+    negate: (args) => (args.noIgnoreFiles = false)
   },
   {
     long: "no-ignore-global",
     negated: "ignore-global",
     category: "filter",
     doc: "Don't use global ignore files.",
-    apply: (a) => (a.noIgnoreGlobal = true),
-    negate: (a) => (a.noIgnoreGlobal = false)
+    apply: (args) => (args.noIgnoreGlobal = true),
+    negate: (args) => (args.noIgnoreGlobal = false)
   },
   {
     long: "no-ignore-parent",
     negated: "ignore-parent",
     category: "filter",
     doc: "Don't use ignore files in parent directories.",
-    apply: (a) => (a.noIgnoreParent = true),
-    negate: (a) => (a.noIgnoreParent = false)
+    apply: (args) => (args.noIgnoreParent = true),
+    negate: (args) => (args.noIgnoreParent = false)
   },
   {
     long: "no-ignore-vcs",
     negated: "ignore-vcs",
     category: "filter",
     doc: "Don't use ignore files from source control.",
-    apply: (a) => (a.noIgnoreVcs = true),
-    negate: (a) => (a.noIgnoreVcs = false)
+    apply: (args) => (args.noIgnoreVcs = true),
+    negate: (args) => (args.noIgnoreVcs = false)
   },
   {
     long: "no-require-git",
     negated: "require-git",
     category: "filter",
     doc: "Use .gitignore outside of git repositories.",
-    apply: (a) => (a.noRequireGit = true),
-    negate: (a) => (a.noRequireGit = false)
+    apply: (args) => (args.noRequireGit = true),
+    negate: (args) => (args.noRequireGit = false)
   },
   {
     long: "one-file-system",
     negated: "no-one-file-system",
     category: "filter",
     doc: "Skip directories on other file systems.",
-    apply: (a) => (a.oneFileSystem = true),
-    negate: (a) => (a.oneFileSystem = false)
+    apply: (args) => (args.oneFileSystem = true),
+    negate: (args) => (args.oneFileSystem = false)
   },
   {
     long: "type",
@@ -741,7 +741,7 @@ export const flags: ReadonlyArray<Flag> = [
     value: "TYPE",
     category: "filter",
     doc: "Only search files matching TYPE.",
-    apply: (a, v) => a.types.push({ kind: "select", value: v })
+    apply: (args, value) => args.types.push({ kind: "select", value })
   },
   {
     long: "type-not",
@@ -749,32 +749,32 @@ export const flags: ReadonlyArray<Flag> = [
     value: "TYPE",
     category: "filter",
     doc: "Do not search files matching TYPE.",
-    apply: (a, v) => a.types.push({ kind: "negate", value: v })
+    apply: (args, value) => args.types.push({ kind: "negate", value })
   },
   {
     long: "type-add",
     value: "TYPESPEC",
     category: "filter",
     doc: "Add a new glob for a file type.",
-    apply: (a, v) => a.types.push({ kind: "add", value: v })
+    apply: (args, value) => args.types.push({ kind: "add", value })
   },
   {
     long: "type-clear",
     value: "TYPE",
     category: "filter",
     doc: "Clear globs for a file type.",
-    apply: (a, v) => a.types.push({ kind: "clear", value: v })
+    apply: (args, value) => args.types.push({ kind: "clear", value })
   },
   {
     long: "unrestricted",
     short: "u",
     category: "filter",
     doc: 'Reduce the level of "smart" filtering.',
-    apply: (a) => {
-      a.unrestricted++
-      if (a.unrestricted >= 1) a.noIgnore = true
-      if (a.unrestricted >= 2) a.hidden = true
-      if (a.unrestricted >= 3) a.binary = true
+    apply: (args) => {
+      args.unrestricted++
+      if (args.unrestricted >= 1) args.noIgnore = true
+      if (args.unrestricted >= 2) args.hidden = true
+      if (args.unrestricted >= 3) args.binary = true
     }
   },
   // ---- Output ---------------------------------------------------------------
@@ -784,7 +784,7 @@ export const flags: ReadonlyArray<Flag> = [
     value: "NUM",
     category: "output",
     doc: "Show NUM lines after each match.",
-    apply: (a, v) => (a.afterContext = number(a, "--after-context", v))
+    apply: (args, value) => (args.afterContext = number(args, "--after-context", value))
   },
   {
     long: "before-context",
@@ -792,15 +792,15 @@ export const flags: ReadonlyArray<Flag> = [
     value: "NUM",
     category: "output",
     doc: "Show NUM lines before each match.",
-    apply: (a, v) => (a.beforeContext = number(a, "--before-context", v))
+    apply: (args, value) => (args.beforeContext = number(args, "--before-context", value))
   },
   {
     long: "block-buffered",
     negated: "no-block-buffered",
     category: "output",
     doc: "Force block buffering.",
-    apply: (a) => (a.blockBuffered = true),
-    negate: (a) => (a.blockBuffered = undefined)
+    apply: (args) => (args.blockBuffered = true),
+    negate: (args) => (args.blockBuffered = undefined)
   },
   {
     long: "byte-offset",
@@ -808,30 +808,30 @@ export const flags: ReadonlyArray<Flag> = [
     negated: "no-byte-offset",
     category: "output",
     doc: "Print the byte offset for each matching line.",
-    apply: (a) => (a.byteOffset = true),
-    negate: (a) => (a.byteOffset = false)
+    apply: (args) => (args.byteOffset = true),
+    negate: (args) => (args.byteOffset = false)
   },
   {
     long: "color",
     value: "WHEN",
     category: "output",
     doc: "When to use color.",
-    apply: (a, v) => (a.color = oneOf(a, "--color", v, ["never", "auto", "always", "ansi"]))
+    apply: (args, value) => (args.color = oneOf(args, "--color", value, ["never", "auto", "always", "ansi"]))
   },
   {
     long: "colors",
     value: "COLOR_SPEC",
     category: "output",
     doc: "Configure color settings and styles.",
-    apply: (a, v) => a.colors.push(v)
+    apply: (args, value) => args.colors.push(value)
   },
   {
     long: "column",
     negated: "no-column",
     category: "output",
     doc: "Show column numbers.",
-    apply: (a) => (a.column = true),
-    negate: (a) => (a.column = false)
+    apply: (args) => (args.column = true),
+    negate: (args) => (args.column = false)
   },
   {
     long: "context",
@@ -839,7 +839,7 @@ export const flags: ReadonlyArray<Flag> = [
     value: "NUM",
     category: "output",
     doc: "Show NUM lines before and after each match.",
-    apply: (a, v) => (a.context = number(a, "--context", v))
+    apply: (args, value) => (args.context = number(args, "--context", value))
   },
   {
     long: "context-separator",
@@ -847,30 +847,30 @@ export const flags: ReadonlyArray<Flag> = [
     negated: "no-context-separator",
     category: "output",
     doc: "Set the separator for contextual chunks.",
-    apply: (a, v) => (a.contextSeparator = unescape(v)),
-    negate: (a) => (a.contextSeparator = undefined)
+    apply: (args, value) => (args.contextSeparator = unescape(value)),
+    negate: (args) => (args.contextSeparator = undefined)
   },
   {
     long: "field-context-separator",
     value: "SEP",
     category: "output",
     doc: "Set the field context separator.",
-    apply: (a, v) => (a.fieldContextSeparator = unescape(v))
+    apply: (args, value) => (args.fieldContextSeparator = unescape(value))
   },
   {
     long: "field-match-separator",
     value: "SEP",
     category: "output",
     doc: "Set the field match separator.",
-    apply: (a, v) => (a.fieldMatchSeparator = unescape(v))
+    apply: (args, value) => (args.fieldMatchSeparator = unescape(value))
   },
   {
     long: "heading",
     negated: "no-heading",
     category: "output",
     doc: "Print matches grouped by each file.",
-    apply: (a) => (a.heading = true),
-    negate: (a) => (a.heading = false)
+    apply: (args) => (args.heading = true),
+    negate: (args) => (args.heading = false)
   },
   {
     long: "help",
@@ -884,44 +884,44 @@ export const flags: ReadonlyArray<Flag> = [
     value: "COMMAND",
     category: "output",
     doc: "Run a program to get this system's hostname.",
-    apply: (a, v) => (a.hostnameBin = v)
+    apply: (args, value) => (args.hostnameBin = value)
   },
   {
     long: "hyperlink-format",
     value: "FORMAT",
     category: "output",
     doc: "Set the format of hyperlinks.",
-    apply: (a, v) => (a.hyperlinkFormat = v)
+    apply: (args, value) => (args.hyperlinkFormat = value)
   },
   {
     long: "include-zero",
     negated: "no-include-zero",
     category: "output",
     doc: "Include zero matches in summary output.",
-    apply: (a) => (a.includeZero = true),
-    negate: (a) => (a.includeZero = false)
+    apply: (args) => (args.includeZero = true),
+    negate: (args) => (args.includeZero = false)
   },
   {
     long: "line-buffered",
     negated: "no-line-buffered",
     category: "output",
     doc: "Force line buffering.",
-    apply: (a) => (a.blockBuffered = false),
-    negate: (a) => (a.blockBuffered = undefined)
+    apply: (args) => (args.blockBuffered = false),
+    negate: (args) => (args.blockBuffered = undefined)
   },
   {
     long: "line-number",
     short: "n",
     category: "output",
     doc: "Show line numbers.",
-    apply: (a) => (a.lineNumber = true)
+    apply: (args) => (args.lineNumber = true)
   },
   {
     long: "no-line-number",
     short: "N",
     category: "output",
     doc: "Suppress line numbers.",
-    apply: (a) => (a.lineNumber = false)
+    apply: (args) => (args.lineNumber = false)
   },
   {
     long: "max-columns",
@@ -929,9 +929,9 @@ export const flags: ReadonlyArray<Flag> = [
     value: "NUM",
     category: "output",
     doc: "Omit lines longer than this limit.",
-    apply: (a, v) => {
-      const n = number(a, "--max-columns", v)
-      a.maxColumns = n === 0 ? undefined : n
+    apply: (args, value) => {
+      const count = number(args, "--max-columns", value)
+      args.maxColumns = count === 0 ? undefined : count
     }
   },
   {
@@ -939,36 +939,36 @@ export const flags: ReadonlyArray<Flag> = [
     negated: "no-max-columns-preview",
     category: "output",
     doc: "Show preview for lines exceeding the limit.",
-    apply: (a) => (a.maxColumnsPreview = true),
-    negate: (a) => (a.maxColumnsPreview = false)
+    apply: (args) => (args.maxColumnsPreview = true),
+    negate: (args) => (args.maxColumnsPreview = false)
   },
   {
     long: "null",
     short: "0",
     category: "output",
     doc: "Print a NUL byte after file paths.",
-    apply: (a) => (a.nullPath = true)
+    apply: (args) => (args.nullPath = true)
   },
   {
     long: "only-matching",
     short: "o",
     category: "output",
     doc: "Print only matched parts of a line.",
-    apply: (a) => (a.onlyMatching = true)
+    apply: (args) => (args.onlyMatching = true)
   },
   {
     long: "path-separator",
     value: "SEP",
     category: "output",
     doc: "Set the path separator for printing paths.",
-    apply: (a, v) => {
-      const sep = unescape(v)
+    apply: (args, value) => {
+      const sep = unescape(value)
       if (sep.length > 1)
         return usage(
-          a,
-          `A path separator must be exactly one byte, but the given separator is ${sep.length} bytes: ${v}`
+          args,
+          `A path separator must be exactly one byte, but the given separator is ${sep.length} bytes: ${value}`
         )
-      a.pathSeparator = sep
+      args.pathSeparator = sep
     }
   },
   {
@@ -976,17 +976,17 @@ export const flags: ReadonlyArray<Flag> = [
     aliases: ["passthrough"],
     category: "output",
     doc: "Print both matching and non-matching lines.",
-    apply: (a) => (a.passthru = true)
+    apply: (args) => (args.passthru = true)
   },
   {
     long: "pretty",
     short: "p",
     category: "output",
     doc: "Alias for colors, headings and line numbers.",
-    apply: (a) => {
-      a.color = "always"
-      a.heading = true
-      a.lineNumber = true
+    apply: (args) => {
+      args.color = "always"
+      args.heading = true
+      args.lineNumber = true
     }
   },
   {
@@ -994,7 +994,7 @@ export const flags: ReadonlyArray<Flag> = [
     short: "q",
     category: "output",
     doc: "Do not print anything to stdout.",
-    apply: (a) => (a.quiet = true)
+    apply: (args) => (args.quiet = true)
   },
   {
     long: "replace",
@@ -1002,57 +1002,57 @@ export const flags: ReadonlyArray<Flag> = [
     value: "TEXT",
     category: "output",
     doc: "Replace matches with the given text.",
-    apply: (a, v) => (a.replace = v)
+    apply: (args, value) => (args.replace = value)
   },
   {
     long: "sort",
     value: "SORTBY",
     category: "output",
     doc: "Sort results in ascending order.",
-    apply: (a, v) => (a.sort = { by: oneOf(a, "--sort", v, sorts), reverse: false })
+    apply: (args, value) => (args.sort = { by: oneOf(args, "--sort", value, sorts), reverse: false })
   },
   {
     long: "sortr",
     value: "SORTBY",
     category: "output",
     doc: "Sort results in descending order.",
-    apply: (a, v) => (a.sort = { by: oneOf(a, "--sortr", v, sorts), reverse: true })
+    apply: (args, value) => (args.sort = { by: oneOf(args, "--sortr", value, sorts), reverse: true })
   },
   {
     long: "trim",
     negated: "no-trim",
     category: "output",
     doc: "Trim prefix whitespace from matches.",
-    apply: (a) => (a.trim = true),
-    negate: (a) => (a.trim = false)
+    apply: (args) => (args.trim = true),
+    negate: (args) => (args.trim = false)
   },
   {
     long: "vimgrep",
     category: "output",
     doc: "Print results im a vim compatible format.",
-    apply: (a) => (a.vimgrep = true)
+    apply: (args) => (args.vimgrep = true)
   },
   {
     long: "with-filename",
     short: "H",
     category: "output",
     doc: "Print the file path with each matching line.",
-    apply: (a) => (a.withFilename = true)
+    apply: (args) => (args.withFilename = true)
   },
   {
     long: "no-filename",
     short: "I",
     category: "output",
     doc: "Never print the path with each matching line.",
-    apply: (a) => (a.withFilename = false)
+    apply: (args) => (args.withFilename = false)
   },
   {
     long: "sort-files",
     negated: "no-sort-files",
     category: "output",
     doc: "(DEPRECATED) Sort results by file path.",
-    apply: (a) => (a.sort = { by: "path", reverse: false }),
-    negate: (a) => (a.sort = undefined)
+    apply: (args) => (args.sort = { by: "path", reverse: false }),
+    negate: (args) => (args.sort = undefined)
   },
   // ---- Output modes ---------------------------------------------------------
   {
@@ -1060,35 +1060,35 @@ export const flags: ReadonlyArray<Flag> = [
     short: "c",
     category: "modes",
     doc: "Show count of matching lines for each file.",
-    apply: (a) => (a.mode = "count")
+    apply: (args) => (args.mode = "count")
   },
   {
     long: "count-matches",
     category: "modes",
     doc: "Show count of every match for each file.",
-    apply: (a) => (a.mode = "countMatches")
+    apply: (args) => (args.mode = "countMatches")
   },
   {
     long: "files-with-matches",
     short: "l",
     category: "modes",
     doc: "Print the paths with at least one match.",
-    apply: (a) => (a.mode = "filesWithMatches")
+    apply: (args) => (args.mode = "filesWithMatches")
   },
   {
     long: "files-without-match",
     category: "modes",
     doc: "Print the paths that contain zero matches.",
-    apply: (a) => (a.mode = "filesWithoutMatch")
+    apply: (args) => (args.mode = "filesWithoutMatch")
   },
   {
     long: "json",
     negated: "no-json",
     category: "modes",
     doc: "Show search results in a JSON Lines format.",
-    apply: (a) => (a.mode = "json"),
-    negate: (a) => {
-      if (a.mode === "json") a.mode = "standard"
+    apply: (args) => (args.mode = "json"),
+    negate: (args) => {
+      if (args.mode === "json") args.mode = "standard"
     }
   },
   // ---- Logging --------------------------------------------------------------
@@ -1096,39 +1096,39 @@ export const flags: ReadonlyArray<Flag> = [
     long: "debug",
     category: "logging",
     doc: "Show debug messages.",
-    apply: (a) => (a.debug = true)
+    apply: (args) => (args.debug = true)
   },
   {
     long: "no-ignore-messages",
     negated: "ignore-messages",
     category: "logging",
     doc: "Suppress gitignore parse error messages.",
-    apply: (a) => (a.noIgnoreMessages = true),
-    negate: (a) => (a.noIgnoreMessages = false)
+    apply: (args) => (args.noIgnoreMessages = true),
+    negate: (args) => (args.noIgnoreMessages = false)
   },
   {
     long: "no-messages",
     negated: "messages",
     category: "logging",
     doc: "Suppress some error messages.",
-    apply: (a) => (a.noMessages = true),
-    negate: (a) => (a.noMessages = false)
+    apply: (args) => (args.noMessages = true),
+    negate: (args) => (args.noMessages = false)
   },
   {
     long: "stats",
     negated: "no-stats",
     category: "logging",
     doc: "Print statistics about the search.",
-    apply: (a) => (a.stats = true),
-    negate: (a) => (a.stats = false)
+    apply: (args) => (args.stats = true),
+    negate: (args) => (args.stats = false)
   },
   {
     long: "trace",
     category: "logging",
     doc: "Show trace messages.",
-    apply: (a) => {
-      a.trace = true
-      a.debug = true
+    apply: (args) => {
+      args.trace = true
+      args.debug = true
     }
   },
   // ---- Other behaviors ------------------------------------------------------
@@ -1136,48 +1136,48 @@ export const flags: ReadonlyArray<Flag> = [
     long: "files",
     category: "other",
     doc: "Print each file that would be searched.",
-    apply: (a) => (a.special = "files")
+    apply: (args) => (args.special = "files")
   },
   {
     long: "generate",
     value: "KIND",
     category: "other",
     doc: "Generate man pages and completion scripts.",
-    apply: (a, v) => {
-      a.generate = oneOf(a, "--generate", v, [
+    apply: (args, value) => {
+      args.generate = oneOf(args, "--generate", value, [
         "man",
         "complete-bash",
         "complete-zsh",
         "complete-fish",
         "complete-powershell"
       ])
-      a.special = "generate"
+      args.special = "generate"
     }
   },
   {
     long: "no-config",
     category: "other",
     doc: "Never read configuration files.",
-    apply: (a) => (a.noConfig = true)
+    apply: (args) => (args.noConfig = true)
   },
   {
     long: "pcre2-version",
     category: "other",
     doc: "Print the version of PCRE2 that ripgrep uses.",
-    apply: (a) => (a.special = "pcre2Version")
+    apply: (args) => (args.special = "pcre2Version")
   },
   {
     long: "type-list",
     category: "other",
     doc: "Show all supported file types.",
-    apply: (a) => (a.special = "typeList")
+    apply: (args) => (args.special = "typeList")
   },
   {
     long: "version",
     short: "V",
     category: "other",
     doc: "Print ripgrep's version.",
-    apply: (a) => (a.special = "version")
+    apply: (args) => (args.special = "version")
   }
 ]
 
@@ -1187,10 +1187,11 @@ export const flags: ReadonlyArray<Flag> = [
  *
  * @since 0.0.0
  */
-const unescape = (s: string): string =>
-  s.replaceAll(/\\(x[0-9a-fA-F]{2}|.)/g, (_m, e: string) => {
-    if (e.startsWith("x") && e.length === 3) return String.fromCharCode(Number.parseInt(e.slice(1), 16))
-    switch (e) {
+const unescape = (text: string): string =>
+  text.replaceAll(/\\(x[0-9a-fA-F]{2}|.)/g, (_m, entry: string) => {
+    if (entry.startsWith("x") && entry.length === 3)
+      return globalThis.String.fromCharCode(Number.parseInt(entry.slice(1), 16))
+    switch (entry) {
       case "t":
         return "\t"
       case "n":
@@ -1202,7 +1203,7 @@ const unescape = (s: string): string =>
       case "\\":
         return "\\"
       default:
-        return `\\${e}`
+        return `\\${entry}`
     }
   })
 
@@ -1244,9 +1245,9 @@ class Cursor {
   }
   /** A flag's value: the next argument, which must exist. */
   value(flag: string): string {
-    const v = this.take()
-    if (v === undefined) usage(this.args, `flag '${flag}' requires a value`)
-    return v ?? ""
+    const takeText = this.take()
+    if (takeText === undefined) usage(this.args, `flag '${flag}' requires a value`)
+    return takeText ?? ""
   }
   /** Every remaining argument. */
   rest(): ReadonlyArray<string> {
@@ -1270,16 +1271,21 @@ const parseLong = (args: Args, arg: string, cursor: Cursor): void => {
 
 /** A cluster of short flags (`-inw`), the last of which may take a value (`-A3`, `-A 3`). */
 const parseShort = (args: Args, arg: string, cursor: Cursor): void => {
-  for (let j = 1; j < arg.length; j++) {
-    const c = arrayAt(arg, j)
-    const flag = byShort.get(c)
-    if (flag === undefined) return usage(args, `unrecognized flag -${c}`)
+  for (let innerIndex = 1; innerIndex < arg.length; innerIndex++) {
+    const arrayAtText = arrayAt(arg, innerIndex)
+    const flag = byShort.get(arrayAtText)
+    if (flag === undefined) return usage(args, `unrecognized flag -${arrayAtText}`)
     if (flag.value === undefined) {
-      apply(args, { flag, negation: false }, "", `-${c}`)
+      apply(args, { flag, negation: false }, "", `-${arrayAtText}`)
       continue
     }
-    const attached = arg.slice(j + 1).replace(/^=/, "")
-    apply(args, { flag, negation: false }, Str.isNonEmpty(attached) ? attached : cursor.value(`-${c}`), `-${c}`)
+    const attached = arg.slice(innerIndex + 1).replace(/^=/, "")
+    apply(
+      args,
+      { flag, negation: false },
+      String.isNonEmpty(attached) ? attached : cursor.value(`-${arrayAtText}`),
+      `-${arrayAtText}`
+    )
     return
   }
 }
@@ -1319,4 +1325,4 @@ export const configArguments = (text: string): ReadonlyArray<string> =>
   text
     .split(/\r?\n/)
     .map((line) => line.trim())
-    .filter((line) => Str.isNonEmpty(line) && !line.startsWith("#"))
+    .filter((line) => String.isNonEmpty(line) && !line.startsWith("#"))

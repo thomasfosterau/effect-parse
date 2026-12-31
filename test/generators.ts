@@ -7,9 +7,9 @@ import { at as arrayAt } from "../src/internal/array.js"
 /** A deterministic PRNG (mulberry32). */
 export const rng = (seed: number) => () => {
   seed = (seed + 0x6d2b79f5) | 0
-  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
-  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
-  return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  let product = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+  product = (product + Math.imul(product ^ (product >>> 7), 61 | product)) ^ product
+  return ((product ^ (product >>> 14)) >>> 0) / 4294967296
 }
 
 type EditOp = "delete" | "insert" | "replace" | "truncate"
@@ -17,11 +17,11 @@ type EditOp = "delete" | "insert" | "replace" | "truncate"
 const editOps: ReadonlyArray<EditOp> = ["delete", "insert", "replace", "truncate"]
 
 /** Applies one single-character edit at `at` (from `0` to `doc.length`). */
-const edit = (doc: string, op: EditOp, at: number, c: string): string =>
+const edit = (doc: string, op: EditOp, at: number, character: string): string =>
   Match.value(op).pipe(
     Match.when("delete", () => doc.slice(0, at) + doc.slice(at + 1)),
-    Match.when("insert", () => doc.slice(0, at) + c + doc.slice(at)),
-    Match.when("replace", () => doc.slice(0, at) + c + doc.slice(at + 1)),
+    Match.when("insert", () => doc.slice(0, at) + character + doc.slice(at)),
+    Match.when("replace", () => doc.slice(0, at) + character + doc.slice(at + 1)),
     Match.orElse(() => doc.slice(0, at))
   )
 
@@ -29,10 +29,10 @@ const edit = (doc: string, op: EditOp, at: number, c: string): string =>
 export const mutations = (doc: string, alphabet: string, count: number, seed: number): Array<string> => {
   const random = rng(seed)
   const chars = Array.from(alphabet)
-  return Array.from({ length: count }, (_, i) =>
+  return Array.from({ length: count }, (_, position) =>
     edit(
       doc,
-      arrayAt(editOps, i % 4),
+      arrayAt(editOps, position % 4),
       Math.floor(random() * (doc.length + 1)),
       arrayAt(chars, Math.floor(random() * chars.length))
     )
@@ -54,7 +54,11 @@ type Edits = typeof Edits.Type
 /** Applies generated edits in turn, with characters from `alphabet`. */
 const applyEdits = (doc: string, edits: Edits, alphabet: string): string => {
   const chars = Array.from(alphabet)
-  return edits.reduce((s, e) => edit(s, e.op, e.at % (s.length + 1), arrayAt(chars, e.char % chars.length)), doc)
+  return edits.reduce(
+    (accumulated, entry) =>
+      edit(accumulated, entry.op, entry.at % (accumulated.length + 1), arrayAt(chars, entry.char % chars.length)),
+    doc
+  )
 }
 
 /** A generated JSON document: a JSON value written with or without indentation, then edited. */
@@ -67,14 +71,14 @@ export const jsonText = (doc: JsonDocument, alphabet: string): string =>
 
 /** Every string over `alphabet` up to length `max`. */
 export const allStrings = (alphabet: ReadonlyArray<string>, max: number): Array<string> => {
-  const layers = (layer: Array<string>, n: number): Array<string> =>
-    n > max
+  const layers = (layer: Array<string>, count: number): Array<string> =>
+    count > max
       ? []
       : [
           ...layer,
           ...layers(
-            layer.flatMap((s) => alphabet.map((c) => s + c)),
-            n + 1
+            layer.flatMap((text) => alphabet.map((character) => text + character)),
+            count + 1
           )
         ]
   return layers([""], 0)
@@ -97,13 +101,13 @@ export const randomJson = (random: () => number, depth = 0): string => {
     ]
     return arrayAt(atoms, Math.floor(random() * atoms.length))()
   }
-  const n = Math.floor(random() * 4)
+  const whole = Math.floor(random() * 4)
   if (pick < 0.75) {
-    return `[${ws()}${Array.from({ length: n }, () => randomJson(random, depth + 1)).join(`${ws()},${ws()}`)}${ws()}]`
+    return `[${ws()}${Array.from({ length: whole }, () => randomJson(random, depth + 1)).join(`${ws()},${ws()}`)}${ws()}]`
   }
   const members = Array.from(
-    { length: n },
-    (_, i) => `${Formatter.formatJson(`k${i}é`)}${ws()}:${ws()}${randomJson(random, depth + 1)}`
+    { length: whole },
+    (_, position) => `${Formatter.formatJson(`k${position}é`)}${ws()}:${ws()}${randomJson(random, depth + 1)}`
   )
   return `{${ws()}${members.join(`${ws()},${ws()}`)}${ws()}}`
 }

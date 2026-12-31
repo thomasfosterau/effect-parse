@@ -19,7 +19,7 @@ import * as NodeRuntime from "@effect/platform-node-shared/NodeRuntime"
 import * as NodeStdio from "@effect/platform-node-shared/NodeStdio"
 import * as NodeTerminal from "@effect/platform-node-shared/NodeTerminal"
 import * as NodeChildProcessSpawner from "@effect/platform-node-shared/NodeChildProcessSpawner"
-import * as Arr from "effect/Array"
+import * as Array from "effect/Array"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
 import * as Layer from "effect/Layer"
@@ -30,10 +30,10 @@ import * as Jq from "./jq.ts"
 
 /** The input files, or standard input's chunks, as one buffer. */
 const concat = (chunks: ReadonlyArray<Uint8Array>): Uint8Array => {
-  const out = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0))
-  chunks.reduce((offset, c) => {
-    out.set(c, offset)
-    return offset + c.length
+  const out = new Uint8Array(chunks.reduce((total, chunk) => total + chunk.length, 0))
+  chunks.reduce((offset, chunk) => {
+    out.set(chunk, offset)
+    return offset + chunk.length
   }, 0)
   return out
 }
@@ -90,8 +90,8 @@ const jq = Command.make(
     })
     const chunks = config.nullInput
       ? []
-      : Arr.isReadonlyArrayEmpty(config.files)
-        ? Array.from(yield* Stream.runCollect(stdio.stdin))
+      : Array.isReadonlyArrayEmpty(config.files)
+        ? globalThis.Array.from(yield* Stream.runCollect(stdio.stdin))
         : yield* Effect.forEach(config.files, (file) => fs.readFile(file), { concurrency: 1 })
     const bytes = concat(chunks)
     const t1 = performance.now()
@@ -101,7 +101,7 @@ const jq = Command.make(
     })
     const t2 = performance.now()
     if (result.output !== "") yield* Stream.make(result.output).pipe(Stream.run(stdio.stdout()))
-    if (Arr.isReadonlyArrayNonEmpty(result.errors)) {
+    if (Array.isReadonlyArrayNonEmpty(result.errors)) {
       yield* Stream.make(`${result.errors.join("\n")}\n`).pipe(Stream.run(stdio.stderr()))
       yield* Effect.sync(() => {
         process.exitCode = 5
@@ -109,7 +109,7 @@ const jq = Command.make(
     }
     const t3 = performance.now()
     if (config.timings) {
-      const ms = (n: number) => n.toFixed(1)
+      const ms = (count: number) => count.toFixed(1)
       yield* Stream.make(`read ${ms(t1 - t0)} ms, run ${ms(t2 - t1)} ms, write ${ms(t3 - t2)} ms\n`).pipe(
         Stream.run(stdio.stderr())
       )

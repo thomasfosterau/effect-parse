@@ -1,4 +1,4 @@
-import * as P from "effect/Predicate"
+import * as Predicate from "effect/Predicate"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
@@ -16,16 +16,16 @@ describe("regressions", () => {
   })
 
   it("Expression rejects zero-width prefix/postfix operators", () => {
-    const p = Expression.make({
+    const firstExpression = Expression.make({
       operand: Ascii.decInt,
-      operators: [Expression.postfix(Parser.opt(Token.literal("!")), 2, (x: number) => x + 1)]
+      operators: [Expression.postfix(Parser.opt(Token.literal("!")), 2, (xValue: number) => xValue + 1)]
     })
-    expect(expectFailure(p, "1").kind).toBe("Assert")
-    const q = Expression.make({
+    expect(expectFailure(firstExpression, "1").kind).toBe("Assert")
+    const secondExpression = Expression.make({
       operand: Ascii.decInt,
-      operators: [Expression.prefix(Parser.empty, 2, (_, x: number) => x)]
+      operators: [Expression.prefix(Parser.empty, 2, (_, xValue: number) => xValue)]
     })
-    expect(expectFailure(q, "1").kind).toBe("Assert")
+    expect(expectFailure(secondExpression, "1").kind).toBe("Assert")
   })
 
   it("tillLineEnding rejects a trailing lone carriage return", () => {
@@ -58,13 +58,15 @@ describe("regressions", () => {
   })
 
   it("peek does not leak hints", () => {
-    const p = Parser.seq(Parser.peek(Ascii.digit1), Ascii.digit1, Token.literal(";"))
-    expect(expectFailure(p, "1x").expected).toEqual(["digit", '";"'])
+    const parser = Parser.seq(Parser.peek(Ascii.digit1), Ascii.digit1, Token.literal(";"))
+    expect(expectFailure(parser, "1x").expected).toEqual(["digit", '";"'])
   })
 
   it("mapParser translates offsets for slices that start after skipped input", () => {
-    const p = Parser.preceded(Ascii.space0, Token.take(3)).pipe(Parser.mapParser(Parser.allConsuming(Ascii.digit1)))
-    expect(expectFailure(p, "  12x").offset).toBe(4)
+    const parser = Parser.preceded(Ascii.space0, Token.take(3)).pipe(
+      Parser.mapParser(Parser.allConsuming(Ascii.digit1))
+    )
+    expect(expectFailure(parser, "  12x").offset).toBe(4)
   })
 
   it("byte digits of any length", () => {
@@ -75,18 +77,18 @@ describe("regressions", () => {
 
 describe("takeUntil stops at State.end", () => {
   // Runs `p` over the next `n` units only
-  const within = <A>(n: number, p: Parser.Parser<A, never, never, any>) =>
+  const within = <A>(count: number, parser: Parser.Parser<A, never, never, any>) =>
     Parser.make((state) => {
       const saved = state.end
-      state.end = state.pos + n
-      const a = p.step(state)
-      const out = { result: P.isSymbol(a) ? "Fail" : a, pos: state.pos }
+      state.end = state.pos + count
+      const stepResult = parser.step(state)
+      const out = { result: Predicate.isSymbol(stepResult) ? "Fail" : stepResult, pos: state.pos }
       state.end = saved
       return out
     })
 
-  const expectWithin = <A>(p: Parser.Parser<A, never, never, any>, input: any, expected: A) =>
-    expect(Result.map(peek(p, input), ([, a]) => a)).toEqual(Result.succeed(expected))
+  const expectWithin = <A>(parser: Parser.Parser<A, never, never, any>, input: any, expected: A) =>
+    expect(Result.map(peek(parser, input), ([, value]) => value)).toEqual(Result.succeed(expected))
 
   it("does not match a literal past the end of a narrowed region", () => {
     const fail = { result: "Fail", pos: 0 }
@@ -122,53 +124,53 @@ describe("furthest failure and commits", () => {
   )
   const item = Parser.seq(Ascii.digit1, Token.literal("!"))
 
-  const errorOf = (p: Parser.Parser<unknown>, input: string) => {
-    const e = expectFailure(p, input)
-    const compiled = expectFailure(Compiler.jit(p), input)
+  const errorOf = (parser: Parser.Parser<unknown>, input: string) => {
+    const failure = expectFailure(parser, input)
+    const compiled = expectFailure(Compiler.jit(parser), input)
     expect({
       offset: compiled.offset,
       mode: compiled.mode,
       expected: compiled.expected,
       message: compiled.message
-    }).toEqual({ offset: e.offset, mode: e.mode, expected: e.expected, message: e.message })
-    return e
+    }).toEqual({ offset: failure.offset, mode: failure.mode, expected: failure.expected, message: failure.message })
+    return failure
   }
 
   it("a cut failure after a successful lookahead is reported where it happened", () => {
     const notReserved = Parser.flatMap(Parser.peek(ident), (name) =>
       name === "x" ? Parser.cut(Parser.reject) : ident
     ).pipe(Parser.expected("identifier"))
-    const p = Parser.terminated(notReserved, Token.literal(";"))
-    const e = errorOf(p, "x;")
-    expect(e.offset).toBe(0)
-    expect(e.mode).toBe("Cut")
-    expect(e.expected).toEqual(["identifier"])
-    expect(e.message).toContain('expected identifier, found "x"')
-    expectSuccess(p, "ab:c;", "ab:c")
+    const parser = Parser.terminated(notReserved, Token.literal(";"))
+    const error = errorOf(parser, "x;")
+    expect(error.offset).toBe(0)
+    expect(error.mode).toBe("Cut")
+    expect(error.expected).toEqual(["identifier"])
+    expect(error.message).toContain('expected identifier, found "x"')
+    expectSuccess(parser, "ab:c;", "ab:c")
   })
 
   it("failures inside a successful peek are not the furthest failure", () => {
-    const e = errorOf(Parser.seq(Parser.peek(ident), Token.literal("y")), "x;")
-    expect(e.offset).toBe(0)
-    expect(e.expected).toEqual(['"y"'])
+    const error = errorOf(Parser.seq(Parser.peek(ident), Token.literal("y")), "x;")
+    expect(error.offset).toBe(0)
+    expect(error.expected).toEqual(['"y"'])
   })
 
   it("failures inside not are not the furthest failure", () => {
-    const p = Parser.preceded(Parser.not(Parser.seq(Token.literal("a"), Token.literal("b"))), Token.literal("c"))
-    const e = errorOf(p, "ax")
-    expect(e.offset).toBe(0)
-    expect(e.expected).toEqual(['"c"'])
+    const parser = Parser.preceded(Parser.not(Parser.seq(Token.literal("a"), Token.literal("b"))), Token.literal("c"))
+    const error = errorOf(parser, "ax")
+    expect(error.offset).toBe(0)
+    expect(error.expected).toEqual(['"c"'])
   })
 
   it("a cut failure outranks deeper failures of abandoned branches", () => {
-    const p = Parser.alt(
+    const parser = Parser.alt(
       Parser.seq(Token.literal("ab"), Token.literal("cd")),
       Parser.preceded(Token.literal("a"), Parser.cut(Token.literal("x")))
     )
-    const e = errorOf(p, "abz")
-    expect(e.offset).toBe(1)
-    expect(e.mode).toBe("Cut")
-    expect(e.expected).toEqual(['"x"'])
+    const error = errorOf(parser, "abz")
+    expect(error.offset).toBe(1)
+    expect(error.mode).toBe("Cut")
+    expect(error.expected).toEqual(['"x"'])
   })
 
   it("a cut failure still reports deeper failures from inside the cut", () => {
@@ -176,40 +178,40 @@ describe("furthest failure and commits", () => {
       Token.literal("["),
       Parser.cut(Parser.terminated(Parser.separated(item, Token.literal(",")), Token.literal("]")))
     )
-    const e = errorOf(list, "[1!,2]")
-    expect(e.offset).toBe(5)
-    expect(e.expected).toEqual(["digit", '"!"'])
+    const error = errorOf(list, "[1!,2]")
+    expect(error.offset).toBe(5)
+    expect(error.expected).toEqual(["digit", '"!"'])
   })
 
   it("backtracking keeps the furthest failure", () => {
-    const e = errorOf(Parser.terminated(Parser.separated(item, Token.literal(",")), Token.literal(";")), "1!,2;")
-    expect(e.offset).toBe(4)
-    expect(e.expected).toEqual(["digit", '"!"'])
+    const error = errorOf(Parser.terminated(Parser.separated(item, Token.literal(",")), Token.literal(";")), "1!,2;")
+    expect(error.offset).toBe(4)
+    expect(error.expected).toEqual(["digit", '"!"'])
     // Failures inside a successful optional still count
-    const f = errorOf(Parser.terminated(Parser.optional(item), Token.literal(";")), "1?")
-    expect(f.offset).toBe(1)
-    expect(f.expected).toEqual(["digit", '"!"'])
+    const errorOfResult = errorOf(Parser.terminated(Parser.optional(item), Token.literal(";")), "1?")
+    expect(errorOfResult.offset).toBe(1)
+    expect(errorOfResult.expected).toEqual(["digit", '"!"'])
     // and so do those of a failed lookahead
-    const g = errorOf(Parser.terminated(Parser.peek(item), Token.literal(";")), "1?")
-    expect(g.offset).toBe(1)
-    expect(g.expected).toEqual(["digit", '"!"'])
+    const group = errorOf(Parser.terminated(Parser.peek(item), Token.literal(";")), "1?")
+    expect(group.offset).toBe(1)
+    expect(group.expected).toEqual(["digit", '"!"'])
   })
 })
 
 describe("deeply nested input reports TooDeep instead of throwing", () => {
   const braced = () => {
     const text = Token.takeTill("{}", { min: 1 })
-    const p: Parser.Parser<unknown> = Parser.seq(
+    const parser: Parser.Parser<unknown> = Parser.seq(
       Token.literal("{"),
       Parser.repeat(
         Parser.alt(
           text,
-          Parser.suspend(() => p)
+          Parser.suspend(() => parser)
         )
       ),
       Token.literal("}")
     )
-    return p
+    return parser
   }
   const deep = "{".repeat(100_000)
   const expectTooDeep = (
@@ -219,7 +221,7 @@ describe("deeply nested input reports TooDeep instead of throwing", () => {
     >
   ) => {
     if (Result.isSuccess(result)) return assert.fail("expected failure")
-    assert(P.isTagged(result.failure, "ParseError"))
+    assert(Predicate.isTagged(result.failure, "ParseError"))
     expect(result.failure.kind).toBe("TooDeep")
     expect(result.failure.mode).toBe("Cut")
     expect(result.failure.offset).toBeGreaterThan(0)
@@ -229,15 +231,15 @@ describe("deeply nested input reports TooDeep instead of throwing", () => {
 
   it.effect("interpreted", () =>
     Effect.gen(function* () {
-      const p = braced()
-      expect(Result.isSuccess(Parser.parse(p, "{".repeat(500) + "}".repeat(500)))).toBe(true)
-      expectTooDeep(Parser.parse(p, deep))
-      expectTooDeep(Parser.parse(p, deep + "}".repeat(100_000)))
-      expectTooDeep(Parser.parsePeek(p, deep))
-      expectTooDeep(Parser.parsePartial(p, deep))
-      expect(() => Parser.parseSync(p, deep)).toThrow(/nested too deeply/)
-      expectTooDeep(yield* Effect.result(Parser.parseEffect(p, deep)))
-      const recoverable = Parser.parseRecoverable(p, deep)
+      const parser = braced()
+      expect(Result.isSuccess(Parser.parse(parser, "{".repeat(500) + "}".repeat(500)))).toBe(true)
+      expectTooDeep(Parser.parse(parser, deep))
+      expectTooDeep(Parser.parse(parser, deep + "}".repeat(100_000)))
+      expectTooDeep(Parser.parsePeek(parser, deep))
+      expectTooDeep(Parser.parsePartial(parser, deep))
+      expect(() => Parser.parseSync(parser, deep)).toThrow(/nested too deeply/)
+      expectTooDeep(yield* Effect.result(Parser.parseEffect(parser, deep)))
+      const recoverable = Parser.parseRecoverable(parser, deep)
       expect(Option.isNone(recoverable.value)).toBe(true)
       expect(recoverable.errors.at(-1)?.kind).toBe("TooDeep")
     })
@@ -245,19 +247,19 @@ describe("deeply nested input reports TooDeep instead of throwing", () => {
 
   ;(["closure", "jit", "wasm"] as const).forEach((backend) => {
     it(`compiled (${backend})`, () => {
-      const p = Compiler[backend](braced())
-      expect(Result.isSuccess(Parser.parse(p, "{".repeat(500) + "}".repeat(500)))).toBe(true)
-      expectTooDeep(Parser.parse(p, deep))
-      expectTooDeep(Parser.parsePeek(p, deep))
-      expectTooDeep(Parser.parsePartial(p, deep))
+      const parser = Compiler[backend](braced())
+      expect(Result.isSuccess(Parser.parse(parser, "{".repeat(500) + "}".repeat(500)))).toBe(true)
+      expectTooDeep(Parser.parse(parser, deep))
+      expectTooDeep(Parser.parsePeek(parser, deep))
+      expectTooDeep(Parser.parsePartial(parser, deep))
     })
   })
 
   it.effect("streaming", () =>
     Effect.gen(function* () {
-      const p = Compiler.jit(braced())
+      const parser = Compiler.jit(braced())
       const chunks = Array.from({ length: 10 }, () => "{".repeat(10_000))
-      expectTooDeep(yield* Effect.result(Stream.fromIterable(chunks).pipe(ParserStream.parseAll(p))))
+      expectTooDeep(yield* Effect.result(Stream.fromIterable(chunks).pipe(ParserStream.parseAll(parser))))
       expectTooDeep(yield* Effect.result(Stream.runCollect(Stream.make(deep).pipe(ParserStream.parseMany(braced())))))
     })
   )
@@ -269,11 +271,11 @@ describe("deeply nested input reports TooDeep instead of throwing", () => {
   })
 
   it("tryMapUnknown does not swallow the overflow", () => {
-    const p: Parser.Parser<unknown, unknown> = Parser.delimited(
+    const parser: Parser.Parser<unknown, unknown> = Parser.delimited(
       Token.literal("("),
-      Parser.opt(Parser.suspend(() => p)).pipe(Parser.tryMapUnknown((x) => x)),
+      Parser.opt(Parser.suspend(() => parser)).pipe(Parser.tryMapUnknown((option) => option)),
       Token.literal(")")
     )
-    expectTooDeep(Parser.parse(p, "(".repeat(100_000)))
+    expectTooDeep(Parser.parse(parser, "(".repeat(100_000)))
   })
 })

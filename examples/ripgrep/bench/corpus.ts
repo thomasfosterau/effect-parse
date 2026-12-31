@@ -12,13 +12,13 @@ import * as Path from "node:path"
 import { at as arrayAt } from "../../../src/internal/array.ts"
 /** A small, seeded PRNG (mulberry32), so every run builds the same corpus. */
 const random = (seed: number) => {
-  let a = seed >>> 0
+  let shifted = seed >>> 0
   return (): number => {
-    a = (a + 0x6d2b79f5) >>> 0
-    let t = a
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+    shifted = (shifted + 0x6d2b79f5) >>> 0
+    let currentShifted = shifted
+    currentShifted = Math.imul(currentShifted ^ (currentShifted >>> 15), currentShifted | 1)
+    currentShifted ^= currentShifted + Math.imul(currentShifted ^ (currentShifted >>> 7), currentShifted | 61)
+    return ((currentShifted ^ (currentShifted >>> 14)) >>> 0) / 4294967296
   }
 }
 
@@ -97,11 +97,31 @@ export interface CorpusOptions {
 }
 
 const languages: ReadonlyArray<readonly [string, (pick: () => string, n: () => number) => string]> = [
-  ["ts", (w, n) => `export const ${w()}_${n()} = (${w()}: number) => ${w()}.${w()}(${n()}) // TODO ${w()} ${w()}`],
-  ["rs", (w, n) => `fn ${w()}_${n()}(${w()}: &str) -> Result<${w()}, Error> { ${w()}(${n()}) } // FIXME ${w()}`],
-  ["py", (w, n) => `def ${w()}_${n()}(${w()}, ${w()}=${n()}):  # ${w()} ${w()} ${w()}`],
-  ["md", (w) => `${w()} ${w()} ${w()}, ${w()} ${w()}. ${w()} ${w()} ${w()} ${w()}!`],
-  ["txt", (w, n) => `${w()} ${n()} ${w()} ${w()}\t${w()} ${w()} ${w()}@example.com ${n()}.${n()}.${n()}.${n()}`]
+  [
+    "ts",
+    (firstCallback, secondCallback) =>
+      `export const ${firstCallback()}_${secondCallback()} = (${firstCallback()}: number) => ${firstCallback()}.${firstCallback()}(${secondCallback()}) // TODO ${firstCallback()} ${firstCallback()}`
+  ],
+  [
+    "rs",
+    (firstCallback, secondCallback) =>
+      `fn ${firstCallback()}_${secondCallback()}(${firstCallback()}: &str) -> Result<${firstCallback()}, Error> { ${firstCallback()}(${secondCallback()}) } // FIXME ${firstCallback()}`
+  ],
+  [
+    "py",
+    (firstCallback, secondCallback) =>
+      `def ${firstCallback()}_${secondCallback()}(${firstCallback()}, ${firstCallback()}=${secondCallback()}):  # ${firstCallback()} ${firstCallback()} ${firstCallback()}`
+  ],
+  [
+    "md",
+    (callback) =>
+      `${callback()} ${callback()} ${callback()}, ${callback()} ${callback()}. ${callback()} ${callback()} ${callback()} ${callback()}!`
+  ],
+  [
+    "txt",
+    (firstCallback, secondCallback) =>
+      `${firstCallback()} ${secondCallback()} ${firstCallback()} ${firstCallback()}\t${firstCallback()} ${firstCallback()} ${firstCallback()}@example.com ${secondCallback()}.${secondCallback()}.${secondCallback()}.${secondCallback()}`
+  ]
 ]
 
 /**
@@ -120,26 +140,26 @@ export const write = (root: string, options: CorpusOptions): string => {
   Fs.rmSync(root, { recursive: true, force: true })
   const rand = random(options.seed)
   const pick = () => {
-    const r = rand()
-    return r < 0.1
+    const randValue = rand()
+    return randValue < 0.1
       ? arrayAt(identifiers, Math.floor(rand() * identifiers.length))
       : arrayAt(words, Math.floor(rand() * words.length))
   }
   const num = () => Math.floor(rand() * 1000)
   const file = (relative: string, content: string | Uint8Array) => {
-    const p = Path.join(root, relative)
-    Fs.mkdirSync(Path.dirname(p), { recursive: true })
-    Fs.writeFileSync(p, content)
+    const joinResult = Path.join(root, relative)
+    Fs.mkdirSync(Path.dirname(joinResult), { recursive: true })
+    Fs.writeFileSync(joinResult, content)
   }
-  for (let i = 0; i < options.files; i++) {
-    const [ext, line] = arrayAt(languages, i % languages.length)
-    const dir = arrayAt(["src", "src/lib", "docs", "tests", "vendor/pkg", "build"], i % 6)
+  for (let index = 0; index < options.files; index++) {
+    const [ext, line] = arrayAt(languages, index % languages.length)
+    const dir = arrayAt(["src", "src/lib", "docs", "tests", "vendor/pkg", "build"], index % 6)
     const lines: Array<string> = []
-    for (let j = 0; j < options.lines; j++) {
-      const r = rand()
-      lines.push(r < 0.05 ? "" : r < 0.08 ? `    ${line(pick, num)}` : line(pick, num))
+    for (let innerIndex = 0; innerIndex < options.lines; innerIndex++) {
+      const randValue = rand()
+      lines.push(randValue < 0.05 ? "" : randValue < 0.08 ? `    ${line(pick, num)}` : line(pick, num))
     }
-    file(`${dir}/file${i}.${ext}`, lines.join("\n") + (i % 7 === 3 ? "" : "\n"))
+    file(`${dir}/file${index}.${ext}`, lines.join("\n") + (index % 7 === 3 ? "" : "\n"))
   }
   file(".gitignore", "build/\n*.log\n!keep.log\n")
   file("vendor/.ignore", "pkg/file10.*\n")
@@ -163,9 +183,9 @@ export const write = (root: string, options: CorpusOptions): string => {
   const le = new Uint8Array(2 + utf16.length * 2)
   le[0] = 0xff
   le[1] = 0xfe
-  for (let i = 0; i < utf16.length; i++) {
-    le[2 + 2 * i] = utf16.charCodeAt(i) & 0xff
-    le[3 + 2 * i] = utf16.charCodeAt(i) >> 8
+  for (let index = 0; index < utf16.length; index++) {
+    le[2 + 2 * index] = utf16.charCodeAt(index) & 0xff
+    le[3 + 2 * index] = utf16.charCodeAt(index) >> 8
   }
   file("utf16.txt", le)
   file("empty.txt", "")

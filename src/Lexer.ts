@@ -29,8 +29,8 @@
  *
  * @since 0.9.0
  */
-import * as Arr from "effect/Array"
-import * as P from "effect/Predicate"
+import * as Array from "effect/Array"
+import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
 import type { Encoding } from "./Encoding.js"
 import type { ErrMode, Input, State } from "./Input.js"
@@ -83,7 +83,7 @@ export interface SpaceOptions<out E = never, out R = never, in I extends Input =
  * @category white space
  */
 export const space = <E, R, I extends Input>(options: SpaceOptions<E, R, I>): Parser.Parser<void, E, R, I> => {
-  const skippers = [options.whitespace, options.lineComment, options.blockComment].filter(P.isNotUndefined)
+  const skippers = [options.whitespace, options.lineComment, options.blockComment].filter(Predicate.isNotUndefined)
   const skipper = skippers.length === 1 ? options.whitespace : Parser.alt(...skippers)
   return Parser.quiet(Parser.asVoid(Parser.repeat(skipper))).pipe(Parser.named("space"))
 }
@@ -293,7 +293,9 @@ export const signed: SignedFn = (
   self: Parser.Parser<any, any, any, any>
 ): Parser.Parser<any, any, any, any> => {
   const minus = Parser.alt(Token.literal("-").pipe(Parser.as(true)), Token.literal("+").pipe(Parser.as(false)))
-  return Parser.zipWith(Parser.optional(lexeme(sc)(minus)), self, (negative, n) => (negative === true ? -n : n))
+  return Parser.zipWith(Parser.optional(lexeme(sc)(minus)), self, (negative, node) =>
+    negative === true ? -node : node
+  )
 }
 
 // -----------------------------------------------------------------------------
@@ -344,7 +346,7 @@ let lineStart = 0
 const columnAt = (state: State<any>, columns: Columns): number => {
   const pos = state.pos
   const input: TextInput = state.input
-  const encoding: Encoding<any> = P.isString(input) ? text.string : columns.encoding
+  const encoding: Encoding<any> = Predicate.isString(input) ? text.string : columns.encoding
   const { unit } = encoding
   const searches = (state.searches ??= new Map())
   let last = searches.get(columns)
@@ -620,8 +622,10 @@ export const indentBlock = <E3, R3, I3 extends TextInput, A, E, R, I extends Inp
     if (skip(state) === Fail) return Fail
     const start = state.pos
     const reference = columnAt(state, columns)
-    const a = headerStep(state)
-    return a === Fail ? Fail : { header: a, reference, items: [], level: 0, start, end: state.pos }
+    const headerStepResult = headerStep(state)
+    return headerStepResult === Fail
+      ? Fail
+      : { header: headerStepResult, reference, items: [], level: 0, start, end: state.pos }
   }
 
   /**
@@ -650,9 +654,9 @@ export const indentBlock = <E3, R3, I3 extends TextInput, A, E, R, I extends Inp
       if (more === Fail) return Fail
       if (!more) return undefined
       const start = state.pos
-      const b = itemStep(state)
-      if (b === Fail) return Fail
-      block.items.push(b)
+      const itemStepResult = itemStep(state)
+      if (itemStepResult === Fail) return Fail
+      block.items.push(itemStepResult)
       block.start = start
       block.end = state.pos
     }
@@ -682,7 +686,7 @@ export const indentBlock = <E3, R3, I3 extends TextInput, A, E, R, I extends Inp
       if (state.mode === "Incomplete") Resume.save(state, key, entry, block)
       return Fail
     }
-    if (required && Arr.isArrayEmpty(block.items)) return missing(state, block)
+    if (required && Array.isArrayEmpty(block.items)) return missing(state, block)
     return Resume.done(state, key, entry, saved !== undefined, [block.header, block.items])
   })
 }
@@ -701,7 +705,7 @@ const sequential = <const Ps extends ReadonlyArray<Parser.Parser.Any>, A, E>(
   const untyped = (steps: ReadonlyArray<(state: State<any>) => unknown>) =>
     // SAFETY: `steps` holds each parser's step, or an equivalent compiled step, in order
     build(steps as Parser.Parser.Steps<Ps>)
-  return Parser.described(untyped(parsers.map((p) => p.step)), "layout", {
+  return Parser.described(untyped(parsers.map((parser) => parser.step)), "layout", {
     _tag: "Combinator",
     parsers,
     build: untyped,
@@ -711,7 +715,7 @@ const sequential = <const Ps extends ReadonlyArray<Parser.Parser.Any>, A, E>(
 
 /**
  * A construct that continues on the lines below it for as long as they are
- * indented further than it starts. `f` is given a space consumer to use
+ * indented further than it starts. `transform` is given a space consumer to use
  * before each of the construct's tokens: it skips `sc`, then fails
  * recoverably, with an {@link IncorrectIndent} cause, at a token after the
  * first that is not indented further.
@@ -719,7 +723,7 @@ const sequential = <const Ps extends ReadonlyArray<Parser.Parser.Any>, A, E>(
  * `sc` must skip newlines. Use the space consumer before tokens, not after
  * them ({@link lexeme}): the space after the last one is followed by a token
  * of something else. It can match nothing, so it can't be the separator of
- * `Parser.separated`; repeat a token with the space before it instead. `f`
+ * `Parser.separated`; repeat a token with the space before it instead. `transform`
  * is called once, when the parser is built.
  *
  * @example
@@ -735,7 +739,7 @@ const sequential = <const Ps extends ReadonlyArray<Parser.Parser.Any>, A, E>(
  */
 export const lineFold = <E2, R2, I2 extends TextInput, A, E, R, I extends Input>(
   sc: Parser.Parser<unknown, E2, R2, I2>,
-  f: (sc: Parser.Parser<void, E2 | IncorrectIndent, R2, I2>) => Parser.Parser<A, E, R, I>,
+  transform: (sc: Parser.Parser<void, E2 | IncorrectIndent, R2, I2>) => Parser.Parser<A, E, R, I>,
   options?: ColumnOptions
 ): Parser.Parser<A, E | E2, R | R2, I & I2> => {
   const columns = columnsOf(options)
@@ -756,15 +760,15 @@ export const lineFold = <E2, R2, I2 extends TextInput, A, E, R, I extends Input>
       },
     "lineFold"
   )
-  return sequential([sc, f(fold)], ([skip, body]) => (state) => {
+  return sequential([sc, transform(fold)], ([skip, body]) => (state) => {
     if (skip(state) === Fail) return Fail
     const outerStart = start
     const outerReference = reference
     start = state.pos
     reference = columnAt(state, columns)
-    const a = body(state)
+    const bodyResult = body(state)
     start = outerStart
     reference = outerReference
-    return a
+    return bodyResult
   })
 }

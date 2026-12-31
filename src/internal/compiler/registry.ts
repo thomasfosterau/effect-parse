@@ -44,9 +44,9 @@ interface Entry {
 
 const registry = /*#__PURE__*/ new WeakMap<ParserLike, Entry>()
 
-export const register = (p: ParserLike, backend: Backend): void => {
-  const entry = registry.get(p)
-  if (entry === undefined || entry.backend !== backend) registry.set(p, { backend, byKind: [] })
+export const register = (parserLike: ParserLike, backend: Backend): void => {
+  const entry = registry.get(parserLike)
+  if (entry === undefined || entry.backend !== backend) registry.set(parserLike, { backend, byKind: [] })
 }
 
 /**
@@ -54,13 +54,13 @@ export const register = (p: ParserLike, backend: Backend): void => {
  * if needed. `resumable` selects the build used by streaming parses, which
  * supports partial input and checkpoints.
  */
-export const compiled = (p: ParserLike, kind: 0 | 1 | 2, resumable = false): Compiled | undefined => {
-  const entry = registry.get(p)
+export const compiled = (parserLike: ParserLike, kind: 0 | 1 | 2, resumable = false): Compiled | undefined => {
+  const entry = registry.get(parserLike)
   if (entry === undefined) return undefined
   const index = resumable ? kind + 3 : kind
-  return (entry.byKind[index] ??= entry.backend.build(p, kind, resumable))
+  return (entry.byKind[index] ??= entry.backend.build(parserLike, kind, resumable))
 }
 
-/** The compiled step for running `p` on `state`, if it is registered. */
-export const stepFor = (p: ParserLike, state: State<any>, resumable = false): Step | undefined =>
-  compiled(p, state.inputKind, resumable)?.step
+/** The compiled step for running `parserLike` on `state`, if it is registered. */
+export const stepFor = (parserLike: ParserLike, state: State<any>, resumable = false): Step | undefined =>
+  compiled(parserLike, state.inputKind, resumable)?.step

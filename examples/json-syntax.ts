@@ -8,37 +8,37 @@
  * `ERROR` node, and the rest of the document still parses. The grammar's
  * output is the JSON value, without the elements that failed.
  */
-import * as R from "effect/Record"
+import * as Record from "effect/Record"
 import * as Option from "effect/Option"
 import { Ascii, Parser, Syntax, Token } from "@thomasfosterau/effect-parse"
 import type { Json } from "./json.js"
 
 const ws = Token.takeWhile(" \t\r\n")
 
-const lexeme = <A, E>(p: Parser.Parser<A, E>) => Parser.terminated(p, ws)
+const lexeme = <A, E>(parser: Parser.Parser<A, E>) => Parser.terminated(parser, ws)
 
-const punct = (s: string) => lexeme(Syntax.token(Token.literal(s)))
+const punct = (text: string) => lexeme(Syntax.token(Token.literal(text)))
 
 /** Skips a malformed element up to the next `,` or closing bracket at the same depth. */
 const skip = Parser.make<void>((state) => {
   const input = state.input
   let depth = 0
-  let i = state.pos
-  for (; i < state.end; i++) {
-    const c = input[i]
-    if (c === "[" || c === "{") depth++
-    else if (c === "]" || c === "}") {
+  let pos = state.pos
+  for (; pos < state.end; pos++) {
+    const inputEntry = input[pos]
+    if (inputEntry === "[" || inputEntry === "{") depth++
+    else if (inputEntry === "]" || inputEntry === "}") {
       if (depth === 0) break
       depth--
-    } else if (c === "," && depth === 0) break
+    } else if (inputEntry === "," && depth === 0) break
   }
-  state.pos = i
+  state.pos = pos
 })
 
-const recovering = <A>(p: Parser.Parser<A>) => Parser.resumeAfter(p, skip)
+const recovering = <A>(parser: Parser.Parser<A>) => Parser.resumeAfter(parser, skip)
 
 const somes = <A>(options: ReadonlyArray<Option.Option<A>>): Array<A> =>
-  options.flatMap((o) => (Option.isSome(o) ? [o.value] : []))
+  options.flatMap((option) => (Option.isSome(option) ? [option.value] : []))
 
 // \uXXXX: the halves of a surrogate pair are escaped separately, and join up in the string
 const unicodeEscape = Token.takeWhile(Ascii.isHexDigit, 4).pipe(
@@ -64,7 +64,7 @@ const string = Syntax.node(
     Parser.cut(
       Parser.terminated(
         Ascii.escaped(
-          Token.takeTill((c: string) => c === '"' || c === "\\" || c < " "),
+          Token.takeTill((character: string) => character === '"' || character === "\\" || character < " "),
           "\\",
           Parser.cut(escapeChar)
         ),
@@ -77,7 +77,7 @@ const string = Syntax.node(
 
 const number = Syntax.node(Ascii.float.pipe(Parser.filter(Number.isFinite)), "number")
 
-const keyword = <A>(s: string, value: A) => Syntax.node(Token.literal(s).pipe(Parser.as(value)), s)
+const keyword = <A>(text: string, value: A) => Syntax.node(Token.literal(text).pipe(Parser.as(value)), text)
 
 const array: Parser.Parser<ReadonlyArray<Json>> = Syntax.node(
   Parser.preceded(
@@ -115,7 +115,7 @@ const object: Parser.Parser<{ readonly [key: string]: Json }> = Syntax.node(
         Syntax.token(Token.literal("}"))
       )
     )
-  ).pipe(Parser.map((members) => R.fromEntries(members))),
+  ).pipe(Parser.map((members) => Record.fromEntries(members))),
   "object"
 )
 

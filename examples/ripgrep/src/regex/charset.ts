@@ -10,7 +10,7 @@
  *
  * @since 0.0.0
  */
-import * as Arr from "effect/Array"
+import * as Array from "effect/Array"
 import * as Order from "effect/Order"
 import * as Tables from "./unicodeTables.ts"
 
@@ -32,31 +32,31 @@ const SURROGATE_END = 0xdfff
  * @since 0.0.0
  */
 export const normalize = (ranges: Ranges): Ranges => {
-  const sorted = Arr.sort(
-    ranges.filter(([a, b]) => a <= b),
+  const sorted = Array.sort(
+    ranges.filter(([first, second]) => first <= second),
     Order.combine(
-      Order.mapInput(Order.Number, (r: readonly [number, number]) => r[0]),
-      Order.mapInput(Order.Number, (r: readonly [number, number]) => r[1])
+      Order.mapInput(Order.Number, (result: readonly [number, number]) => result[0]),
+      Order.mapInput(Order.Number, (result: readonly [number, number]) => result[1])
     )
   )
   const out: Array<[number, number]> = []
-  for (const [a, b] of sorted) {
+  for (const [first, second] of sorted) {
     const last = out.at(-1)
-    if (last !== undefined && a <= last[1] + 1) {
-      last[1] = Math.max(last[1], b)
+    if (last !== undefined && first <= last[1] + 1) {
+      last[1] = Math.max(last[1], second)
     } else {
-      out.push([a, b])
+      out.push([first, second])
     }
   }
   return removeSurrogates(out)
 }
 
 const removeSurrogates = (ranges: ReadonlyArray<readonly [number, number]>): Ranges =>
-  ranges.flatMap(([a, b]): Array<readonly [number, number]> => {
-    if (b < SURROGATE_START || a > SURROGATE_END) return [[a, b]]
+  ranges.flatMap(([first, second]): Array<readonly [number, number]> => {
+    if (second < SURROGATE_START || first > SURROGATE_END) return [[first, second]]
     const parts: Array<readonly [number, number]> = []
-    if (a < SURROGATE_START) parts.push([a, SURROGATE_START - 1])
-    if (b > SURROGATE_END) parts.push([SURROGATE_END + 1, b])
+    if (first < SURROGATE_START) parts.push([first, SURROGATE_START - 1])
+    if (second > SURROGATE_END) parts.push([SURROGATE_END + 1, second])
     return parts
   })
 
@@ -79,7 +79,8 @@ export const none: Ranges = []
  *
  * @since 0.0.0
  */
-export const of = (...codePoints: ReadonlyArray<number>): Ranges => normalize(codePoints.map((c) => [c, c] as const))
+export const of = (...codePoints: ReadonlyArray<number>): Ranges =>
+  normalize(codePoints.map((codePoint) => [codePoint, codePoint] as const))
 
 /**
  * The union of sets.
@@ -96,9 +97,9 @@ export const union = (...sets: ReadonlyArray<Ranges>): Ranges => normalize(sets.
 export const negate = (set: Ranges): Ranges => {
   const out: Array<readonly [number, number]> = []
   let next = 0
-  for (const [a, b] of set) {
-    if (a > next) out.push([next, a - 1])
-    next = b + 1
+  for (const [first, second] of set) {
+    if (first > next) out.push([next, first - 1])
+    next = second + 1
   }
   if (next <= MAX) out.push([next, MAX])
   return removeSurrogates(out)
@@ -109,35 +110,36 @@ export const negate = (set: Ranges): Ranges => {
  *
  * @since 0.0.0
  */
-export const intersect = (x: Ranges, y: Ranges): Ranges => negate(union(negate(x), negate(y)))
+export const intersect = (left: Ranges, right: Ranges): Ranges => negate(union(negate(left), negate(right)))
 
 /**
- * The members of `x` that are not in `y`.
+ * The members of `left` that are not in `right`.
  *
  * @since 0.0.0
  */
-export const difference = (x: Ranges, y: Ranges): Ranges => intersect(x, negate(y))
+export const difference = (left: Ranges, right: Ranges): Ranges => intersect(left, negate(right))
 
 /**
  * The members of exactly one of two sets.
  *
  * @since 0.0.0
  */
-export const symmetricDifference = (x: Ranges, y: Ranges): Ranges => difference(union(x, y), intersect(x, y))
+export const symmetricDifference = (left: Ranges, right: Ranges): Ranges =>
+  difference(union(left, right), intersect(left, right))
 
 /**
  * Whether a set contains a code point (binary search).
  *
  * @since 0.0.0
  */
-export const has = (set: Ranges, c: number): boolean => {
+export const has = (set: Ranges, code: number): boolean => {
   let lo = 0
   let hi = set.length - 1
   while (lo <= hi) {
     const mid = (lo + hi) >> 1
     const range = arrayAt(set, mid)
-    if (c < range[0]) hi = mid - 1
-    else if (c > range[1]) lo = mid + 1
+    if (code < range[0]) hi = mid - 1
+    else if (code > range[1]) lo = mid + 1
     else return true
   }
   return false
@@ -148,7 +150,7 @@ export const has = (set: Ranges, c: number): boolean => {
  *
  * @since 0.0.0
  */
-export const isEmpty = (set: Ranges): boolean => Arr.isReadonlyArrayEmpty(set)
+export const isEmpty = (set: Ranges): boolean => Array.isReadonlyArrayEmpty(set)
 
 /**
  * The single member of a one-element set, or `undefined`.
@@ -189,12 +191,12 @@ const scalars = (): string => {
     const bmp = SURROGATE_START + (0x10000 - (SURROGATE_END + 1))
     const units = new Uint16Array(bmp + 2 * (MAX + 1 - 0x10000))
     let at = 0
-    for (let c = 0; c < SURROGATE_START; c++) units[at++] = c
-    for (let c = SURROGATE_END + 1; c < 0x10000; c++) units[at++] = c
-    for (let c = 0x10000; c <= MAX; c++) {
-      const v = c - 0x10000
-      units[at++] = 0xd800 | (v >> 10)
-      units[at++] = 0xdc00 | (v & 0x3ff)
+    for (let code = 0; code < SURROGATE_START; code++) units[at++] = code
+    for (let code = SURROGATE_END + 1; code < 0x10000; code++) units[at++] = code
+    for (let code = 0x10000; code <= MAX; code++) {
+      const value = code - 0x10000
+      units[at++] = 0xd800 | (value >> 10)
+      units[at++] = 0xdc00 | (value & 0x3ff)
     }
     everyScalar = new TextDecoder("utf-16le").decode(units)
   }
@@ -224,9 +226,9 @@ const fromRegExpClass = (source: string): Ranges => {
   const re = new RegExp(`${source}+`, "gu")
   const text = scalars()
   const out: Array<readonly [number, number]> = []
-  for (const m of text.matchAll(re)) {
-    const first = indexToCodePoint(m.index)
-    const last = indexToCodePoint(m.index + m[0].length - 1)
+  for (const match of text.matchAll(re)) {
+    const first = indexToCodePoint(match.index)
+    const last = indexToCodePoint(match.index + match[0].length - 1)
     out.push([first, last])
   }
   const set = normalize(out)
@@ -244,13 +246,13 @@ const propertyKeys: ReadonlyMap<string, string> = new Map([
   ["generalcategory", "General_Category"]
 ])
 
-const loose = (s: string): string => s.replaceAll(/[\s_-]/g, "").toLowerCase()
+const loose = (text: string): string => text.replaceAll(/[\s_-]/g, "").toLowerCase()
 
-const titleCase = (s: string): string =>
-  s
+const titleCase = (text: string): string =>
+  text
     .trim()
     .split(/[\s_-]+/)
-    .map((w) => w.slice(0, 1).toUpperCase() + w.slice(1).toLowerCase())
+    .map((part) => part.slice(0, 1).toUpperCase() + part.slice(1).toLowerCase())
     .join("_")
 
 const specialProperties: ReadonlyMap<string, string> = new Map([
@@ -288,10 +290,13 @@ const valueCandidates = (value: string): ReadonlyArray<string> => {
  */
 export const unicodeProperty = (name: string): Ranges | undefined => {
   const eq = name.search(/[=:]/)
-  if (eq < 0) return firstProperty(valueCandidates(name).flatMap((v) => [v, `Script=${v}`]))
+  if (eq < 0)
+    return firstProperty(
+      valueCandidates(name).flatMap((valueCandidate) => [valueCandidate, `Script=${valueCandidate}`])
+    )
   const jsKey = propertyKeys.get(loose(name.slice(0, eq)))
   if (jsKey === undefined) return undefined
-  return firstProperty(valueCandidates(name.slice(eq + 1)).map((v) => `${jsKey}=${v}`))
+  return firstProperty(valueCandidates(name.slice(eq + 1)).map((valueCandidate) => `${jsKey}=${valueCandidate}`))
 }
 
 /** The set of the first property body JavaScript knows. */
@@ -424,7 +429,7 @@ let foldClasses: ReadonlyMap<number, ReadonlyArray<number>> | undefined
 
 /** The classes of simple case folding, by member (precomputed in `unicodeTables.ts`). */
 const caseClasses = (): ReadonlyMap<number, ReadonlyArray<number>> =>
-  (foldClasses ??= new Map(Tables.foldClasses.flatMap((group) => group.map((c) => [c, group] as const))))
+  (foldClasses ??= new Map(Tables.foldClasses.flatMap((group) => group.map((code) => [code, group] as const))))
 
 /**
  * Closes a set under simple case folding: adds every case variant of every
@@ -434,10 +439,10 @@ const caseClasses = (): ReadonlyMap<number, ReadonlyArray<number>> =>
  */
 export const caseFold = (set: Ranges): Ranges => {
   const extra: Array<readonly [number, number]> = []
-  for (const [c, group] of caseClasses()) {
-    if (has(set, c)) for (const d of group) extra.push([d, d])
+  for (const [code, group] of caseClasses()) {
+    if (has(set, code)) for (const delta of group) extra.push([delta, delta])
   }
-  return Arr.isReadonlyArrayEmpty(extra) ? set : union(set, extra)
+  return Array.isReadonlyArrayEmpty(extra) ? set : union(set, extra)
 }
 
 /**
@@ -445,7 +450,7 @@ export const caseFold = (set: Ranges): Ranges => {
  *
  * @since 0.0.0
  */
-export const caseVariants = (c: number): ReadonlyArray<number> => caseClasses().get(c) ?? [c]
+export const caseVariants = (code: number): ReadonlyArray<number> => caseClasses().get(code) ?? [code]
 
 /**
  * Whether a string contains a character that has case variants (an
@@ -453,4 +458,4 @@ export const caseVariants = (c: number): ReadonlyArray<number> => caseClasses().
  *
  * @since 0.0.0
  */
-export const hasUppercase = (s: string): boolean => /\p{Uppercase}/u.test(s)
+export const hasUppercase = (text: string): boolean => /\p{Uppercase}/u.test(text)

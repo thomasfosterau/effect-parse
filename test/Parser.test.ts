@@ -12,8 +12,8 @@ import { allStrings } from "./generators.js"
 import { expectFailure, expectSuccess, peek } from "./utils.js"
 
 import { at as arrayAt } from "../src/internal/array.js"
-const a = Token.literal("a")
-const b = Token.literal("b")
+const firstParser = Token.literal("a")
+const secondParser = Token.literal("b")
 const ab = Token.literal("ab")
 
 describe("Parser", () => {
@@ -52,30 +52,30 @@ describe("Parser", () => {
       })
 
       it("backtracks, and is clamped to the input", () => {
-        expectSuccess(Parser.alt(Parser.failAt(1, "e"), a), "a", "a")
+        expectSuccess(Parser.alt(Parser.failAt(1, "e"), firstParser), "a", "a")
         expect(expectFailure(Parser.failAt(99, "e"), "ab").offset).toBe(2)
         expect(expectFailure(Parser.failAt(-1, "e"), "ab").offset).toBe(0)
       })
     })
 
     it("reject backtracks", () => {
-      expect(peek(Parser.alt(Parser.reject, a), "a")).toEqual(Result.succeed(["", "a"]))
+      expect(peek(Parser.alt(Parser.reject, firstParser), "a")).toEqual(Result.succeed(["", "a"]))
     })
 
     it("seqWith passes one argument per parser", () => {
-      const p = Parser.seqWith(
-        [a, Parser.opt(b), Token.literal("c")],
-        (x, y, z) => `${x}${Option.getOrElse(y, () => "-")}${z}`
+      const parser = Parser.seqWith(
+        [firstParser, Parser.opt(secondParser), Token.literal("c")],
+        (firstText, option, secondText) => `${firstText}${Option.getOrElse(option, () => "-")}${secondText}`
       )
-      expectSuccess(p, "abc", "abc")
-      expectSuccess(p, "ac", "a-c")
-      expectFailure(p, "ab")
+      expectSuccess(parser, "abc", "abc")
+      expectSuccess(parser, "ac", "a-c")
+      expectFailure(parser, "ab")
       expectSuccess(
         Parser.seqWith([], () => 0),
         "",
         0
       )
-      const four = Parser.seqWith([a, a, a, a], (...xs) => xs.length)
+      const four = Parser.seqWith([firstParser, firstParser, firstParser, firstParser], (...xs) => xs.length)
       expectSuccess(four, "aaaa", 4)
     })
 
@@ -94,33 +94,35 @@ describe("Parser", () => {
     })
 
     it("todo is unrecoverable", () => {
-      const err = expectFailure(Parser.alt(Parser.todo, a), "a")
+      const err = expectFailure(Parser.alt(Parser.todo, firstParser), "a")
       expect(err.mode).toBe("Cut")
     })
   })
 
   describe("mapping", () => {
     it("map / as / asVoid", () => {
-      expectSuccess(a.pipe(Parser.map((s) => s.toUpperCase())), "a", "A")
+      expectSuccess(firstParser.pipe(Parser.map((text) => text.toUpperCase())), "a", "A")
       expectSuccess(
-        Parser.map(a, (s) => s.length),
+        Parser.map(firstParser, (text) => text.length),
         "a",
         1
       )
-      expectSuccess(a.pipe(Parser.as(true)), "a", true)
-      expectSuccess(Parser.asVoid(a), "a", undefined)
+      expectSuccess(firstParser.pipe(Parser.as(true)), "a", true)
+      expectSuccess(Parser.asVoid(firstParser), "a", undefined)
     })
 
     it("flatMap", () => {
-      const p = Token.oneOf("123").pipe(Parser.flatMap((n) => Token.take(Number(n))))
-      expectSuccess(p, "3abc", "abc")
-      expectFailure(p, "3ab")
+      const parser = Token.oneOf("123").pipe(Parser.flatMap((name) => Token.take(Number(name))))
+      expectSuccess(parser, "3abc", "abc")
+      expectFailure(parser, "3ab")
     })
 
     it("tryMap backtracks with cause", () => {
-      const p = Token.take(2).pipe(Parser.tryMap((s) => (s === "ok" ? Result.succeed(1) : Result.fail(`bad: ${s}`))))
-      expectSuccess(p, "ok", 1)
-      const err = expectFailure(p, "no")
+      const parser = Token.take(2).pipe(
+        Parser.tryMap((text) => (text === "ok" ? Result.succeed(1) : Result.fail(`bad: ${text}`)))
+      )
+      expectSuccess(parser, "ok", 1)
+      const err = expectFailure(parser, "no")
       expect(err.cause).toEqual(Option.some("bad: no"))
       expect(err.offset).toBe(0)
       expect(err.message).toContain("bad: no")
@@ -128,40 +130,42 @@ describe("Parser", () => {
 
     it("mapOrFail rejects with the Fail sentinel", () => {
       const pair = Token.take(2)
-      const p = pair.pipe(
+      const parser = pair.pipe(
         Parser.mapOrFail(
-          (s) => (s === "ok" ? 1 : Input.Fail),
-          (s) => `bad: ${s}`
+          (text) => (text === "ok" ? 1 : Input.Fail),
+          (text) => `bad: ${text}`
         )
       )
-      expectSuccess(p, "ok", 1)
+      expectSuccess(parser, "ok", 1)
       // `Fail` is not part of the output type
-      const typed: Parser.Parser<number, string> = p
+      const typed: Parser.Parser<number, string> = parser
       const err = expectFailure(typed, "no")
       expect(err.cause).toEqual(Option.some("bad: no"))
       expect(err.offset).toBe(0)
       expect(err.kind).toBe("Verify")
       // Without an error, like filterMap
-      const q = Parser.mapOrFail(pair, (s) => (s === "ok" ? s.length : Input.Fail))
-      expectSuccess(q, "ok", 2)
-      const plain = expectFailure(q, "no")
+      const mapOrFailResult = Parser.mapOrFail(pair, (text) => (text === "ok" ? text.length : Input.Fail))
+      expectSuccess(mapOrFailResult, "ok", 2)
+      const plain = expectFailure(mapOrFailResult, "no")
       expect(plain.cause).toEqual(Option.none())
       expect(plain.kind).toBe("Verify")
       // It backtracks
-      expectSuccess(Parser.alt(q, Parser.as(pair, 0)), "no", 0)
+      expectSuccess(Parser.alt(mapOrFailResult, Parser.as(pair, 0)), "no", 0)
     })
 
     it("filter / filterMap / filterOrFail", () => {
       const digit = Token.oneOf("0123456789")
-      const even = digit.pipe(Parser.filter((d) => Number(d) % 2 === 0))
+      const even = digit.pipe(Parser.filter((digits) => Number(digits) % 2 === 0))
       expectSuccess(even, "4", "4")
       expectFailure(even, "3")
-      const small = digit.pipe(Parser.filterMap((d) => (Number(d) < 5 ? Option.some(Number(d)) : Option.none())))
+      const small = digit.pipe(
+        Parser.filterMap((digits) => (Number(digits) < 5 ? Option.some(Number(digits)) : Option.none()))
+      )
       expectSuccess(small, "4", 4)
       expectFailure(small, "7")
       const typed = digit.pipe(
         Parser.filterOrFail(
-          (d) => d !== "0",
+          (digits) => digits !== "0",
           () => "zero" as const
         )
       )
@@ -169,35 +173,35 @@ describe("Parser", () => {
     })
 
     it("mapParser", () => {
-      const p = Token.take(3).pipe(Parser.mapParser(Parser.allConsuming(Parser.repeat(a))))
-      expectSuccess(p, "aaa", ["a", "a", "a"])
-      const err = expectFailure(Parser.preceded(b, p), "baab")
+      const parser = Token.take(3).pipe(Parser.mapParser(Parser.allConsuming(Parser.repeat(firstParser))))
+      expectSuccess(parser, "aaa", ["a", "a", "a"])
+      const err = expectFailure(Parser.preceded(secondParser, parser), "baab")
       expect(err.offset).toBe(3)
     })
   })
 
   describe("consumed input", () => {
     it("taken / withTaken / span / withSpan", () => {
-      const p = Parser.seq(a, b)
-      expectSuccess(Parser.taken(p), "ab", "ab")
-      expectSuccess(Parser.withTaken(p), "ab", [["a", "b"], "ab"])
-      expectSuccess(Parser.preceded(a, Parser.span(b)), "ab", { start: 1, end: 2 })
+      const parser = Parser.seq(firstParser, secondParser)
+      expectSuccess(Parser.taken(parser), "ab", "ab")
+      expectSuccess(Parser.withTaken(parser), "ab", [["a", "b"], "ab"])
+      expectSuccess(Parser.preceded(firstParser, Parser.span(secondParser)), "ab", { start: 1, end: 2 })
       expectSuccess(Parser.withSpan(ab), "ab", ["ab", { start: 0, end: 2 }])
     })
 
     it("mapSpan passes the output and its offsets", () => {
-      const p = Parser.preceded(
-        a,
-        Parser.mapSpan(Parser.repeat(b), (bs, start, end) => `${bs.length}@${start}-${end}`)
+      const parser = Parser.preceded(
+        firstParser,
+        Parser.mapSpan(Parser.repeat(secondParser), (bs, start, end) => `${bs.length}@${start}-${end}`)
       )
-      expectSuccess(p, "abb", "2@1-3")
+      expectSuccess(parser, "abb", "2@1-3")
       expectSuccess(
         Parser.mapSpan(Parser.empty, (_, start, end) => [start, end]),
         "",
         [0, 0]
       )
       expectFailure(
-        Parser.mapSpan(a, () => 1),
+        Parser.mapSpan(firstParser, () => 1),
         "b"
       )
     })
@@ -205,126 +209,139 @@ describe("Parser", () => {
 
   describe("control", () => {
     it("opt", () => {
-      expectSuccess(Parser.opt(a), "a", Option.some("a"))
-      expect(peek(Parser.opt(a), "b")).toEqual(Result.succeed(["b", Option.none()]))
-      expectSuccess(Parser.optional(a), "", undefined)
+      expectSuccess(Parser.opt(firstParser), "a", Option.some("a"))
+      expect(peek(Parser.opt(firstParser), "b")).toEqual(Result.succeed(["b", Option.none()]))
+      expectSuccess(Parser.optional(firstParser), "", undefined)
     })
 
     it("opt propagates cut", () => {
-      const p = Parser.opt(Parser.preceded(a, Parser.cut(b)))
-      expect(expectFailure(p, "ac").mode).toBe("Cut")
-      expect(peek(p, "c")).toEqual(Result.succeed(["c", Option.none()]))
+      const parser = Parser.opt(Parser.preceded(firstParser, Parser.cut(secondParser)))
+      expect(expectFailure(parser, "ac").mode).toBe("Cut")
+      expect(peek(parser, "c")).toEqual(Result.succeed(["c", Option.none()]))
     })
 
     it("cond", () => {
-      expectSuccess(Parser.cond(true, a), "a", Option.some("a"))
-      expectSuccess(Parser.cond(false, a), "", Option.none())
+      expectSuccess(Parser.cond(true, firstParser), "a", Option.some("a"))
+      expectSuccess(Parser.cond(false, firstParser), "", Option.none())
     })
 
     it("peek / not", () => {
       expect(peek(Parser.peek(ab), "abc")).toEqual(Result.succeed(["abc", "ab"]))
-      expect(peek(Parser.not(a), "b")).toEqual(Result.succeed(["b", undefined]))
-      expectFailure(Parser.not(a), "a")
+      expect(peek(Parser.not(firstParser), "b")).toEqual(Result.succeed(["b", undefined]))
+      expectFailure(Parser.not(firstParser), "a")
     })
 
     it("eof / allConsuming", () => {
       expectSuccess(Parser.eof, "", undefined)
       expectFailure(Parser.eof, "x")
-      expect(Result.isFailure(Parser.parsePeek(Parser.allConsuming(a), "ab"))).toBe(true)
+      expect(Result.isFailure(Parser.parsePeek(Parser.allConsuming(firstParser), "ab"))).toBe(true)
     })
 
     it("backtrack undoes cut", () => {
-      const p = Parser.alt(Parser.backtrack(Parser.preceded(a, Parser.cut(b))), ab)
-      expectSuccess(p, "ab", "b")
-      expectSuccess(Parser.alt(Parser.backtrack(Parser.preceded(a, Parser.cut(Token.literal("c")))), ab), "ab", "ab")
+      const parser = Parser.alt(Parser.backtrack(Parser.preceded(firstParser, Parser.cut(secondParser))), ab)
+      expectSuccess(parser, "ab", "b")
+      expectSuccess(
+        Parser.alt(Parser.backtrack(Parser.preceded(firstParser, Parser.cut(Token.literal("c")))), ab),
+        "ab",
+        "ab"
+      )
     })
   })
 
   describe("sequencing", () => {
     it("seq / struct", () => {
-      expectSuccess(Parser.seq(a, b, a), "aba", ["a", "b", "a"])
-      expectSuccess(Parser.struct({ x: a, y: b }), "ab", { x: "a", y: "b" })
+      expectSuccess(Parser.seq(firstParser, secondParser, firstParser), "aba", ["a", "b", "a"])
+      expectSuccess(Parser.struct({ x: firstParser, y: secondParser }), "ab", { x: "a", y: "b" })
     })
 
     it("preceded / terminated / delimited / separatedPair", () => {
-      expectSuccess(Parser.preceded(a, b), "ab", "b")
-      expectSuccess(Parser.terminated(a, b), "ab", "a")
-      expectSuccess(Parser.delimited(a, b, a), "aba", "b")
-      expectSuccess(Parser.separatedPair(a, Token.literal(","), b), "a,b", ["a", "b"])
+      expectSuccess(Parser.preceded(firstParser, secondParser), "ab", "b")
+      expectSuccess(Parser.terminated(firstParser, secondParser), "ab", "a")
+      expectSuccess(Parser.delimited(firstParser, secondParser, firstParser), "aba", "b")
+      expectSuccess(Parser.separatedPair(firstParser, Token.literal(","), secondParser), "a,b", ["a", "b"])
     })
 
     it("zip / zipWith / zipLeft / zipRight", () => {
-      expectSuccess(a.pipe(Parser.zip(b)), "ab", ["a", "b"])
-      expectSuccess(a.pipe(Parser.zipWith(b, (x, y) => y + x)), "ab", "ba")
-      expectSuccess(a.pipe(Parser.zipLeft(b)), "ab", "a")
-      expectSuccess(a.pipe(Parser.zipRight(b)), "ab", "b")
+      expectSuccess(firstParser.pipe(Parser.zip(secondParser)), "ab", ["a", "b"])
+      expectSuccess(
+        firstParser.pipe(Parser.zipWith(secondParser, (firstText, secondText) => secondText + firstText)),
+        "ab",
+        "ba"
+      )
+      expectSuccess(firstParser.pipe(Parser.zipLeft(secondParser)), "ab", "a")
+      expectSuccess(firstParser.pipe(Parser.zipRight(secondParser)), "ab", "b")
     })
 
     it("gen", () => {
-      const p = Parser.gen(function* () {
-        const x = yield* a
-        const y = yield* Parser.opt(b)
-        return { x, y }
+      const parser = Parser.gen(function* () {
+        const text = yield* firstParser
+        const option = yield* Parser.opt(secondParser)
+
+        return { x: text, y: option }
       })
-      expectSuccess(p, "ab", { x: "a", y: Option.some("b") })
-      expectSuccess(p, "a", { x: "a", y: Option.none() })
-      expectFailure(p, "b")
+      expectSuccess(parser, "ab", { x: "a", y: Option.some("b") })
+      expectSuccess(parser, "a", { x: "a", y: Option.none() })
+      expectFailure(parser, "b")
     })
 
     it("gen passes undefined outputs on", () => {
       const nothing = Parser.succeed(undefined)
-      const p = Parser.gen(function* () {
-        const x = yield* nothing
-        const y = yield* a
-        const z = yield* nothing
-        return [x, y, z]
+      const parser = Parser.gen(function* () {
+        const firstCurrentNothing = yield* nothing
+        const text = yield* firstParser
+        const secondCurrentNothing = yield* nothing
+
+        return [firstCurrentNothing, text, secondCurrentNothing]
       })
-      expectSuccess(p, "a", [undefined, "a", undefined])
+      expectSuccess(parser, "a", [undefined, "a", undefined])
     })
 
     it("gen runs finally blocks on failure", () => {
       let cleaned = false
-      const p = Parser.gen(function* () {
+      const parser = Parser.gen(function* () {
         try {
-          yield* a
-          yield* b
+          yield* firstParser
+          yield* secondParser
         } finally {
           cleaned = true
         }
       })
-      expectFailure(p, "aa")
+      expectFailure(parser, "aa")
       expect(cleaned).toBe(true)
     })
 
     it("Do notation", () => {
-      const p = Parser.Do.pipe(
-        Parser.bind("x", () => a),
-        Parser.bind("y", ({ x }) => Token.literal(x === "a" ? "b" : "c")),
-        Parser.let("z", ({ x, y }) => x + y)
+      const parser = Parser.Do.pipe(
+        Parser.bind("x", () => firstParser),
+        Parser.bind("y", ({ x: text }) => Token.literal(text === "a" ? "b" : "c")),
+        Parser.let("z", ({ x: firstText, y: secondText }) => firstText + secondText)
       )
-      expectSuccess(p, "ab", { x: "a", y: "b", z: "ab" })
-      expectSuccess(a.pipe(Parser.bindTo("value")), "a", { value: "a" })
+      expectSuccess(parser, "ab", { x: "a", y: "b", z: "ab" })
+      expectSuccess(firstParser.pipe(Parser.bindTo("value")), "a", { value: "a" })
     })
   })
 
   describe("choice", () => {
     it("alt returns first success", () => {
-      const p = Parser.alt(ab, a, b)
-      expectSuccess(p, "ab", "ab")
-      expect(peek(p, "ac")).toEqual(Result.succeed(["c", "a"]))
-      expectSuccess(p, "b", "b")
+      const parser = Parser.alt(ab, firstParser, secondParser)
+      expectSuccess(parser, "ab", "ab")
+      expect(peek(parser, "ac")).toEqual(Result.succeed(["c", "a"]))
+      expectSuccess(parser, "b", "b")
     })
 
     it("alt merges expectations", () => {
-      const p = Parser.alt(Token.literal("true"), Token.literal("false"), Token.literal("null"))
-      const err = expectFailure(p, "nope")
+      const parser = Parser.alt(Token.literal("true"), Token.literal("false"), Token.literal("null"))
+      const err = expectFailure(parser, "nope")
       expect(err.expected).toEqual(['"true"', '"false"', '"null"'])
       expect(err.message).toContain('expected "true", "false" or "null", found "n"')
     })
 
     it("alt keeps the furthest failure", () => {
-      const p = Parser.alt(Parser.seq(a, b, a), Parser.seq(b, b))
-      const err = expectFailure(p, "abb")
+      const parser = Parser.alt(
+        Parser.seq(firstParser, secondParser, firstParser),
+        Parser.seq(secondParser, secondParser)
+      )
+      const err = expectFailure(parser, "abb")
       expect(err.offset).toBe(2)
       expect(err.expected).toEqual(['"a"'])
     })
@@ -337,40 +354,48 @@ describe("Parser", () => {
       const eagerAlt = <A>(...ps: Array<Parser.Parser<A, unknown>>): Parser.Parser<A, unknown> =>
         Parser.make((state) => {
           const start = state.pos
-          const attempt = (i: number, failure: Input.Failure | undefined): A | Input.Fail => {
-            if (i === ps.length) return state.failWith("Backtrack", failure ?? state.failure)
-            const r = arrayAt(ps, i).step(state)
-            if (r !== Input.Fail) {
+          const attempt = (index: number, failure: Input.Failure | undefined): A | Input.Fail => {
+            if (index === ps.length) return state.failWith("Backtrack", failure ?? state.failure)
+            const stepResult = arrayAt(ps, index).step(state)
+            if (stepResult !== Input.Fail) {
               if (failure !== undefined && failure.offset === state.pos) state.setHint(failure.offset, failure.expected)
-              return r
+              return stepResult
             }
             if (state.mode !== "Backtrack") return Input.Fail
             const merged = failure === undefined ? state.failure : Input.mergeFailures(failure, state.failure)
             state.rewind(start)
-            return attempt(i + 1, merged)
+            return attempt(index + 1, merged)
           }
           return attempt(0, undefined)
         })
       const grammar = (alt: Alt) => {
-        const c = Token.literal("c")
+        const parser = Token.literal("c")
         const leaves: ReadonlyArray<Parser.Parser<unknown, unknown>> = [
-          a,
+          firstParser,
           ab,
-          Parser.context(b, "b"),
-          Parser.preceded(c, Parser.failMessage("boom")),
-          Parser.preceded(b, Parser.fail({ code: 1 })),
-          Parser.preceded(a, Parser.cut(b)),
-          Parser.seq(b, a),
-          Parser.opt(a)
+          Parser.context(secondParser, "b"),
+          Parser.preceded(parser, Parser.failMessage("boom")),
+          Parser.preceded(secondParser, Parser.fail({ code: 1 })),
+          Parser.preceded(firstParser, Parser.cut(secondParser)),
+          Parser.seq(secondParser, firstParser),
+          Parser.opt(firstParser)
         ]
-        return leaves.flatMap((x, i) =>
-          leaves.map((y, j) => {
-            const z = arrayAt(leaves, (i + j + 1) % leaves.length)
+        return leaves.flatMap((leaf, index) =>
+          leaves.map((other, innerIndex) => {
+            const arrayAtResult = arrayAt(leaves, (index + innerIndex + 1) % leaves.length)
             return Parser.seq(
               // A swallowed failure further in than the reported one, reported instead of it
-              Parser.opt(Parser.seq(Token.literal("x"), alt(x, alt(y, c), z))),
-              Parser.context(alt(alt(x, y, c), alt(z, c, b), alt(b, alt(y, a), c, ab), z), "outer"),
-              Parser.opt(alt(alt(x, b), c))
+              Parser.opt(Parser.seq(Token.literal("x"), alt(leaf, alt(other, parser), arrayAtResult))),
+              Parser.context(
+                alt(
+                  alt(leaf, other, parser),
+                  alt(arrayAtResult, parser, secondParser),
+                  alt(secondParser, alt(other, firstParser), parser, ab),
+                  arrayAtResult
+                ),
+                "outer"
+              ),
+              Parser.opt(alt(alt(leaf, secondParser), parser))
             )
           })
         )
@@ -379,22 +404,24 @@ describe("Parser", () => {
       const eager = grammar(eagerAlt)
       // Every input of up to 3 characters
       const alphabet = ["a", "b", "c", "x"]
-      const extend = (strings: ReadonlyArray<string>) => strings.flatMap((s) => alphabet.map((ch) => s + ch))
+      const extend = (strings: ReadonlyArray<string>) => strings.flatMap((text) => alphabet.map((ch) => text + ch))
       const one = extend([""])
       const two = extend(one)
       const inputs = ["", ...one, ...two, ...extend(two)]
-      lazy.forEach((p, i) =>
+      lazy.forEach((parser, index) =>
         inputs.forEach((input) =>
-          expect(Parser.parse(p, input), `grammar ${i} on "${input}"`).toEqual(Parser.parse(arrayAt(eager, i), input))
+          expect(Parser.parse(parser, input), `grammar ${index} on "${input}"`).toEqual(
+            Parser.parse(arrayAt(eager, index), input)
+          )
         )
       )
       // Well under a second on an idle machine; vitest's 5 s default is too tight under load
     }, 30_000)
 
     it("State keeps an alt's tied failures unmerged until they are read", () => {
-      const p = Parser.alt(Parser.alt(a, b, Token.literal("c")), Token.literal("d"))
+      const parser = Parser.alt(Parser.alt(firstParser, secondParser, Token.literal("c")), Token.literal("d"))
       const state = new Input.State("x")
-      expect(p.step(state)).toBe(Input.Fail)
+      expect(parser.step(state)).toBe(Input.Fail)
       expect(state.failureTie1).toBeDefined()
       expect(state.deepest?.expected).toEqual(['"a"', '"b"', '"c"', '"d"'])
       expect(state.failureTie1).toBeUndefined()
@@ -406,65 +433,69 @@ describe("Parser", () => {
     })
 
     it("alt stops at cut", () => {
-      const p = Parser.alt(Parser.preceded(a, Parser.cut(b)), ab)
-      expect(expectFailure(p, "ac").mode).toBe("Cut")
+      const parser = Parser.alt(Parser.preceded(firstParser, Parser.cut(secondParser)), ab)
+      expect(expectFailure(parser, "ac").mode).toBe("Cut")
     })
 
     it("dispatch", () => {
-      const p = Parser.dispatch(Token.any, {
+      const parser = Parser.dispatch(Token.any, {
         a: Parser.succeed(1),
         b: Token.literal("!").pipe(Parser.as(2))
       })
-      expectSuccess(p, "a", 1)
-      expectSuccess(p, "b!", 2)
-      expect(expectFailure(p, "c").offset).toBe(0)
+      expectSuccess(parser, "a", 1)
+      expectSuccess(parser, "b!", 2)
+      expect(expectFailure(parser, "c").offset).toBe(0)
       const withDefault = Parser.dispatch(Token.any, { a: Parser.succeed(1) }, Parser.succeed(0))
       expectSuccess(withDefault, "z", 0)
-      const q = Parser.dispatch(Token.any, (c) => (c === "x" ? Parser.succeed("x!") : undefined))
-      expectSuccess(q, "x", "x!")
-      expectFailure(q, "y")
+      const dispatchResult = Parser.dispatch(Token.any, (character) =>
+        character === "x" ? Parser.succeed("x!") : undefined
+      )
+      expectSuccess(dispatchResult, "x", "x!")
+      expectFailure(dispatchResult, "y")
     })
 
     it("permutation", () => {
-      const p = Parser.permutation(a, b, Token.literal("c"))
-      expectSuccess(p, "cab", ["a", "b", "c"])
-      expectSuccess(p, "abc", ["a", "b", "c"])
-      expectFailure(p, "aac")
+      const parser = Parser.permutation(firstParser, secondParser, Token.literal("c"))
+      expectSuccess(parser, "cab", ["a", "b", "c"])
+      expectSuccess(parser, "abc", ["a", "b", "c"])
+      expectFailure(parser, "aac")
     })
 
     it("permutation reports the failure that merging every tie as it happens would", () => {
       // `permutation` leaves a round's ties unmerged until they are read,
       // as `alt` does; `eagerPermutation` is the algorithm it replaced.
       type Permutation = (...parsers: Array<Parser.Parser<unknown, unknown>>) => Parser.Parser<unknown, unknown>
-      const c = Token.literal("c")
+      const parser = Token.literal("c")
       const leaves: ReadonlyArray<Parser.Parser<unknown, unknown>> = [
-        a,
+        firstParser,
         ab,
-        Parser.context(b, "b"),
-        Parser.alt(Parser.alt(a, b), c),
-        Parser.preceded(c, Parser.failMessage("boom")),
-        Parser.preceded(b, Parser.fail({ code: 1 })),
-        Parser.preceded(a, Parser.cut(b)),
-        Parser.opt(c)
+        Parser.context(secondParser, "b"),
+        Parser.alt(Parser.alt(firstParser, secondParser), parser),
+        Parser.preceded(parser, Parser.failMessage("boom")),
+        Parser.preceded(secondParser, Parser.fail({ code: 1 })),
+        Parser.preceded(firstParser, Parser.cut(secondParser)),
+        Parser.opt(parser)
       ]
       const grammar = (permutation: Permutation) =>
-        leaves.flatMap((x, i) =>
-          leaves.map((y, j) => {
-            const z = arrayAt(leaves, (i + j + 1) % leaves.length)
+        leaves.flatMap((leaf, index) =>
+          leaves.map((other, innerIndex) => {
+            const arrayAtResult = arrayAt(leaves, (index + innerIndex + 1) % leaves.length)
             return Parser.seq(
               // A swallowed failure further in than the reported one, reported instead of it
-              Parser.opt(Parser.seq(Token.literal("x"), permutation(x, y))),
-              Parser.context(permutation(x, Parser.alt(y, c), z), "outer"),
-              Parser.opt(permutation(z, b))
+              Parser.opt(Parser.seq(Token.literal("x"), permutation(leaf, other))),
+              Parser.context(permutation(leaf, Parser.alt(other, parser), arrayAtResult), "outer"),
+              Parser.opt(permutation(arrayAtResult, secondParser))
             )
           })
         )
       const lazy = grammar(Parser.permutation)
       const eager = grammar(eagerPermutation)
       const inputs = allStrings(["a", "b", "c", "x"], 4)
-      lazy.forEach((p, i) =>
+      lazy.forEach((part, index) =>
         inputs.forEach((input) =>
-          expect(Parser.parse(p, input), `grammar ${i} on "${input}"`).toEqual(Parser.parse(arrayAt(eager, i), input))
+          expect(Parser.parse(part, input), `grammar ${index} on "${input}"`).toEqual(
+            Parser.parse(arrayAt(eager, index), input)
+          )
         )
       )
     }, 60_000)
@@ -478,32 +509,32 @@ describe("Parser", () => {
     })
 
     it("repeat with ranges (winnow repeat tests)", () => {
-      const p = Parser.repeat(ab, { min: 2, max: 4 })
-      expectFailure(p, "ab")
-      expect(peek(p, "ababc")).toEqual(Result.succeed(["c", ["ab", "ab"]]))
-      expect(peek(p, "abababababab")).toEqual(Result.succeed(["abab", ["ab", "ab", "ab", "ab"]]))
+      const parser = Parser.repeat(ab, { min: 2, max: 4 })
+      expectFailure(parser, "ab")
+      expect(peek(parser, "ababc")).toEqual(Result.succeed(["c", ["ab", "ab"]]))
+      expect(peek(parser, "abababababab")).toEqual(Result.succeed(["abab", ["ab", "ab", "ab", "ab"]]))
       const exact = Parser.repeat(ab, 2)
       expect(peek(exact, "ababab")).toEqual(Result.succeed(["ab", ["ab", "ab"]]))
       expectFailure(exact, "abc")
     })
 
     it("repeat requires progress", () => {
-      const err = expectFailure(Parser.repeat(Parser.opt(a)), "aab")
+      const err = expectFailure(Parser.repeat(Parser.opt(firstParser)), "aab")
       expect(err.kind).toBe("Assert")
       expect(err.mode).toBe("Cut")
     })
 
     it("repeat propagates cut", () => {
-      const p = Parser.repeat(Parser.preceded(a, Parser.cut(b)))
-      expect(expectFailure(p, "abac").mode).toBe("Cut")
+      const parser = Parser.repeat(Parser.preceded(firstParser, Parser.cut(secondParser)))
+      expect(expectFailure(parser, "abac").mode).toBe("Cut")
     })
 
     it("fold", () => {
-      const p = Token.oneOf("0123456789").pipe(
-        Parser.fold({ init: () => 0, f: (acc, d) => acc * 10 + Number(d), range: { min: 1 } })
+      const parser = Token.oneOf("0123456789").pipe(
+        Parser.fold({ init: () => 0, f: (acc, digits) => acc * 10 + Number(digits), range: { min: 1 } })
       )
-      expectSuccess(p, "1234", 1234)
-      expectFailure(p, "")
+      expectSuccess(parser, "1234", 1234)
+      expectFailure(parser, "")
     })
 
     it("fold with while", () => {
@@ -511,8 +542,8 @@ describe("Parser", () => {
       const kept = Parser.fold(Parser.alt(digit, Token.literal("-")), {
         init: (): Array<string> => [],
 
-        f: (acc, x) => {
-          if (x !== "-") acc.push(x)
+        f: (acc, text) => {
+          if (text !== "-") acc.push(text)
           return acc
         },
         while: (acc) => acc.length < 2
@@ -521,32 +552,42 @@ describe("Parser", () => {
       expect(peek(kept, "1-2-34")).toEqual(Result.succeed(["-34", ["1", "2"]]))
       expect(peek(kept, "--1")).toEqual(Result.succeed(["", ["1"]]))
       // Checked before the first element too
-      const none = Parser.fold(digit, { init: () => 0, f: (n) => n + 1, while: () => false })
+      const none = Parser.fold(digit, { init: () => 0, f: (count) => count + 1, while: () => false })
       expect(peek(none, "12")).toEqual(Result.succeed(["12", 0]))
       // `min` elements are always folded
-      const atLeast = Parser.fold(digit, { init: () => 0, f: (n) => n + 1, range: { min: 2 }, while: () => false })
+      const atLeast = Parser.fold(digit, {
+        init: () => 0,
+        f: (count) => count + 1,
+        range: { min: 2 },
+        while: () => false
+      })
       expect(peek(atLeast, "123")).toEqual(Result.succeed(["3", 2]))
       expectFailure(atLeast, "1")
       // `max` still bounds the repetition
-      const capped = Parser.fold(digit, { init: () => 0, f: (n) => n + 1, range: { max: 2 }, while: (n) => n < 5 })
+      const capped = Parser.fold(digit, {
+        init: () => 0,
+        f: (count) => count + 1,
+        range: { max: 2 },
+        while: (count) => count < 5
+      })
       expect(peek(capped, "1234")).toEqual(Result.succeed(["34", 2]))
     })
 
     it("repeatTill", () => {
-      const p = Parser.repeatTill(ab, Token.literal("ef"))
-      expect(peek(p, "ababefg")).toEqual(Result.succeed(["g", [["ab", "ab"], "ef"]]))
-      expectSuccess(p, "ef", [[], "ef"])
-      const err = expectFailure(p, "abx")
+      const parser = Parser.repeatTill(ab, Token.literal("ef"))
+      expect(peek(parser, "ababefg")).toEqual(Result.succeed(["g", [["ab", "ab"], "ef"]]))
+      expectSuccess(parser, "ef", [[], "ef"])
+      const err = expectFailure(parser, "abx")
       expect(err.expected).toEqual(['"ef"', '"ab"'])
       expectFailure(Parser.repeatTill(ab, Token.literal("ef"), { min: 1 }), "ef")
       expectFailure(Parser.repeatTill(ab, Token.literal("ef"), { max: 1 }), "ababef")
     })
 
     it("separated", () => {
-      const p = Parser.separated(ab, Token.literal(","))
-      expectSuccess(p, "ab,ab,ab", ["ab", "ab", "ab"])
-      expectSuccess(p, "", [])
-      expect(peek(p, "ab,ab,c")).toEqual(Result.succeed([",c", ["ab", "ab"]]))
+      const parser = Parser.separated(ab, Token.literal(","))
+      expectSuccess(parser, "ab,ab,ab", ["ab", "ab", "ab"])
+      expectSuccess(parser, "", [])
+      expect(peek(parser, "ab,ab,c")).toEqual(Result.succeed([",c", ["ab", "ab"]]))
       const p1 = Parser.separated(ab, Token.literal(","), { min: 1, max: 2 })
       expectFailure(p1, "")
       expect(peek(p1, "ab,ab,ab")).toEqual(Result.succeed([",ab", ["ab", "ab"]]))
@@ -556,17 +597,17 @@ describe("Parser", () => {
       const num = Token.oneOf("0123456789").pipe(Parser.map(Number))
       const minus = Token.literal("-")
       expectSuccess(
-        Parser.separatedFoldl1(num, minus, (l, _, r) => l - r),
+        Parser.separatedFoldl1(num, minus, (length, _, right) => length - right),
         "9-3-2",
         4
       )
       expectSuccess(
-        Parser.separatedFoldr1(num, Token.literal("^"), (l, _, r) => l ** r),
+        Parser.separatedFoldr1(num, Token.literal("^"), (length, _, right) => length ** right),
         "2^3^2",
         512
       )
       expectSuccess(
-        Parser.separatedFoldr1(num, minus, (l, _, r) => l - r),
+        Parser.separatedFoldr1(num, minus, (length, _, right) => length - right),
         "9",
         9
       )
@@ -582,23 +623,23 @@ describe("Parser", () => {
 
   describe("errors", () => {
     it("context labels", () => {
-      const p = Parser.preceded(a, b).pipe(Parser.context("pair"), Parser.context("document"))
-      const err = expectFailure(p, "ax")
+      const parser = Parser.preceded(firstParser, secondParser).pipe(Parser.context("pair"), Parser.context("document"))
+      const err = expectFailure(parser, "ax")
       expect(err.context).toEqual(["pair", "document"])
       expect(err.message).toContain("while parsing document\nwhile parsing pair")
     })
 
     it("expected replaces expectations when nothing was consumed", () => {
-      const p = Parser.alt(a, b).pipe(Parser.expected("letter"))
-      expect(expectFailure(p, "c").expected).toEqual(["letter"])
-      const q = Parser.seq(a, b).pipe(Parser.expected("pair"))
-      expect(expectFailure(q, "ac").expected).toEqual(['"b"'])
+      const parser = Parser.alt(firstParser, secondParser).pipe(Parser.expected("letter"))
+      expect(expectFailure(parser, "c").expected).toEqual(["letter"])
+      const query = Parser.seq(firstParser, secondParser).pipe(Parser.expected("pair"))
+      expect(expectFailure(query, "ac").expected).toEqual(['"b"'])
     })
 
     it("hints merge expectations of optional parsers", () => {
       const digit = Token.oneOf("0123456789").pipe(Parser.expected("digit"))
-      const p = Parser.delimited(Token.literal("("), Parser.repeat(digit), Token.literal(")"))
-      const err = expectFailure(p, "(12x")
+      const parser = Parser.delimited(Token.literal("("), Parser.repeat(digit), Token.literal(")"))
+      const err = expectFailure(parser, "(12x")
       expect(err.expected).toEqual(["digit", '")"'])
       const trailing = expectFailure(Parser.repeat(digit), "12x")
       expect(trailing.expected).toEqual(["digit", "end of input"])
@@ -613,19 +654,23 @@ describe("Parser", () => {
       const skip = Parser.repeat(Parser.alt(Token.takeWhile(" ", { min: 1 }), comment))
 
       it("a skipper's hints do not reach later errors", () => {
-        const q = Parser.preceded(Parser.quiet(skip), digit)
-        expect(expectFailure(q, " (: c :) x").expected).toEqual(["digit"])
+        const parser = Parser.preceded(Parser.quiet(skip), digit)
+        expect(expectFailure(parser, " (: c :) x").expected).toEqual(["digit"])
         expect(expectFailure(Parser.preceded(skip, digit), " (: c :) x").expected).toEqual(['" "', '"(:"', "digit"])
       })
 
       it("hints recorded before it are kept", () => {
-        const p = Parser.seq(Parser.repeat(digit), Parser.quiet(Parser.opt(Token.literal("!"))), Token.literal(";"))
-        expect(expectFailure(p, "1x").expected).toEqual(["digit", '";"'])
+        const parser = Parser.seq(
+          Parser.repeat(digit),
+          Parser.quiet(Parser.opt(Token.literal("!"))),
+          Token.literal(";")
+        )
+        expect(expectFailure(parser, "1x").expected).toEqual(["digit", '";"'])
       })
 
       it("a failure without consuming expects nothing", () => {
-        const p = Parser.alt(Parser.quiet(Token.literal("a")), digit)
-        expect(expectFailure(p, "x").expected).toEqual(["digit"])
+        const parser = Parser.alt(Parser.quiet(Token.literal("a")), digit)
+        expect(expectFailure(parser, "x").expected).toEqual(["digit"])
         expect(expectFailure(Parser.quiet(Token.literal("a")), "x").expected).toEqual([])
       })
 
@@ -637,10 +682,13 @@ describe("Parser", () => {
       it("forgets the furthest failure of a run that succeeded", () => {
         // `opt(seq(a, b))` fails after `a`: without `quiet` that failure is reported as the furthest
         const ab = Parser.opt(Parser.seq(Token.literal("a"), Token.literal("b")))
-        const p = Parser.alt(Parser.seq(Token.literal("x"), ab, Token.literal("!")), Token.literal("xa?"))
-        expect(expectFailure(p, "xa;").offset).toBe(2)
-        const q = Parser.alt(Parser.seq(Token.literal("x"), Parser.quiet(ab), Token.literal("!")), Token.literal("xa?"))
-        expect(expectFailure(q, "xa;").offset).toBe(1)
+        const parser = Parser.alt(Parser.seq(Token.literal("x"), ab, Token.literal("!")), Token.literal("xa?"))
+        expect(expectFailure(parser, "xa;").offset).toBe(2)
+        const altResult = Parser.alt(
+          Parser.seq(Token.literal("x"), Parser.quiet(ab), Token.literal("!")),
+          Token.literal("xa?")
+        )
+        expect(expectFailure(altResult, "xa;").offset).toBe(1)
       })
 
       it("keeps values and positions", () => {
@@ -649,20 +697,20 @@ describe("Parser", () => {
     })
 
     it("mapError / orFail", () => {
-      const p = Parser.fail("x").pipe(Parser.mapError((e) => e.length))
-      expect(expectFailure(p, "").cause).toEqual(Option.some(1))
-      const q = a.pipe(Parser.orFail(() => "custom"))
-      expect(expectFailure(q, "b").cause).toEqual(Option.some("custom"))
+      const parser = Parser.fail("x").pipe(Parser.mapError((entry) => entry.length))
+      expect(expectFailure(parser, "").cause).toEqual(Option.some(1))
+      const query = firstParser.pipe(Parser.orFail(() => "custom"))
+      expect(expectFailure(query, "b").cause).toEqual(Option.some("custom"))
     })
 
     it("orElse / orElseSucceed", () => {
-      expectSuccess(a.pipe(Parser.orElse(() => b)), "b", "b")
-      expectSuccess(a.pipe(Parser.orElseSucceed(() => "default")), "", "default")
+      expectSuccess(firstParser.pipe(Parser.orElse(() => secondParser)), "b", "b")
+      expectSuccess(firstParser.pipe(Parser.orElseSucceed(() => "default")), "", "default")
     })
 
     it("renders a caret", () => {
-      const p = Parser.separated(Token.literal("x"), Token.literal("\n"))
-      const err = expectFailure(Parser.allConsuming(p), "x\nx\nxy")
+      const parser = Parser.separated(Token.literal("x"), Token.literal("\n"))
+      const err = expectFailure(Parser.allConsuming(parser), "x\nx\nxy")
       expect(err.position).toEqual({ line: 3, column: 2 })
       expect(err.message).toBe(
         ["Parse error at line 3, column 2:", "3 | xy", "  |  ^", 'expected "\\n" or end of input, found "y"'].join("\n")
@@ -674,7 +722,7 @@ describe("Parser", () => {
     class Radix extends Context.Service<Radix, number>()("Radix") {}
     const number = Parser.service(Radix).pipe(
       Parser.flatMap((radix) =>
-        Token.takeWhile(Token.range("0", "z"), { min: 1 }).pipe(Parser.map((d) => parseInt(d, radix)))
+        Token.takeWhile(Token.range("0", "z"), { min: 1 }).pipe(Parser.map((digits) => parseInt(digits, radix)))
       )
     )
 
@@ -704,36 +752,39 @@ describe("Parser", () => {
 
   describe("running", () => {
     it("parse requires full consumption", () => {
-      const err = expectFailure(a, "ab")
+      const err = expectFailure(firstParser, "ab")
       expect(err.offset).toBe(1)
       expect(err.kind).toBe("Eof")
     })
 
     it("parseSync throws", () => {
-      expect(Parser.parseSync(a, "a")).toBe("a")
-      expect(() => Parser.parseSync(a, "b")).toThrow(/expected "a"/)
+      expect(Parser.parseSync(firstParser, "a")).toBe("a")
+      expect(() => Parser.parseSync(firstParser, "b")).toThrow(/expected "a"/)
     })
 
     it("parsePartial", () => {
-      const p = Token.literal("hello")
-      expect(Parser.parsePartial(p, "hel")).toEqual(Result.succeed({ _tag: "Incomplete", needed: Option.some(2) }))
-      expect(Parser.parsePartial(p, "hello!")).toEqual(Result.succeed({ _tag: "Done", value: "hello", offset: 5 }))
-      expect(Result.isFailure(Parser.parsePartial(p, "help"))).toBe(true)
+      const parser = Token.literal("hello")
+      expect(Parser.parsePartial(parser, "hel")).toEqual(Result.succeed({ _tag: "Incomplete", needed: Option.some(2) }))
+      expect(Parser.parsePartial(parser, "hello!")).toEqual(Result.succeed({ _tag: "Done", value: "hello", offset: 5 }))
+      expect(Result.isFailure(Parser.parsePartial(parser, "help"))).toBe(true)
     })
 
     it("trace", () => {
       const events: Array<string> = []
-      const p = Parser.trace(Parser.alt(Parser.trace(a, "a"), Parser.trace(b, "b")), "alt")
-      Parser.parse(p, "b", { trace: (e) => events.push(`${e._tag}:${e.name}:${"result" in e ? e.result : ""}`) })
+      const parser = Parser.trace(Parser.alt(Parser.trace(firstParser, "a"), Parser.trace(secondParser, "b")), "alt")
+      Parser.parse(parser, "b", {
+        trace: (traceEvent) =>
+          events.push(`${traceEvent._tag}:${traceEvent.name}:${"result" in traceEvent ? traceEvent.result : ""}`)
+      })
       expect(events).toEqual(["Enter:alt:", "Enter:a:", "Exit:a:Backtrack", "Enter:b:", "Exit:b:Ok", "Exit:alt:Ok"])
     })
 
     it.effect("collectingTracer logs the trace through Logger after the run", () =>
       Effect.gen(function* () {
-        const p = Parser.trace(Parser.alt(Parser.trace(a, "a"), Parser.trace(b, "b")), "alt")
+        const parser = Parser.trace(Parser.alt(Parser.trace(firstParser, "a"), Parser.trace(secondParser, "b")), "alt")
         const collector = Parser.collectingTracer()
-        Parser.parse(p, "b", { trace: collector.tracer })
-        expect(collector.events.map((e) => `${e._tag}:${e.name}`)).toEqual([
+        Parser.parse(parser, "b", { trace: collector.tracer })
+        expect(collector.events.map((event) => `${event._tag}:${event.name}`)).toEqual([
           "Enter:alt",
           "Enter:a",
           "Exit:a",
@@ -763,7 +814,7 @@ describe("Parser", () => {
     it.effect("collectingTracer's log is filtered below the minimum log level", () =>
       Effect.gen(function* () {
         const collector = Parser.collectingTracer()
-        Parser.parse(Parser.trace(a, "a"), "a", { trace: collector.tracer })
+        Parser.parse(Parser.trace(firstParser, "a"), "a", { trace: collector.tracer })
         const logged: Array<unknown> = []
         yield* collector.log.pipe(Effect.provide(Logger.layer([Logger.make(({ message }) => logged.push(message))])))
         expect(collector.events).toHaveLength(2)
@@ -780,7 +831,7 @@ describe("Parser", () => {
       const program = Parser.repeat(Parser.resumeAfter(stmt, skip))
       const result = Parser.parseRecoverable(program, "ab;12;cd;")
       expect(result.value).toEqual(Option.some([Option.some("ab"), Option.none(), Option.some("cd")]))
-      expect(result.errors.map((e) => e.offset)).toEqual([3])
+      expect(result.errors.map((error) => error.offset)).toEqual([3])
     })
 
     it("resumeAfter is inert outside parseRecoverable", () => {
@@ -791,8 +842,8 @@ describe("Parser", () => {
     it("retryAfter", () => {
       const word = Token.takeWhile(Token.range("a", "z"), { min: 1 })
       const junk = Token.takeWhile(Token.range("0", "9"), { min: 1 })
-      const p = Parser.retryAfter(word, junk)
-      const result = Parser.parseRecoverable(p, "12abc")
+      const parser = Parser.retryAfter(word, junk)
+      const result = Parser.parseRecoverable(parser, "12abc")
       expect(result.value).toEqual(Option.some("abc"))
       expect(result.errors).toHaveLength(1)
     })
@@ -803,25 +854,27 @@ describe("combinator", () => {
   // The doc comment's example, with its loop written as recursion
   const count = <A, B>(item: Parser.Parser<A>, sep: Parser.Parser<B>) =>
     Parser.combinator([item, sep], ([itemStep, sepStep]) => {
-      const more = (state: Input.State<string>, n: number): number | Input.Fail => {
+      const more = (state: Input.State<string>, total: number): number | Input.Fail => {
         const start = state.pos
         if (sepStep(state) === Input.Fail || itemStep(state) === Input.Fail) {
           if (state.mode !== "Backtrack") return Input.Fail
           state.rewind(start)
-          return n
+          return total
         }
-        return more(state, n + 1)
+        return more(state, total + 1)
       }
       return (state) => (itemStep(state) === Input.Fail ? Input.Fail : more(state, 1))
     })
 
   it("runs interpreted and compiled", () => {
-    const p = Parser.terminated(count(Ascii.digit1, Token.literal(",")), Parser.eof)
-    ;[p, Compiler.closure(Parser.named(p, "closure")), Compiler.jit(Parser.named(p, "jit"))].forEach((v) => {
-      expectSuccess(v, "1,22,333", 3)
-      expectSuccess(v, "7", 1)
-      expect(expectFailure(v, "").offset).toBe(0)
-      expect(expectFailure(v, "1,22,").offset).toBe(5)
-    })
+    const parser = Parser.terminated(count(Ascii.digit1, Token.literal(",")), Parser.eof)
+    ;[parser, Compiler.closure(Parser.named(parser, "closure")), Compiler.jit(Parser.named(parser, "jit"))].forEach(
+      (value) => {
+        expectSuccess(value, "1,22,333", 3)
+        expectSuccess(value, "7", 1)
+        expect(expectFailure(value, "").offset).toBe(0)
+        expect(expectFailure(value, "1,22,").offset).toBe(5)
+      }
+    )
   })
 })

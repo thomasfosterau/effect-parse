@@ -65,21 +65,21 @@ describe("ignore files", () => {
 
   it("reports malformed lines and keeps the rest", () => {
     const errors: Array<string> = []
-    const parsed = Ignore.parseIgnoreFile("/r", "[bad\nok\n", false, (m) => errors.push(m))
+    const parsed = Ignore.parseIgnoreFile("/r", "[bad\nok\n", false, (message) => errors.push(message))
     expect(errors.length).toBe(1)
     expect(parsed.rules.length).toBe(1)
   })
 
   it("reverses ! for overrides", () => {
-    const o = success(
+    const overrides = success(
       Ignore.overrides("/r", [
         { glob: "*.rs", caseInsensitive: false },
         { glob: "!test.rs", caseInsensitive: false }
       ])
     )
-    expect(o.hasWhitelist).toBe(true)
-    expect(Ignore.decide(o.set, "main.rs", false)).toBe("whitelist")
-    expect(Ignore.decide(o.set, "test.rs", false)).toBe("ignore")
+    expect(overrides.hasWhitelist).toBe(true)
+    expect(Ignore.decide(overrides.set, "main.rs", false)).toBe("whitelist")
+    expect(Ignore.decide(overrides.set, "test.rs", false)).toBe("ignore")
   })
 })
 
@@ -125,17 +125,17 @@ describe("command line", () => {
   const parse = (argv: ReadonlyArray<string>) => Cli.parseArgv(argv, Cli.defaults())
 
   it("clusters short flags and takes attached values", () => {
-    const a = parse(["-inA3", "-efoo", "-C", "2", "--", "-v"])
-    expect(a.caseMode).toBe("insensitive")
-    expect(a.lineNumber).toBe(true)
-    expect(a.afterContext).toBe(3)
-    expect(a.context).toBe(2)
-    expect(a.patterns).toEqual(["foo"])
-    expect(a.positional).toEqual(["-v"])
+    const args = parse(["-inA3", "-efoo", "-C", "2", "--", "-v"])
+    expect(args.caseMode).toBe("insensitive")
+    expect(args.lineNumber).toBe(true)
+    expect(args.afterContext).toBe(3)
+    expect(args.context).toBe(2)
+    expect(args.patterns).toEqual(["foo"])
+    expect(args.positional).toEqual(["-v"])
   })
 
   it("reads long flags, values and negations; later flags win", () => {
-    const a = parse([
+    const args = parse([
       "--max-count=5",
       "--sort",
       "path",
@@ -147,17 +147,17 @@ describe("command line", () => {
       "2",
       "--passthrough"
     ])
-    expect(a.maxCount).toBe(5)
-    expect(a.sort).toEqual({ by: "path", reverse: false })
-    expect(a.heading).toBe(false)
-    expect(a.mode).toBe("standard")
-    expect(a.maxDepth).toBe(2)
-    expect(a.passthru).toBe(true)
+    expect(args.maxCount).toBe(5)
+    expect(args.sort).toEqual({ by: "path", reverse: false })
+    expect(args.heading).toBe(false)
+    expect(args.mode).toBe("standard")
+    expect(args.maxDepth).toBe(2)
+    expect(args.passthru).toBe(true)
   })
 
   it("counts -u", () => {
-    const a = parse(["-uuu"])
-    expect([a.noIgnore, a.hidden, a.binary]).toEqual([true, true, true])
+    const args = parse(["-uuu"])
+    expect([args.noIgnore, args.hidden, args.binary]).toEqual([true, true, true])
   })
 
   it("rejects unknown flags and bad values", () => {

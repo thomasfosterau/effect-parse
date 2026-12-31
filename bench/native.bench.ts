@@ -22,9 +22,9 @@ import { at as arrayAt } from "../src/internal/array.ts"
 /** A deterministic PRNG (mulberry32), so every run parses the same documents. */
 const rng = (seed: number) => () => {
   seed = (seed + 0x6d2b79f5) | 0
-  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
-  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
-  return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  let product = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+  product = (product + Math.imul(product ^ (product >>> 7), 61 | product)) ^ product
+  return ((product ^ (product >>> 14)) >>> 0) / 4294967296
 }
 const random = rng(2026)
 const word = () => ["alpha", "beta", "gamma", "delta", "epsilon"][Math.floor(random() * 5)]
@@ -55,16 +55,18 @@ const docs: Array<Doc> = [
   },
   {
     name: "escaped strings, 1 MB",
-    text: JSON.stringify(Array.from({ length: 15000 }, (_, i) => `line ${i}\n\t"quoted" \\ back\u0001 é 😀 ${word()}`)),
+    text: JSON.stringify(
+      Array.from({ length: 15000 }, (_, index) => `line ${index}\n\t"quoted" \\ back\u0001 é 😀 ${word()}`)
+    ),
     batch: 1
   },
   {
     name: "deep nesting, 100 KB",
     text: JSON.stringify(
       Array.from({ length: 200 }, () => {
-        let v: Nested = 1
-        for (let d = 0; d < 100; d++) v = d % 2 === 0 ? [v, d] : { k: v }
-        return v
+        let nested: Nested = 1
+        for (let delta = 0; delta < 100; delta++) nested = delta % 2 === 0 ? [nested, delta] : { k: nested }
+        return nested
       })
     ),
     batch: 1
@@ -73,12 +75,12 @@ const docs: Array<Doc> = [
 
 const decoder = new TextDecoder()
 // One compiled copy of each grammar per compiler, since compilation is per parser
-const compiled = <P extends Parser.Parser.Any>(p: P, backend: "jit" | "wasm"): P =>
+const compiled = <P extends Parser.Parser.Any>(value: P, backend: "jit" | "wasm"): P =>
   // SAFETY: `named` and the compilers return the parser they are given, typed as it
   Compiler[backend](
     Parser.named(
-      p,
-      Option.getOrElse(p.name, () => "json")
+      value,
+      Option.getOrElse(value.name, () => "json")
     )
   ) as P
 const grammars = (backend: "jit" | "wasm") => ({
@@ -106,13 +108,19 @@ const casesFor = (doc: Doc): Array<Case> => {
   const nextText = (): string => arrayAt(texts, turn++ & 1)
   const nextBytes = (): Uint8Array => arrayAt(byteses, turn++ & 1)
   const compiledCases = (["jit", "wasm"] as const).flatMap((backend) => {
-    const g = byBackend[backend]
+    const byBackendEntry = byBackend[backend]
     return [
-      { name: `Token/Ascii, string (${backend})`, run: () => Parser.parseSync(g.tokenAscii, nextText()) },
-      { name: `Text.string, string (${backend})`, run: () => Parser.parseSync(g.textString, nextText()) },
-      { name: `Text.utf8, bytes (${backend})`, run: () => Parser.parseSync(g.textUtf8, nextBytes()) },
-      { name: `json-fast, Text.string, string (${backend})`, run: () => Parser.parseSync(g.fastString, nextText()) },
-      { name: `json-fast, Text.utf8, bytes (${backend})`, run: () => Parser.parseSync(g.fastUtf8, nextBytes()) }
+      { name: `Token/Ascii, string (${backend})`, run: () => Parser.parseSync(byBackendEntry.tokenAscii, nextText()) },
+      { name: `Text.string, string (${backend})`, run: () => Parser.parseSync(byBackendEntry.textString, nextText()) },
+      { name: `Text.utf8, bytes (${backend})`, run: () => Parser.parseSync(byBackendEntry.textUtf8, nextBytes()) },
+      {
+        name: `json-fast, Text.string, string (${backend})`,
+        run: () => Parser.parseSync(byBackendEntry.fastString, nextText())
+      },
+      {
+        name: `json-fast, Text.utf8, bytes (${backend})`,
+        run: () => Parser.parseSync(byBackendEntry.fastUtf8, nextBytes())
+      }
     ]
   })
   return [
@@ -124,7 +132,7 @@ const casesFor = (doc: Doc): Array<Case> => {
 
 const time = (doc: Doc, run: () => Json): number => {
   const start = performance.now()
-  for (let i = 0; i < doc.batch; i++) run()
+  for (let index = 0; index < doc.batch; index++) run()
   return (performance.now() - start) / doc.batch
 }
 
@@ -133,24 +141,24 @@ for (const doc of docs) {
   const cases = casesFor(doc)
   // Check the results before timing them
   const expected = JSON.stringify(JSON.parse(doc.text))
-  for (const c of cases) {
-    if (JSON.stringify(c.run()) !== expected) throw new Error(`${doc.name} / ${c.name}: wrong result`)
+  for (const current of cases) {
+    if (JSON.stringify(current.run()) !== expected) throw new Error(`${doc.name} / ${current.name}: wrong result`)
   }
   const best = cases.map(() => Infinity)
   for (let round = 0; round < 30; round++) {
-    cases.forEach((c, i) => {
-      best[i] = Math.min(arrayAt(best, i), time(doc, c.run))
+    cases.forEach((current, index) => {
+      best[index] = Math.min(arrayAt(best, index), time(doc, current.run))
     })
   }
   const mb = new TextEncoder().encode(doc.text).length / 1e6
   console.log(`${doc.name} (${mb >= 0.01 ? `${mb.toFixed(2)} MB` : `${(mb * 1000).toFixed(1)} KB`})`)
-  cases.forEach((c, i) => {
-    const ms = arrayAt(best, i)
+  cases.forEach((current, index) => {
+    const ms = arrayAt(best, index)
     // Compare each parser with the native parse of the same input kind
-    const native = arrayAt(best, c.name.includes("bytes") ? 1 : 0)
-    const ratio = i < 2 ? "" : `  ${(ms / native).toFixed(1)}x native`
+    const native = arrayAt(best, current.name.includes("bytes") ? 1 : 0)
+    const ratio = index < 2 ? "" : `  ${(ms / native).toFixed(1)}x native`
     const timing = ms < 0.1 ? `${(ms * 1000).toFixed(1).padStart(7)} µs` : `${ms.toFixed(2).padStart(7)} ms`
-    console.log(`  ${c.name.padEnd(39)} ${timing}  ${(mb / (ms / 1000)).toFixed(0).padStart(5)} MB/s${ratio}`)
+    console.log(`  ${current.name.padEnd(39)} ${timing}  ${(mb / (ms / 1000)).toFixed(0).padStart(5)} MB/s${ratio}`)
   })
   console.log()
 }

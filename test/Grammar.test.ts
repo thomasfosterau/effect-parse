@@ -1,11 +1,11 @@
-import * as Arr from "effect/Array"
+import * as Array from "effect/Array"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
-import * as P from "effect/Predicate"
-import * as R from "effect/Record"
+import * as Predicate from "effect/Predicate"
+import * as Record from "effect/Record"
 import * as Result from "effect/Result"
-import * as Str from "effect/String"
+import * as String from "effect/String"
 import { describe, expect, it } from "@effect/vitest"
 import * as Arithmetic from "../examples/arithmetic.js"
 import * as Http from "../examples/http.js"
@@ -23,12 +23,12 @@ import { allStrings } from "./generators.js"
 type Any = Parser.Parser<any, any, never, any>
 
 const lit = Token.literal
-const a = lit("a")
-const b = lit("b")
+const firstParser = lit("a")
+const secondParser = lit("b")
 
 /** The body of the start rule, in both notations. */
-const bodies = (p: Any): readonly [w3c: string, iso: string] => {
-  const named = Parser.named(Parser.seq(p), "p")
+const bodies = (parser: Any): readonly [w3c: string, iso: string] => {
+  const named = Parser.named(Parser.seq(parser), "p")
   const body = (text: string) =>
     text
       .split("\n")[0]
@@ -62,7 +62,7 @@ describe("Grammar.describe", () => {
     const digits = Ascii.digit1.pipe(Parser.named("digits"))
     const body = Parser.seq(digits, nested)
     const rule = Parser.rule("rule", () => body)
-    expect(Grammar.describe(Parser.preceded(Ascii.digit1, rule)).rules.map((r) => r.name)).toEqual([
+    expect(Grammar.describe(Parser.preceded(Ascii.digit1, rule)).rules.map((result) => result.name)).toEqual([
       "start",
       "rule",
       "digits",
@@ -95,7 +95,7 @@ describe("Grammar.describe", () => {
   it("calls a suspended parser what its label says, and keeps names apart", () => {
     const value: Parser.Parser<string> = Parser.terminated(
       Parser.alt(
-        a,
+        firstParser,
         Parser.taken(
           Parser.seq(
             lit("("),
@@ -106,14 +106,14 @@ describe("Grammar.describe", () => {
       ).pipe(Parser.expected("value")),
       Ascii.space0
     )
-    const other = b.pipe(Parser.named("value"))
+    const other = secondParser.pipe(Parser.named("value"))
     expect(Grammar.toEbnf(Parser.seq(other, value))).toBe(
       ["start   ::= value value_2", 'value   ::= "b"', 'value_2 ::= ("a" | "(" value_2 ")") [#x9#x20]*'].join("\n")
     )
   })
 
   it("follows a rule through its other names, and suspends that go nowhere", () => {
-    const rule = Parser.rule("a", () => a)
+    const rule = Parser.rule("a", () => firstParser)
     expect(Grammar.toEbnf(Parser.seq(rule, rule.pipe(Parser.named("b"))))).toBe(
       ["start ::= a b", 'a     ::= "a"', 'b     ::= "a"'].join("\n")
     )
@@ -121,26 +121,26 @@ describe("Grammar.describe", () => {
     expect(Grammar.toEbnf(loop)).toBe("start ::= /* never matches */")
     const one: Parser.Parser<string> = Parser.suspend(() => two)
     const two: Parser.Parser<string> = Parser.suspend(() => one)
-    expect(Grammar.toEbnf(Parser.seq(a, one))).toBe('start ::= "a" /* never matches */')
+    expect(Grammar.toEbnf(Parser.seq(firstParser, one))).toBe('start ::= "a" /* never matches */')
   })
 
   it("describes only part of a grammar that never ends", () => {
-    const endless = (): Parser.Parser<string> => Parser.seqWith([a, Parser.suspend(endless)], (x) => x)
+    const endless = (): Parser.Parser<string> => Parser.seqWith([firstParser, Parser.suspend(endless)], (text) => text)
     const { rules } = Grammar.describe(endless())
     expect(rules.length).toBe(1000)
     expect(Grammar.toEbnf(endless())).toContain("/* a rule beyond the size limit */")
   })
 
   it("finds the characters that a predicate accepts", () => {
-    const set = (p: Any) => bodies(p)[0]
-    expect(set(Token.oneOf((c: string) => c === '"' || c < " "))).toBe('[#x0-#x1F"]')
-    expect(set(Token.oneOf<Uint8Array>((c) => c === 0x20 || c > 0x7f))).toBe("[^#x0-#x1F!-#x7F]")
-    expect(set(Text.string.takeWhile((c: string) => c !== "a", { min: 1 }))).toBe("[^a]+")
+    const set = (parser: Any) => bodies(parser)[0]
+    expect(set(Token.oneOf((character: string) => character === '"' || character < " "))).toBe('[#x0-#x1F"]')
+    expect(set(Token.oneOf<Uint8Array>((code) => code === 0x20 || code > 0x7f))).toBe("[^#x0-#x1F!-#x7F]")
+    expect(set(Text.string.takeWhile((character: string) => character !== "a", { min: 1 }))).toBe("[^a]+")
     // Bytes and characters disagree on what is below 32, and neither kind of token has a `kind`
-    const control = (c: number) => c < 32
+    const control = (code: number) => code < 32
     expect(set(Token.oneOf<Uint8Array>(control))).toBe("/* control */")
     expect(Grammar.toEbnf(Arithmetic.tokens)).toContain("/* OpenParen */")
-    expect(set(Token.oneOf((c: string) => Str.isNonEmpty(c.normalize())))).toMatch(/^\/\*/)
+    expect(set(Token.oneOf((character: string) => String.isNonEmpty(character.normalize())))).toMatch(/^\/\*/)
     // Unicode properties have too many ranges to list
     expect(set(Text.string.oneOf(Text.isLetter))).toBe("/* isLetter */")
   })
@@ -160,7 +160,7 @@ describe("Grammar.toEbnf", () => {
   const cases: ReadonlyArray<readonly [name: string, parser: Any, w3c: string, iso: string]> = [
     // Constants
     ["make", make, "/* custom */", "? custom ?"],
-    ["gen", Parser.gen(function* () { return yield* a }), "/* gen */", "? gen ?"], // prettier-ignore
+    ["gen", Parser.gen(function* () { return yield* firstParser }), "/* gen */", "? gen ?"], // prettier-ignore
     ["succeed", Parser.succeed(1), "/* nothing */", "? nothing ?"],
     ["sync", Parser.sync(() => 1), "/* nothing */", "? nothing ?"],
     ["location", Parser.location, "/* nothing */", "? nothing ?"],
@@ -189,56 +189,91 @@ describe("Grammar.toEbnf", () => {
     ["bom", Text.string.bom, "#xFEFF?", "[? U+FEFF ?]"],
     ["escaped", Ascii.takeEscaped(Ascii.alpha1, "\\", Token.oneOf("n")), '([A-Za-z] | "\\" "n")*', '{? [A-Za-z] ? | "\\", "n"}'], // prettier-ignore
     // Functions of the output
-    ["map", Parser.map(a, () => 1), '"a"', '"a"'],
-    ["tryMap", Parser.tryMap(a, Result.succeed), '"a"', '"a"'],
-    ["filter", Parser.filter(a, () => true), '"a" /* only some */', '"a", ? only some ?'],
-    ["filter named", Parser.filter(a, Boolean), '"a" /* only Boolean */', '"a", ? only Boolean ?'],
-    ["filter labelled", Parser.expected(Parser.filter(a, Boolean), "x"), '"a" /* only x */', '"a", ? only x ?'],
-    ["filterMap", Parser.filterMap(a, () => Option.none()), '"a" /* only some */', '"a", ? only some ?'],
-    ["flatMap", Parser.flatMap(a, () => b), '"a" /* not described */', '"a", ? not described ?'],
+    ["map", Parser.map(firstParser, () => 1), '"a"', '"a"'],
+    ["tryMap", Parser.tryMap(firstParser, Result.succeed), '"a"', '"a"'],
+    ["filter", Parser.filter(firstParser, () => true), '"a" /* only some */', '"a", ? only some ?'],
+    ["filter named", Parser.filter(firstParser, Boolean), '"a" /* only Boolean */', '"a", ? only Boolean ?'],
+    [
+      "filter labelled",
+      Parser.expected(Parser.filter(firstParser, Boolean), "x"),
+      '"a" /* only x */',
+      '"a", ? only x ?'
+    ],
+    ["filterMap", Parser.filterMap(firstParser, () => Option.none()), '"a" /* only some */', '"a", ? only some ?'],
+    ["flatMap", Parser.flatMap(firstParser, () => secondParser), '"a" /* not described */', '"a", ? not described ?'],
     // One parser inside, unchanged
-    ["taken and errors", a.pipe(Parser.taken, Parser.cut, Parser.quiet, Parser.context("x"), Parser.span), '"a"', '"a"'], // prettier-ignore
-    ["trace", Parser.trace(a, "x"), '"a"', '"a"'],
-    ["withFastPath", Parser.withFastPath(a, () => Parser.Defer), '"a"', '"a"'],
-    ["resumeAfter", Parser.resumeAfter(a, b), '"a"', '"a"'],
-    ["Syntax.token", Syntax.token(a), '"a"', '"a"'],
+    ["taken and errors", firstParser.pipe(Parser.taken, Parser.cut, Parser.quiet, Parser.context("x"), Parser.span), '"a"', '"a"'], // prettier-ignore
+    ["trace", Parser.trace(firstParser, "x"), '"a"', '"a"'],
+    ["withFastPath", Parser.withFastPath(firstParser, () => Parser.Defer), '"a"', '"a"'],
+    ["resumeAfter", Parser.resumeAfter(firstParser, secondParser), '"a"', '"a"'],
+    ["Syntax.token", Syntax.token(firstParser), '"a"', '"a"'],
     // Control
-    ["opt", Parser.opt(Parser.seq(a, b)), '("a" "b")?', '["a", "b"]'],
+    ["opt", Parser.opt(Parser.seq(firstParser, secondParser)), '("a" "b")?', '["a", "b"]'],
     ["opt of a repetition", Parser.opt(Ascii.digit1), "[0-9]*", "{? [0-9] ?}"],
-    ["peek", Parser.peek(a), '/* followed by "a" */', '? followed by "a" ?'],
-    ["not", Parser.not(a), '/* not followed by "a" */', '? not followed by "a" ?'],
+    ["peek", Parser.peek(firstParser), '/* followed by "a" */', '? followed by "a" ?'],
+    ["not", Parser.not(firstParser), '/* not followed by "a" */', '? not followed by "a" ?'],
     // Sequencing and choice
-    ["seq", Parser.seq(a, Parser.seq(b, a), Parser.empty), '"a" "b" "a"', '"a", "b", "a"'],
-    ["struct", Parser.struct({ a, b }), '"a" "b"', '"a", "b"'],
-    ["zipWith", Parser.zipWith(a, b, () => 1), '"a" "b"', '"a", "b"'],
-    ["alt", Parser.seq(a, Parser.alt(a, b)), '"a" ("a" | "b")', '"a", ("a" | "b")'],
-    ["alt with nothing", Parser.alt(a, b, Parser.empty), '("a" | "b")?', '["a" | "b"]'],
-    ["permutation", Parser.permutation(a, b), '/* permutation, of: "a"; "b" */', '? permutation, of: "a"; "b" ?'],
+    [
+      "seq",
+      Parser.seq(firstParser, Parser.seq(secondParser, firstParser), Parser.empty),
+      '"a" "b" "a"',
+      '"a", "b", "a"'
+    ],
+    ["struct", Parser.struct({ a: firstParser, b: secondParser }), '"a" "b"', '"a", "b"'],
+    ["zipWith", Parser.zipWith(firstParser, secondParser, () => 1), '"a" "b"', '"a", "b"'],
+    ["alt", Parser.seq(firstParser, Parser.alt(firstParser, secondParser)), '"a" ("a" | "b")', '"a", ("a" | "b")'],
+    ["alt with nothing", Parser.alt(firstParser, secondParser, Parser.empty), '("a" | "b")?', '["a" | "b"]'],
+    [
+      "permutation",
+      Parser.permutation(firstParser, secondParser),
+      '/* permutation, of: "a"; "b" */',
+      '? permutation, of: "a"; "b" ?'
+    ],
     // Dispatch: on the text read, on a byte, on a peek, on another value, on a function
-    ["dispatch", Parser.dispatch(Token.any, { x: a, 1: b }, Parser.eof), '"1" "b" | "x" "a" | [#x0-#x10FFFF] /* end of input */', '"1", "b" | "x", "a" | ? any token ?, ? end of input ?'], // prettier-ignore
-    ["dispatch on a word", Parser.dispatch(Ascii.alpha1, { if: a }), '"if" "a"', '"if", "a"'],
+    ["dispatch", Parser.dispatch(Token.any, { x: firstParser, 1: secondParser }, Parser.eof), '"1" "b" | "x" "a" | [#x0-#x10FFFF] /* end of input */', '"1", "b" | "x", "a" | ? any token ?, ? end of input ?'], // prettier-ignore
+    ["dispatch on a word", Parser.dispatch(Ascii.alpha1, { if: firstParser }), '"if" "a"', '"if", "a"'],
     ["dispatch on a byte", Parser.dispatch(Binary.u8, { 65: Binary.u8 }), '"A" [#x0-#x10FFFF]', '"A", ? any token ?'],
-    ["dispatch on a digit or byte", Parser.dispatch(Token.any, { 1: a, 2: b }), '[#x0-#x10FFFF] ("a" | "b")', '? any token ?, ("a" | "b")'], // prettier-ignore
-    ["dispatch on a peek", Parser.dispatch(Parser.peek(Token.any), { a, b }), '"a" | "b"', '"a" | "b"'],
-    ["dispatch on a value", Parser.dispatch(Parser.as(a, "x"), { x: b }), '"a" "b"', '"a", "b"'],
-    ["dispatch on a function", Parser.dispatch(a, () => b), '"a" /* not described */', '"a", ? not described ?'],
+    ["dispatch on a digit or byte", Parser.dispatch(Token.any, { 1: firstParser, 2: secondParser }), '[#x0-#x10FFFF] ("a" | "b")', '? any token ?, ("a" | "b")'], // prettier-ignore
+    [
+      "dispatch on a peek",
+      Parser.dispatch(Parser.peek(Token.any), { a: firstParser, b: secondParser }),
+      '"a" | "b"',
+      '"a" | "b"'
+    ],
+    ["dispatch on a value", Parser.dispatch(Parser.as(firstParser, "x"), { x: secondParser }), '"a" "b"', '"a", "b"'],
+    [
+      "dispatch on a function",
+      Parser.dispatch(firstParser, () => secondParser),
+      '"a" /* not described */',
+      '"a", ? not described ?'
+    ],
     // Repetition
-    ["repeat", Parser.repeat(a), '"a"*', '{"a"}'],
-    ["repeat 2", Parser.repeat(a, 2), '"a" "a"', '2 * "a"'],
-    ["repeat 2..", Parser.repeat(a, { min: 2 }), '"a" "a" "a"*', '2 * "a", {"a"}'],
-    ["repeat 1..3", Parser.repeat(a, { min: 1, max: 3 }), '"a" ("a" "a"?)?', '"a", 2 * ["a"]'],
-    ["repeat 100", Parser.repeat(a, 100), '"a"+ /* 100 times */', '100 * "a"'],
-    ["repeat ..100", Parser.repeat(a, { max: 100 }), '"a"* /* 0 to 100 times */', '100 * ["a"]'],
-    ["repeat 0", Parser.repeat(a, 0), "/* nothing */", "? nothing ?"],
-    ["fold", Parser.fold(a, { init: () => 0, f: (n) => n + 1 }), '"a"*', '{"a"}'],
-    ["repeatTill", Parser.repeatTill(a, b), '"a"* "b"', '{"a"}, "b"'],
-    ["separated", Parser.separated(a, b), '("a" ("b" "a")*)?', '["a", {"b", "a"}]'],
-    ["separated 1", Parser.separated(a, b, 1), '"a"', '"a"'],
-    ["separated 2..", Parser.separated(a, b, { min: 2 }), '"a" ("b" "a")+', '"a", "b", "a", {"b", "a"}'],
-    ["separatedFoldl1", Parser.separatedFoldl1(a, b, (l) => l), '"a" ("b" "a")*', '"a", {"b", "a"}'],
+    ["repeat", Parser.repeat(firstParser), '"a"*', '{"a"}'],
+    ["repeat 2", Parser.repeat(firstParser, 2), '"a" "a"', '2 * "a"'],
+    ["repeat 2..", Parser.repeat(firstParser, { min: 2 }), '"a" "a" "a"*', '2 * "a", {"a"}'],
+    ["repeat 1..3", Parser.repeat(firstParser, { min: 1, max: 3 }), '"a" ("a" "a"?)?', '"a", 2 * ["a"]'],
+    ["repeat 100", Parser.repeat(firstParser, 100), '"a"+ /* 100 times */', '100 * "a"'],
+    ["repeat ..100", Parser.repeat(firstParser, { max: 100 }), '"a"* /* 0 to 100 times */', '100 * ["a"]'],
+    ["repeat 0", Parser.repeat(firstParser, 0), "/* nothing */", "? nothing ?"],
+    ["fold", Parser.fold(firstParser, { init: () => 0, f: (count) => count + 1 }), '"a"*', '{"a"}'],
+    ["repeatTill", Parser.repeatTill(firstParser, secondParser), '"a"* "b"', '{"a"}, "b"'],
+    ["separated", Parser.separated(firstParser, secondParser), '("a" ("b" "a")*)?', '["a", {"b", "a"}]'],
+    ["separated 1", Parser.separated(firstParser, secondParser, 1), '"a"', '"a"'],
+    [
+      "separated 2..",
+      Parser.separated(firstParser, secondParser, { min: 2 }),
+      '"a" ("b" "a")+',
+      '"a", "b", "a", {"b", "a"}'
+    ],
+    [
+      "separatedFoldl1",
+      Parser.separatedFoldl1(firstParser, secondParser, (line) => line),
+      '"a" ("b" "a")*',
+      '"a", {"b", "a"}'
+    ],
     // Expressions
-    ["Expression.make", Expression.make({ operand: Ascii.digit1, operators: [Expression.prefix(lit("-"), 3, (_, x: string) => x), Expression.postfix(lit("!"), 4, (x: string) => x), Expression.infixLeft(lit("+"), 1, (l: string) => l), Expression.infixLeft(lit("*"), 2, (l: string) => l)] }), '"-"* [0-9]+ "!"* (("+" | "*") "-"* [0-9]+ "!"*)*', '{"-"}, ? [0-9] ?, {? [0-9] ?}, {"!"}, {("+" | "*"), {"-"}, ? [0-9] ?, {? [0-9] ?}, {"!"}}'], // prettier-ignore
-    ["Expression.make, no operators", Expression.make({ operand: a, operators: [] }), '"a"', '"a"']
+    ["Expression.make", Expression.make({ operand: Ascii.digit1, operators: [Expression.prefix(lit("-"), 3, (_, text: string) => text), Expression.postfix(lit("!"), 4, (text: string) => text), Expression.infixLeft(lit("+"), 1, (line: string) => line), Expression.infixLeft(lit("*"), 2, (line: string) => line)] }), '"-"* [0-9]+ "!"* (("+" | "*") "-"* [0-9]+ "!"*)*', '{"-"}, ? [0-9] ?, {? [0-9] ?}, {"!"}, {("+" | "*"), {"-"}, ? [0-9] ?, {? [0-9] ?}, {"!"}}'], // prettier-ignore
+    ["Expression.make, no operators", Expression.make({ operand: firstParser, operators: [] }), '"a"', '"a"']
   ]
 
   it.each(cases)("writes %s", (_, parser, w3c, iso) => {
@@ -246,9 +281,14 @@ describe("Grammar.toEbnf", () => {
   })
 
   it("makes names that the notation allows, and keeps them apart", () => {
-    const p = Parser.seq(Parser.named(a, "a b"), Parser.named(b, "a-b"), Parser.named(b, "a_b"), Parser.named(b, "1"))
-    expect(Grammar.toEbnf(p).split("\n")[0]).toBe("start ::= a_b a-b a_b_2 _1")
-    expect(Grammar.toEbnf(p, { dialect: "iso" }).split("\n")[0]).toBe("start  = a b, a b 2, a b 3, rule 1 ;")
+    const parser = Parser.seq(
+      Parser.named(firstParser, "a b"),
+      Parser.named(secondParser, "a-b"),
+      Parser.named(secondParser, "a_b"),
+      Parser.named(secondParser, "1")
+    )
+    expect(Grammar.toEbnf(parser).split("\n")[0]).toBe("start ::= a_b a-b a_b_2 _1")
+    expect(Grammar.toEbnf(parser, { dialect: "iso" }).split("\n")[0]).toBe("start  = a b, a b 2, a b 3, rule 1 ;")
   })
 })
 
@@ -260,26 +300,26 @@ describe("Grammar.toRailroad", () => {
   })
 
   it("lays out every kind of term", () => {
-    const term = (p: Any) => Grammar.toRailroad(p).rules[0]?.diagram
-    const [skip, x, y] = [{ type: "Skip" }, { type: "Terminal", text: "a" }, { type: "Terminal", text: "b" }]
+    const term = (parser: Any) => Grammar.toRailroad(parser).rules[0]?.diagram
+    const [skip, item, other] = [{ type: "Skip" }, { type: "Terminal", text: "a" }, { type: "Terminal", text: "b" }]
     const comment = (text: string) => ({ type: "Comment", text })
     expect(term(Parser.empty)).toEqual(skip)
     expect(term(Parser.reject)).toEqual(comment("never matches"))
     expect(term(Parser.eof)).toEqual(comment("end of input"))
     expect(term(lit(" "))).toEqual({ type: "Terminal", text: '" "' })
-    expect(term(Parser.repeat(a, { min: 1 }))).toEqual({ type: "OneOrMore", item: x, separator: skip })
-    expect(term(Parser.separated(a, b))).toEqual({ type: "ZeroOrMore", item: x, separator: y })
-    expect(term(Parser.separated(a, b, { max: 3 }))).toEqual({
+    expect(term(Parser.repeat(firstParser, { min: 1 }))).toEqual({ type: "OneOrMore", item, separator: skip })
+    expect(term(Parser.separated(firstParser, secondParser))).toEqual({ type: "ZeroOrMore", item, separator: other })
+    expect(term(Parser.separated(firstParser, secondParser, { max: 3 }))).toEqual({
       type: "Optional",
-      item: { type: "OneOrMore", item: x, separator: { type: "Sequence", items: [y, comment("1 to 3 times")] } }
+      item: { type: "OneOrMore", item, separator: { type: "Sequence", items: [other, comment("1 to 3 times")] } }
     })
     const everything = Parser.seq(
-      Parser.alt(a, b),
-      Parser.opt(Parser.named(a, "n")),
-      Parser.repeat(a),
-      Parser.filter(a, Boolean),
+      Parser.alt(firstParser, secondParser),
+      Parser.opt(Parser.named(firstParser, "n")),
+      Parser.repeat(firstParser),
+      Parser.filter(firstParser, Boolean),
       Token.oneOf("xy"),
-      Parser.not(a)
+      Parser.not(firstParser)
     )
     expect(term(Parser.not(everything))).toEqual(
       comment('not followed by "a" or "b" optional n "a" (0 or more times) "a" (only Boolean) [xy] not followed by "a"')
@@ -287,7 +327,7 @@ describe("Grammar.toRailroad", () => {
     expect(
       term(
         Parser.permutation(
-          a,
+          firstParser,
           Parser.make(() => 1)
         )
       )
@@ -297,17 +337,19 @@ describe("Grammar.toRailroad", () => {
 
 describe("Grammar.lint", () => {
   it("reports nothing on the bundled examples", () => {
-    R.toEntries<string, Any>(examples).forEach(([name, p]) => expect(Grammar.lint(p), name).toEqual([]))
+    Record.toEntries<string, Any>(examples).forEach(([name, parser]) => expect(Grammar.lint(parser), name).toEqual([]))
     expect(Grammar.lint(Sexpr.program)).toEqual([])
-    ;[Ascii.float, Ascii.decInt, Text.utf8.float, Ascii.lineEnding].forEach((p: Any) =>
-      expect(Grammar.lint(p)).toEqual([])
+    ;[Ascii.float, Ascii.decInt, Text.utf8.float, Ascii.lineEnding].forEach((parser: Any) =>
+      expect(Grammar.lint(parser)).toEqual([])
     )
   })
 
   /** The alternatives shadowed in an `alt` of `parsers`, but not in an `alt` inside one. */
   const shadowed = (...parsers: ReadonlyArray<Any>) =>
-    Grammar.lint(Parser.alt(...parsers.map((p) => Parser.named(p, "inner"))).pipe(Parser.named("outer"))).flatMap((l) =>
-      P.isTagged(l, "ShadowedAlternative") && l.rule === "outer" ? [[l.index, l.by]] : []
+    Grammar.lint(
+      Parser.alt(...parsers.map((parser) => Parser.named(parser, "inner"))).pipe(Parser.named("outer"))
+    ).flatMap((lint) =>
+      Predicate.isTagged(lint, "ShadowedAlternative") && lint.rule === "outer" ? [[lint.index, lint.by]] : []
     )
 
   it("finds alternatives shadowed by an earlier one", () => {
@@ -315,14 +357,14 @@ describe("Grammar.lint", () => {
       { _tag: "ShadowedAlternative", rule: "op", index: 1, by: 0 }
     ])
     expect(shadowed(lit("=="), lit("="))).toEqual([])
-    expect(shadowed(a, b, lit("ab"), lit("ba"))).toEqual([
+    expect(shadowed(firstParser, secondParser, lit("ab"), lit("ba"))).toEqual([
       [2, 0],
       [3, 1]
     ])
     // The tokens of an earlier set, a run that needs only its first, and one that can't fail
     expect(shadowed(Ascii.digit1, lit("0x"))).toEqual([[1, 0]])
     expect(shadowed(Ascii.caseless("in"), lit("Int"))).toEqual([[1, 0]])
-    expect(shadowed(Parser.opt(a), b)).toEqual([[1, 0]])
+    expect(shadowed(Parser.opt(firstParser), secondParser)).toEqual([[1, 0]])
     expect(
       shadowed(
         Ascii.digit0,
@@ -332,37 +374,37 @@ describe("Grammar.lint", () => {
     expect(shadowed(lit([1]), lit([1, 2]), lit([2]))).toEqual([[1, 0]])
     // Through rules and an `alt` whose every branch is covered
     const word = Parser.rule("word", () => Ascii.alpha1)
-    expect(shadowed(word, Parser.alt(a, lit("bc")))).toEqual([[1, 0]])
-    expect(shadowed(a, Parser.alt(a, b))).toEqual([])
+    expect(shadowed(word, Parser.alt(firstParser, lit("bc")))).toEqual([[1, 0]])
+    expect(shadowed(firstParser, Parser.alt(firstParser, secondParser))).toEqual([])
   })
 
   it("leaves alone what an earlier alternative may still reject", () => {
-    expect(shadowed(Parser.filter(a, Boolean), lit("ab"))).toEqual([])
-    expect(shadowed(Parser.terminated(a, Parser.not(b)), lit("ab"))).toEqual([])
+    expect(shadowed(Parser.filter(firstParser, Boolean), lit("ab"))).toEqual([])
+    expect(shadowed(Parser.terminated(firstParser, Parser.not(secondParser)), lit("ab"))).toEqual([])
     expect(
       shadowed(
-        Parser.flatMap(a, () => b),
+        Parser.flatMap(firstParser, () => secondParser),
         lit("ac")
       )
     ).toEqual([])
     expect(
       shadowed(
         Parser.make(() => 1),
-        a
+        firstParser
       )
     ).toEqual([])
     expect(
       shadowed(
-        Token.oneOf<ReadonlyArray<{ readonly kind: string }>>((t) => t.kind === "x"),
+        Token.oneOf<ReadonlyArray<{ readonly kind: string }>>((target) => target.kind === "x"),
         Token.any
       )
     ).toEqual([])
   })
 
   it("is right about every pair of these parsers", () => {
-    const c = lit("c")
+    const parser = lit("c")
     const pool: ReadonlyArray<Any> = [
-      a,
+      firstParser,
       lit("ab"),
       Token.oneOf("ab"),
       Token.noneOf("a"),
@@ -372,58 +414,60 @@ describe("Grammar.lint", () => {
       Token.takeWhile("a", { min: 1, max: 2 }),
       Token.takeWhile("a", 2),
       Token.rest,
-      Parser.seq(Parser.opt(a), Token.any),
-      Parser.seq(Parser.alt(a, lit("ab")), c),
-      Parser.seq(Parser.alt(lit("ab"), a), Parser.opt(c)),
-      Parser.seq(Token.takeWhile("a", { min: 1 }), b),
-      Parser.seq(a, Parser.repeat(b)),
+      Parser.seq(Parser.opt(firstParser), Token.any),
+      Parser.seq(Parser.alt(firstParser, lit("ab")), parser),
+      Parser.seq(Parser.alt(lit("ab"), firstParser), Parser.opt(parser)),
+      Parser.seq(Token.takeWhile("a", { min: 1 }), secondParser),
+      Parser.seq(firstParser, Parser.repeat(secondParser)),
       Parser.repeat(lit("ab"), { min: 1 }),
-      Parser.repeat(a, 2),
-      Parser.separated(a, b, { min: 1 }),
-      Parser.separated(a, b, { min: 2 }),
-      Parser.separatedFoldl1(Token.oneOf("ac"), b, (l) => l),
-      Parser.repeatTill(a, b),
-      Parser.dispatch(Token.any, { a: b, b: Parser.empty }),
-      Parser.seq(Parser.peek(a), Token.any),
-      Parser.seq(Parser.not(a), Token.any),
-      Parser.seq(a, Parser.eof),
-      Parser.backtrack(Parser.seq(Parser.opt(Parser.cut(lit("ab"))), a)),
-      Parser.backtrack(Parser.opt(Parser.seq(a, Parser.cut(b)))),
-      Ascii.takeEscaped(a, "b", c)
+      Parser.repeat(firstParser, 2),
+      Parser.separated(firstParser, secondParser, { min: 1 }),
+      Parser.separated(firstParser, secondParser, { min: 2 }),
+      Parser.separatedFoldl1(Token.oneOf("ac"), secondParser, (line) => line),
+      Parser.repeatTill(firstParser, secondParser),
+      Parser.dispatch(Token.any, { a: secondParser, b: Parser.empty }),
+      Parser.seq(Parser.peek(firstParser), Token.any),
+      Parser.seq(Parser.not(firstParser), Token.any),
+      Parser.seq(firstParser, Parser.eof),
+      Parser.backtrack(Parser.seq(Parser.opt(Parser.cut(lit("ab"))), firstParser)),
+      Parser.backtrack(Parser.opt(Parser.seq(firstParser, Parser.cut(secondParser)))),
+      Ascii.takeEscaped(firstParser, "b", parser)
     ]
     const inputs = allStrings(["a", "b", "c"], 4)
-    const matches = pool.map((p) => inputs.map((s) => Result.isSuccess(Parser.parsePeek(p, s))))
-    const pairs = pool.flatMap((first, i) =>
-      pool.flatMap((second, j) => (Arr.isArrayEmpty(shadowed(first, second)) ? [] : [[i, j] as const]))
+    const matches = pool.map((part) => inputs.map((input) => Result.isSuccess(Parser.parsePeek(part, input))))
+    const pairs = pool.flatMap((first, index) =>
+      pool.flatMap((second, innerIndex) =>
+        Array.isArrayEmpty(shadowed(first, second)) ? [] : [[index, innerIndex] as const]
+      )
     )
-    const wrong = pairs.flatMap(([i, j]) =>
+    const wrong = pairs.flatMap(([index, innerIndex]) =>
       inputs
-        .filter((_, k) => matches[j]?.[k] === true && matches[i]?.[k] !== true)
-        .map((s) => `${i} before ${j} on ${s}`)
+        .filter((_, position) => matches[innerIndex]?.[position] === true && matches[index]?.[position] !== true)
+        .map((input) => `${index} before ${innerIndex} on ${input}`)
     )
     expect(wrong).toEqual([])
     expect(pairs.length).toBeGreaterThan(50)
   })
 
-  const stalls = (p: Any) => Grammar.lint(Parser.named(p, "p")).filter(P.isTagged("NullableRepeat"))
+  const stalls = (parser: Any) => Grammar.lint(Parser.named(parser, "p")).filter(Predicate.isTagged("NullableRepeat"))
   const stalled = [{ _tag: "NullableRepeat", rule: "p" }]
 
   it("finds repetitions of what can match nothing", () => {
     expect(stalls(Parser.repeat(Ascii.digit0))).toEqual(stalled)
-    expect(stalls(Parser.repeat(Parser.alt(a, Parser.eof)))).toEqual(stalled)
-    expect(stalls(Parser.repeatTill(Parser.opt(a), b))).toEqual(stalled)
-    expect(stalls(Parser.separated(a, Ascii.space0))).toEqual(stalled)
-    expect(stalls(Parser.separatedFoldl1(a, Ascii.space0, (l) => l))).toEqual(stalled)
-    expect(stalls(Ascii.takeEscaped(Ascii.alpha0, "\\", a))).toEqual(stalled)
+    expect(stalls(Parser.repeat(Parser.alt(firstParser, Parser.eof)))).toEqual(stalled)
+    expect(stalls(Parser.repeatTill(Parser.opt(firstParser), secondParser))).toEqual(stalled)
+    expect(stalls(Parser.separated(firstParser, Ascii.space0))).toEqual(stalled)
+    expect(stalls(Parser.separatedFoldl1(firstParser, Ascii.space0, (line) => line))).toEqual(stalled)
+    expect(stalls(Ascii.takeEscaped(Ascii.alpha0, "\\", firstParser))).toEqual(stalled)
   })
 
   it("leaves alone repetitions that make progress, or may", () => {
     expect(stalls(Parser.repeat(Ascii.digit1))).toEqual([])
     expect(stalls(Parser.separated(Ascii.digit0, lit(",")))).toEqual([])
-    expect(stalls(Parser.separated(a, Ascii.space0, 1))).toEqual([])
-    expect(stalls(Parser.repeat(Parser.filter(Ascii.digit0, Str.isNonEmpty)))).toEqual([])
+    expect(stalls(Parser.separated(firstParser, Ascii.space0, 1))).toEqual([])
+    expect(stalls(Parser.repeat(Parser.filter(Ascii.digit0, String.isNonEmpty)))).toEqual([])
     expect(stalls(Parser.repeat(Parser.make(() => 1)))).toEqual([])
-    expect(stalls(Ascii.escaped(Ascii.alpha0, "\\", a))).toEqual([])
+    expect(stalls(Ascii.escaped(Ascii.alpha0, "\\", firstParser))).toEqual([])
   })
 
   it("finds left recursion that no rule stops", () => {
@@ -437,7 +481,7 @@ describe("Grammar.lint", () => {
       Parser.alt(Parser.taken(Parser.seq(inner, lit("-"))), Ascii.digit1)
     )
     const inner: Parser.Parser<string> = Parser.suspend(() => named)
-    const named = Parser.taken(Parser.seq(rule, a)).pipe(Parser.named("inner"))
+    const named = Parser.taken(Parser.seq(rule, firstParser)).pipe(Parser.named("inner"))
     expect(Grammar.lint(rule)).toEqual([])
     expect(Parser.leftRecursion(rule).length).toBeGreaterThan(0)
   })
@@ -446,12 +490,12 @@ describe("Grammar.lint", () => {
     const list: Parser.Parser<string> = Parser.taken(
       Parser.seq(lit("("), Parser.repeat(Parser.suspend(() => list)), lit(")"))
     )
-    const outer = Parser.named(Parser.seq(a, list), "outer")
+    const outer = Parser.named(Parser.seq(firstParser, list), "outer")
     expect(Grammar.lint(outer)).toEqual([{ _tag: "UnnamedRule", path: ["outer", "rule"] }])
     const labelled: Parser.Parser<string> = Parser.taken(
       Parser.seq(lit("("), Parser.repeat(Parser.suspend(() => labelled)), lit(")"))
     ).pipe(Parser.context("list"))
-    expect(Grammar.lint(Parser.seq(a, labelled))).toEqual([])
+    expect(Grammar.lint(Parser.seq(firstParser, labelled))).toEqual([])
   })
 
   it.effect("agrees with what running the parsers does", () =>

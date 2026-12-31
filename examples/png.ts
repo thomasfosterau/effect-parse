@@ -2,7 +2,7 @@
  * PNG chunks, read and written with one codec: each is a length, a type, its
  * data, and a checksum of the type and data.
  */
-import * as Arr from "effect/Array"
+import * as Array from "effect/Array"
 import * as Result from "effect/Result"
 
 import { BinaryCodec as C, Encoding, Parser, Token } from "@thomasfosterau/effect-parse"
@@ -22,7 +22,7 @@ const Chunk = C.struct({ type: chunkType, data: C.rest })
 export type Chunk = C.BinaryCodec.Type<typeof Chunk>
 
 // PNG's length counts the data alone, not the four bytes of the type before it
-const chunkLength = C.beU32.pipe(C.transform({ decode: (n) => n + 4, encode: (n: number) => n - 4 }))
+const chunkLength = C.beU32.pipe(C.transform({ decode: (count) => count + 4, encode: (count: number) => count - 4 }))
 
 const CheckedChunk = C.struct({ chunk: C.lengthPrefixed(chunkLength, Chunk), crc: C.beU32 })
 
@@ -37,8 +37,8 @@ export const Header = C.struct({
   interlace: C.u8
 })
 
-const crcTable = Arr.makeBy(256, (byte) =>
-  Arr.reduce(Arr.range(1, 8), byte, (c) => ((c & 1) === 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1))
+const crcTable = Array.makeBy(256, (byte) =>
+  Array.reduce(Array.range(1, 8), byte, (total) => ((total & 1) === 1 ? 0xedb88320 ^ (total >>> 1) : total >>> 1))
 )
 
 const crc32 = (bytes: Uint8Array): number =>

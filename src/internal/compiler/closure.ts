@@ -7,7 +7,7 @@
  * Policy. Parsers that can't be compiled run their own (interpreted) steps
  * on the same state.
  */
-import * as P from "effect/Predicate"
+import * as Predicate from "effect/Predicate"
 import type { Encoding } from "../../Encoding.js"
 import type { ErrMode, Input, State } from "../../Input.js"
 import { Fail } from "../../Input.js"
@@ -56,14 +56,16 @@ const INC: ErrMode = "Incomplete"
 const Margin = 4
 
 /** The key a scan's interpreted step saves its streaming checkpoints under (see `internal/resume.ts`), if any. */
-export const scanKey = (p: ParserLike): Key | undefined => {
-  const node = nodeOf(p)
-  return P.isTagged(node, "TakeWhile") || P.isTagged(node, "TakeUntil") || P.isTagged(node, "TakeUntilAny")
+export const scanKey = (parserLike: ParserLike): Key | undefined => {
+  const node = nodeOf(parserLike)
+  return Predicate.isTagged(node, "TakeWhile") ||
+    Predicate.isTagged(node, "TakeUntil") ||
+    Predicate.isTagged(node, "TakeUntilAny")
     ? node.key
     : undefined
 }
 
-const lowerAscii = (c: number): number => (c >= 65 && c <= 90 ? c + 32 : c)
+const lowerAscii = (code: number): number => (code >= 65 && code <= 90 ? code + 32 : code)
 
 interface Slot {
   fn: Step | undefined
@@ -95,60 +97,61 @@ class Compiler {
    * Compiled token parsers leave `state.pos` where they stopped reading,
    * even when they fail.
    */
-  private partialSafe(p: ParserLike, step: Step, lookahead: number): Step {
+  private partialSafe(parserLike: ParserLike, step: Step, lookahead: number): Step {
     if (!this.resumable) return step
-    const interpreted = p.step
+    const interpreted = parserLike.step
     const ahead = Math.max(lookahead, Margin)
-    const key = scanKey(p)
+    const key = scanKey(parserLike)
     if (key !== undefined) {
       // A scan that ran out of input in an earlier attempt resumes from its checkpoint, interpreted
-      return (s) => {
-        if (Resume.has(s, key, s.pos)) return interpreted(s)
-        if (!s.partial) return step(s)
-        const start = s.pos
-        const r = step(s)
-        if (s.pos + ahead <= s.end) return r
-        s.pos = start
-        return interpreted(s)
+      return (state) => {
+        if (Resume.has(state, key, state.pos)) return interpreted(state)
+        if (!state.partial) return step(state)
+        const start = state.pos
+        const stepResult = step(state)
+        if (state.pos + ahead <= state.end) return stepResult
+        state.pos = start
+        return interpreted(state)
       }
     }
-    return (s) => {
-      if (!s.partial) return step(s)
-      const start = s.pos
-      const r = step(s)
-      if (s.pos + ahead <= s.end) return r
-      s.pos = start
-      return interpreted(s)
+    return (state) => {
+      if (!state.partial) return step(state)
+      const start = state.pos
+      const stepResult = step(state)
+      if (state.pos + ahead <= state.end) return stepResult
+      state.pos = start
+      return interpreted(state)
     }
   }
 
-  /** Compiles `p`; when `used` is false its output is not needed. */
-  compile(p: ParserLike, used: boolean): Step {
+  /** Compiles `parserLike`; when `used` is false its output is not needed. */
+  compile(parserLike: ParserLike, used: boolean): Step {
     const memo = used ? this.used : this.unused
-    const slot = memo.get(p)
+    const slot = memo.get(parserLike)
     if (slot !== undefined) {
       if (slot.fn !== undefined) return slot.fn
       // A cycle through `suspend`: the slot is filled once the cycle is compiled, before any parse runs
-      return (s) => (slot.fn ?? p.step)(s)
+      return (state) => (slot.fn ?? parserLike.step)(state)
     }
     const fresh: Slot = { fn: undefined }
-    memo.set(p, fresh)
-    const node = nodeOf(p)
-    const fn = --this.budget < 0 ? this.fallback(p, node, "node budget exceeded") : this.build(p, node, used)
+    memo.set(parserLike, fresh)
+    const node = nodeOf(parserLike)
+    const fn =
+      --this.budget < 0 ? this.fallback(parserLike, node, "node budget exceeded") : this.build(parserLike, node, used)
     fresh.fn = fn
     return fn
   }
 
-  fallback(p: ParserLike, node: Node, reason: string): Step {
-    this.note(p, node, reason)
-    return p.step
+  fallback(parserLike: ParserLike, node: Node, reason: string): Step {
+    this.note(parserLike, node, reason)
+    return parserLike.step
   }
 
-  /** Records that (part of) `p` runs interpreted. */
-  note(p: ParserLike, node: Node, reason: string): void {
-    if (!this.fellBack.has(p)) {
-      this.fellBack.add(p)
-      this.fallbacks.push({ name: labelOf(p), tag: node._tag, reason })
+  /** Records that (part of) `parserLike` runs interpreted. */
+  note(parserLike: ParserLike, node: Node, reason: string): void {
+    if (!this.fellBack.has(parserLike)) {
+      this.fellBack.add(parserLike)
+      this.fallbacks.push({ name: labelOf(parserLike), tag: node._tag, reason })
     }
   }
 
@@ -157,15 +160,15 @@ class Compiler {
     return enc === undefined ? this.kind !== 2 : kindOfEncoding(enc) === this.kind
   }
 
-  build(p: ParserLike, node: Node, used: boolean): Step {
+  build(parserLike: ParserLike, node: Node, used: boolean): Step {
     switch (node._tag) {
       case "Opaque":
-        return this.fallback(p, node, "not describable (Parser.make, gen, ...)")
+        return this.fallback(parserLike, node, "not describable (Parser.make, gen, ...)")
       case "Fixed":
         // `Binary`'s numbers: the step is already what a closure would be
-        return p.step
+        return parserLike.step
       case "Combinator":
-        return node.build(node.parsers.map((q) => this.compile(q, true)))
+        return node.build(node.parsers.map((parser) => this.compile(parser, true)))
       case "Succeed": {
         const value = node.value
         return () => value
@@ -176,25 +179,25 @@ class Compiler {
       }
       case "Fail": {
         const mode = node.mode
-        return (s) => {
-          s.mode = mode
+        return (state) => {
+          state.mode = mode
           return Fail
         }
       }
       case "Eof":
-        return (s) => {
-          if (s.pos < s.end) {
-            s.mode = BT
+        return (state) => {
+          if (state.pos < state.end) {
+            state.mode = BT
             return Fail
           }
           // `eof`'s own failure: `Incomplete`, needing one more unit
-          if (s.partial) return s.incomplete(1)
+          if (state.partial) return state.incomplete(1)
           return undefined
         }
       case "Location":
-        return (s) => s.pos
+        return (state) => state.pos
       case "RestLen":
-        return (s) => s.end - s.pos
+        return (state) => state.end - state.pos
       case "Suspend":
         return this.compile(node.resolve(), used)
       case "Any":
@@ -205,18 +208,20 @@ class Compiler {
       case "TakeUntil":
       case "TakeUntilAny":
       case "Rest":
-        if (!this.native(node.encoding)) return this.fallback(p, node, "token parser on array input")
+        if (!this.native(node.encoding)) return this.fallback(parserLike, node, "token parser on array input")
         return this.partialSafe(
-          p,
-          node.encoding === undefined ? this.token(p, node, used) : this.text(p, node, node.encoding, used),
+          parserLike,
+          node.encoding === undefined
+            ? this.token(parserLike, node, used)
+            : this.text(parserLike, node, node.encoding, used),
           marginOf(node)
         )
       case "TillLineEnding":
       case "Identifier":
       case "Bom":
-        return this.fallback(p, node, "leaf parser without a compiled form")
+        return this.fallback(parserLike, node, "leaf parser without a compiled form")
       case "Escaped":
-        if (!this.native(node.encoding)) return this.fallback(p, node, "token parser on array input")
+        if (!this.native(node.encoding)) return this.fallback(parserLike, node, "token parser on array input")
         return this.escaped(node)
       case "Map": {
         if (!used) return this.compile(node.self, false)
@@ -226,142 +231,142 @@ class Compiler {
         }
         // Streaming builds keep the array, which their checkpoints hold
         if (node.f === fromEntries && buildsEntries(node.self)) return this.entries(node.self)
-        const c = this.compile(node.self, true)
-        const f = node.f
-        return (s) => {
-          const a = c(s)
-          return a === Fail ? Fail : f(a)
+        const compileResult = this.compile(node.self, true)
+        const nodeF = node.f
+        return (state) => {
+          const value = compileResult(state)
+          return value === Fail ? Fail : nodeF(value)
         }
       }
       case "As": {
-        const c = this.compile(node.self, false)
-        if (!used) return c
+        const step = this.compile(node.self, false)
+        if (!used) return step
         const value = node.value
-        return (s) => (c(s) === Fail ? Fail : value)
+        return (state) => (step(state) === Fail ? Fail : value)
       }
       case "Tap": {
-        const c = this.compile(node.self, true)
-        const f = node.f
-        return (s) => {
-          const a = c(s)
-          if (a !== Fail) f(a)
-          return a
+        const step = this.compile(node.self, true)
+        const nodeF = node.f
+        return (state) => {
+          const value = step(state)
+          if (value !== Fail) nodeF(value)
+          return value
         }
       }
       case "TryMap": {
-        const c = this.compile(node.self, true)
-        const f = node.f
-        return (s) => {
-          const a = c(s)
-          if (a === Fail) return Fail
-          const r = f(a)
-          if (Result.isSuccess(r)) return r.success
-          s.mode = BT
+        const step = this.compile(node.self, true)
+        const nodeF = node.f
+        return (state) => {
+          const value = step(state)
+          if (value === Fail) return Fail
+          const result = nodeF(value)
+          if (Result.isSuccess(result)) return result.success
+          state.mode = BT
           return Fail
         }
       }
       case "FilterMap": {
-        const c = this.compile(node.self, true)
-        const f = node.f
-        return (s) => {
-          const a = c(s)
-          if (a === Fail) return Fail
-          const o = f(a)
-          if (Option.isSome(o)) return o.value
-          s.mode = BT
+        const step = this.compile(node.self, true)
+        const nodeF = node.f
+        return (state) => {
+          const value = step(state)
+          if (value === Fail) return Fail
+          const option = nodeF(value)
+          if (Option.isSome(option)) return option.value
+          state.mode = BT
           return Fail
         }
       }
       case "FastPath": {
-        const c = this.compile(node.self, used)
+        const step = this.compile(node.self, used)
         const fast = node.fast
-        return (s) => {
-          const start = s.pos
-          const a = fast(s)
-          if (a !== Defer) return a
-          s.pos = start
-          return c(s)
+        return (state) => {
+          const start = state.pos
+          const fastResult = fast(state)
+          if (fastResult !== Defer) return fastResult
+          state.pos = start
+          return step(state)
         }
       }
       case "MapOrFail": {
-        const c = this.compile(node.self, true)
-        const f = node.f
-        return (s) => {
-          const a = c(s)
-          if (a === Fail) return Fail
-          const b = f(a)
-          if (b === Fail) s.mode = BT
-          return b
+        const step = this.compile(node.self, true)
+        const nodeF = node.f
+        return (state) => {
+          const first = step(state)
+          if (first === Fail) return Fail
+          const second = nodeF(first)
+          if (second === Fail) state.mode = BT
+          return second
         }
       }
       case "Filter": {
-        const c = this.compile(node.self, true)
+        const step = this.compile(node.self, true)
         const predicate = node.predicate
-        return (s) => {
-          const a = c(s)
-          if (a === Fail) return Fail
-          if (predicate(a)) return a
-          s.mode = BT
+        return (state) => {
+          const value = step(state)
+          if (value === Fail) return Fail
+          if (predicate(value)) return value
+          state.mode = BT
           return Fail
         }
       }
       case "FlatMap": {
         // The parser returned by `f` runs interpreted
-        const c = this.compile(node.self, true)
-        const f = node.f
-        this.note(p, node, "the parser returned by the function runs interpreted")
-        return (s) => {
-          const a = c(s)
-          return a === Fail ? Fail : f(a).step(s)
+        const step = this.compile(node.self, true)
+        const nodeF = node.f
+        this.note(parserLike, node, "the parser returned by the function runs interpreted")
+        return (state) => {
+          const value = step(state)
+          return value === Fail ? Fail : nodeF(value).step(state)
         }
       }
       case "Taken":
         if (node.encoding !== undefined && !this.native(node.encoding)) {
-          return this.fallback(p, node, "Text parser on another input kind")
+          return this.fallback(parserLike, node, "Text parser on another input kind")
         }
         return this.taken(node, used)
       case "WithTaken": {
-        const c = this.compile(node.self, true)
-        return (s) => {
-          const start = s.pos
-          const a = c(s)
-          return a === Fail ? Fail : [a, s.slice(start, s.pos)]
+        const step = this.compile(node.self, true)
+        return (state) => {
+          const start = state.pos
+          const value = step(state)
+          return value === Fail ? Fail : [value, state.slice(start, state.pos)]
         }
       }
       case "MapSpan": {
-        const c = this.compile(node.self, used)
-        if (!used) return c
-        const f = node.f
-        return (s) => {
-          const start = s.pos
-          const a = c(s)
-          return a === Fail ? Fail : f(a, start, s.pos)
+        const step = this.compile(node.self, used)
+        if (!used) return step
+        const nodeF = node.f
+        return (state) => {
+          const start = state.pos
+          const value = step(state)
+          return value === Fail ? Fail : nodeF(value, start, state.pos)
         }
       }
       case "Span": {
-        const c = this.compile(node.self, false)
-        if (!used) return c
-        return (s) => {
-          const start = s.pos
-          return c(s) === Fail ? Fail : { start, end: s.pos }
+        const step = this.compile(node.self, false)
+        if (!used) return step
+        return (state) => {
+          const start = state.pos
+          return step(state) === Fail ? Fail : { start, end: state.pos }
         }
       }
       case "WithSpan": {
-        const c = this.compile(node.self, true)
-        return (s) => {
-          const start = s.pos
-          const a = c(s)
-          return a === Fail ? Fail : [a, { start, end: s.pos }]
+        const step = this.compile(node.self, true)
+        return (state) => {
+          const start = state.pos
+          const value = step(state)
+          return value === Fail ? Fail : [value, { start, end: state.pos }]
         }
       }
       case "Mode": {
-        const c = this.compile(node.self, used)
+        const step = this.compile(node.self, used)
         const from = node.from
         const to = node.to
-        return (s) => {
-          const a = c(s)
-          if (a === Fail && s.mode === from) s.mode = to
-          return a
+        return (state) => {
+          const value = step(state)
+          if (value === Fail && state.mode === from) state.mode = to
+          return value
         }
       }
       case "Context":
@@ -375,47 +380,47 @@ class Compiler {
         // Diagnostics only, or inactive outside parseRecoverable / tracing
         return this.compile(node.self, used)
       case "ResumeAfter": {
-        const c = this.compile(node.self, used)
-        if (!used) return c
-        return (s) => {
-          const a = c(s)
-          return a === Fail ? Fail : Option.some(a)
+        const step = this.compile(node.self, used)
+        if (!used) return step
+        return (state) => {
+          const value = step(state)
+          return value === Fail ? Fail : Option.some(value)
         }
       }
       case "Opt":
       case "OrElseSucceed": {
-        const c = this.compile(node.self, used)
-        const orElse = !used ? undefined : P.isTagged(node, "Opt") ? Option.none : node.value
-        const some = used && P.isTagged(node, "Opt")
-        return (s) => {
-          const start = s.pos
-          const a = c(s)
-          if (a !== Fail) return some ? Option.some(a) : a
-          if (s.mode !== BT) return Fail
-          s.pos = start
+        const step = this.compile(node.self, used)
+        const orElse = !used ? undefined : Predicate.isTagged(node, "Opt") ? Option.none : node.value
+        const some = used && Predicate.isTagged(node, "Opt")
+        return (state) => {
+          const start = state.pos
+          const value = step(state)
+          if (value !== Fail) return some ? Option.some(value) : value
+          if (state.mode !== BT) return Fail
+          state.pos = start
           return orElse === undefined ? undefined : orElse()
         }
       }
       case "Peek": {
-        const c = this.compile(node.self, used)
-        return (s) => {
-          const start = s.pos
-          const a = c(s)
-          if (a !== Fail) s.pos = start
-          return a
+        const step = this.compile(node.self, used)
+        return (state) => {
+          const start = state.pos
+          const value = step(state)
+          if (value !== Fail) state.pos = start
+          return value
         }
       }
       case "Not": {
-        const c = this.compile(node.self, false)
-        return (s) => {
-          const start = s.pos
-          if (c(s) !== Fail) {
-            s.pos = start
-            s.mode = BT
+        const step = this.compile(node.self, false)
+        return (state) => {
+          const start = state.pos
+          if (step(state) !== Fail) {
+            state.pos = start
+            state.mode = BT
             return Fail
           }
-          if (s.mode !== BT) return Fail
-          s.pos = start
+          if (state.mode !== BT) return Fail
+          state.pos = start
           return undefined
         }
       }
@@ -423,21 +428,21 @@ class Compiler {
         return this.seq(node, used)
       case "Struct": {
         const keys = node.keys
-        const steps = node.parsers.map((q) => this.compile(q, used))
-        const n = steps.length
+        const steps = node.parsers.map((parser) => this.compile(parser, used))
+        const count = steps.length
         if (!used) return this.chain(steps)
-        return (s) => {
+        return (state) => {
           const out: Record<string, unknown> = {}
-          for (let i = 0; i < n; i++) {
-            const a = (steps[i] ?? outOfBounds(i))(s)
-            if (a === Fail) return Fail
-            out[keys[i] ?? outOfBounds(i)] = a
+          for (let index = 0; index < count; index++) {
+            const value = (steps[index] ?? outOfBounds(index))(state)
+            if (value === Fail) return Fail
+            out[keys[index] ?? outOfBounds(index)] = value
           }
           return out
         }
       }
       case "SeqWith": {
-        const steps = node.parsers.map((q) => this.compile(q, used))
+        const steps = node.parsers.map((parser) => this.compile(parser, used))
         if (!used) return this.chain(steps)
         return this.seqWith(steps, node.f)
       }
@@ -445,29 +450,34 @@ class Compiler {
         const c1 = this.compile(node.self, used)
         const c2 = this.compile(node.that, used)
         if (!used) return this.chain([c1, c2])
-        const f = node.f
-        return (s) => {
-          const a = c1(s)
-          if (a === Fail) return Fail
-          const b = c2(s)
-          return b === Fail ? Fail : f(a, b)
+        const nodeF = node.f
+        return (state) => {
+          const first = c1(state)
+          if (first === Fail) return Fail
+          const second = c2(state)
+          return second === Fail ? Fail : nodeF(first, second)
         }
       }
       case "Alt":
         return this.alt(node, used)
       case "Dispatch":
-        return this.dispatch(p, node, used)
+        return this.dispatch(parserLike, node, used)
       case "Repeat":
       case "Fold": {
         // A run of a character set whose characters are not kept scans as a `takeWhile`
-        const element = P.isTagged(node, "Repeat") && !used ? nodeOf(node.self) : undefined
-        if (element !== undefined && P.isTagged(element, "OneOf") && this.kind !== 2 && this.native(element.encoding)) {
+        const element = Predicate.isTagged(node, "Repeat") && !used ? nodeOf(node.self) : undefined
+        if (
+          element !== undefined &&
+          Predicate.isTagged(element, "OneOf") &&
+          this.kind !== 2 &&
+          this.native(element.encoding)
+        ) {
           const { encoding, negate, set } = element
           const run: NodeOf<"TakeWhile"> = { _tag: "TakeWhile", set, negate, encoding, min: node.min, max: node.max }
           // The repetition's own step is the exact fallback near the end of a partial input
           return this.partialSafe(
-            p,
-            encoding === undefined ? this.token(p, run, false) : this.text(p, run, encoding, false),
+            parserLike,
+            encoding === undefined ? this.token(parserLike, run, false) : this.text(parserLike, run, encoding, false),
             Margin
           )
         }
@@ -481,239 +491,245 @@ class Compiler {
         return this.separatedFold(node)
       case "Service":
       case "Provide":
-        return this.fallback(p, node, "services stay interpreted")
+        return this.fallback(parserLike, node, "services stay interpreted")
     }
   }
 
   /** `seqWith`: up to three parsers without an array of values. */
-  seqWith(steps: ReadonlyArray<Step>, f: NodeOf<"SeqWith">["f"]): Step {
-    const n = steps.length
-    if (n === 0) return () => f()
-    if (n === 1) {
+  seqWith(steps: ReadonlyArray<Step>, mapper: NodeOf<"SeqWith">["f"]): Step {
+    const count = steps.length
+    if (count === 0) return () => mapper()
+    if (count === 1) {
       const c1 = steps[0] ?? outOfBounds(0)
-      return (s) => {
-        const a = c1(s)
-        return a === Fail ? Fail : f(a)
+      return (state) => {
+        const value = c1(state)
+        return value === Fail ? Fail : mapper(value)
       }
     }
-    if (n === 2) {
+    if (count === 2) {
       const c1 = steps[0] ?? outOfBounds(0)
       const c2 = steps[1] ?? outOfBounds(1)
-      return (s) => {
-        const a = c1(s)
-        if (a === Fail) return Fail
-        const b = c2(s)
-        return b === Fail ? Fail : f(a, b)
+      return (state) => {
+        const first = c1(state)
+        if (first === Fail) return Fail
+        const second = c2(state)
+        return second === Fail ? Fail : mapper(first, second)
       }
     }
-    if (n === 3) {
+    if (count === 3) {
       const c1 = steps[0] ?? outOfBounds(0)
       const c2 = steps[1] ?? outOfBounds(1)
       const c3 = steps[2] ?? outOfBounds(2)
-      return (s) => {
-        const a = c1(s)
-        if (a === Fail) return Fail
-        const b = c2(s)
-        if (b === Fail) return Fail
-        const c = c3(s)
-        return c === Fail ? Fail : f(a, b, c)
+      return (state) => {
+        const first = c1(state)
+        if (first === Fail) return Fail
+        const second = c2(state)
+        if (second === Fail) return Fail
+        const third = c3(state)
+        return third === Fail ? Fail : mapper(first, second, third)
       }
     }
-    return (s) => {
-      const values = new Array(n)
-      for (let i = 0; i < n; i++) {
-        const a = (steps[i] ?? outOfBounds(i))(s)
-        if (a === Fail) return Fail
-        values[i] = a
+    return (state) => {
+      const values = new Array(count)
+      for (let index = 0; index < count; index++) {
+        const value = (steps[index] ?? outOfBounds(index))(state)
+        if (value === Fail) return Fail
+        values[index] = value
       }
-      return f(...values)
+      return mapper(...values)
     }
   }
 
   /** Runs steps in order, for their effect on the cursor only. */
   chain(steps: ReadonlyArray<Step>): Step {
-    const n = steps.length
-    if (n === 0) return () => undefined
-    if (n === 1) return steps[0] ?? outOfBounds(0)
-    if (n === 2) {
-      const a = steps[0] ?? outOfBounds(0)
-      const b = steps[1] ?? outOfBounds(1)
-      return (s) => (a(s) === Fail ? Fail : b(s))
+    const count = steps.length
+    if (count === 0) return () => undefined
+    if (count === 1) return steps[0] ?? outOfBounds(0)
+    if (count === 2) {
+      const firstStep = steps[0] ?? outOfBounds(0)
+      const secondStep = steps[1] ?? outOfBounds(1)
+      return (state) => (firstStep(state) === Fail ? Fail : secondStep(state))
     }
-    return (s) => {
-      for (let i = 0; i < n; i++) if ((steps[i] ?? outOfBounds(i))(s) === Fail) return Fail
+    return (state) => {
+      for (let index = 0; index < count; index++) if ((steps[index] ?? outOfBounds(index))(state) === Fail) return Fail
       return undefined
     }
   }
 
   seq(node: NodeOf<"Seq">, used: boolean): Step {
     const output = node.output
-    const keep = (i: number) =>
-      used && (output === "tuple" || output === i || (Array.isArray(output) && output.includes(i)))
-    const steps = node.parsers.map((q, i) => this.compile(q, keep(i)))
-    const n = steps.length
+    const keep = (index: number) =>
+      used && (output === "tuple" || output === index || (Array.isArray(output) && output.includes(index)))
+    const steps = node.parsers.map((parser, index) => this.compile(parser, keep(index)))
+    const count = steps.length
     if (!used) return this.chain(steps)
     if (output === "tuple") return tupleStep(steps)
-    if (P.isNumber(output)) {
-      if (n === 2) {
-        const a = steps[0] ?? outOfBounds(0)
-        const b = steps[1] ?? outOfBounds(1)
+    if (Predicate.isNumber(output)) {
+      if (count === 2) {
+        const firstStep = steps[0] ?? outOfBounds(0)
+        const secondStep = steps[1] ?? outOfBounds(1)
         return output === 0
-          ? (s) => {
-              const x = a(s)
-              if (x === Fail) return Fail
-              return b(s) === Fail ? Fail : x
+          ? (state) => {
+              const item = firstStep(state)
+              if (item === Fail) return Fail
+              return secondStep(state) === Fail ? Fail : item
             }
-          : (s) => (a(s) === Fail ? Fail : b(s))
+          : (state) => (firstStep(state) === Fail ? Fail : secondStep(state))
       }
-      return (s) => {
+      return (state) => {
         let out: unknown
-        for (let i = 0; i < n; i++) {
-          const a = (steps[i] ?? outOfBounds(i))(s)
-          if (a === Fail) return Fail
-          if (i === output) out = a
+        for (let index = 0; index < count; index++) {
+          const value = (steps[index] ?? outOfBounds(index))(state)
+          if (value === Fail) return Fail
+          if (index === output) out = value
         }
         return out
       }
     }
     const [i0, i1] = output
-    return (s) => {
-      let x: unknown
-      let y: unknown
-      for (let i = 0; i < n; i++) {
-        const a = (steps[i] ?? outOfBounds(i))(s)
-        if (a === Fail) return Fail
-        if (i === i0) x = a
-        else if (i === i1) y = a
+    return (state) => {
+      let item: unknown
+      let other: unknown
+      for (let index = 0; index < count; index++) {
+        const value = (steps[index] ?? outOfBounds(index))(state)
+        if (value === Fail) return Fail
+        if (index === i0) item = value
+        else if (index === i1) other = value
       }
-      return [x, y]
+      return [item, other]
     }
   }
 
   /** The unit at the cursor, or -1 at the end of the input. */
   private unitReader(): (s: State<any>) => number {
     return this.kind === 0
-      ? (s: State<string>) => (s.pos < s.end ? s.input.charCodeAt(s.pos) : -1)
-      : (s: State<Uint8Array>) => (s.pos < s.end ? (s.input[s.pos] ?? outOfBounds(s.pos)) : -1)
+      ? (state: State<string>) => (state.pos < state.end ? state.input.charCodeAt(state.pos) : -1)
+      : (state: State<Uint8Array>) => (state.pos < state.end ? (state.input[state.pos] ?? outOfBounds(state.pos)) : -1)
   }
 
   alt(node: NodeOf<"Alt">, used: boolean): Step {
-    const steps = node.parsers.map((q) => this.compile(q, used))
-    const n = steps.length
-    if (n === 0) {
-      return (s) => {
-        s.mode = BT
+    const steps = node.parsers.map((parser) => this.compile(parser, used))
+    const count = steps.length
+    if (count === 0) {
+      return (state) => {
+        state.mode = BT
         return Fail
       }
     }
-    if (n === 1) return steps[0] ?? outOfBounds(0)
-    const plan: AltPlan | undefined = this.kind === 2 ? undefined : planAlt(node.parsers.map((q) => this.firsts.of(q)))
+    if (count === 1) return steps[0] ?? outOfBounds(0)
+    const plan: AltPlan | undefined =
+      this.kind === 2 ? undefined : planAlt(node.parsers.map((parser) => this.firsts.of(parser)))
     if (plan === undefined) {
-      return (s) => {
-        const start = s.pos
-        for (let i = 0; i < n; i++) {
-          const a = (steps[i] ?? outOfBounds(i))(s)
-          if (a !== Fail) return a
-          if (s.mode !== BT) return Fail
-          s.pos = start
+      return (state) => {
+        const start = state.pos
+        for (let index = 0; index < count; index++) {
+          const value = (steps[index] ?? outOfBounds(index))(state)
+          if (value !== Fail) return value
+          if (state.mode !== BT) return Fail
+          state.pos = start
         }
-        s.mode = BT
+        state.mode = BT
         return Fail
       }
     }
-    const lists = plan.lists.map((l) => l.map((i) => steps[i] ?? outOfBounds(i)))
+    const lists = plan.lists.map((list) => list.map((index) => steps[index] ?? outOfBounds(index)))
     const { byUnit, end, high } = plan
     const unit = this.unitReader()
     const resumable = this.resumable
-    return (s) => {
+    return (state) => {
       // Near the end of a partial input, branches may be incomplete rather than fail
-      const u = resumable && s.partial && s.pos + Margin > s.end ? -2 : unit(s)
+      const unitValue = resumable && state.partial && state.pos + Margin > state.end ? -2 : unit(state)
       const candidates =
-        u === -2 ? steps : arrayAt(lists, u < 0 ? end : u < TableSize ? (byUnit[u] ?? outOfBounds(u)) : high)
-      const start = s.pos
-      for (let i = 0; i < candidates.length; i++) {
-        const a = (candidates[i] ?? outOfBounds(i))(s)
-        if (a !== Fail) return a
-        if (s.mode !== BT) return Fail
-        s.pos = start
+        unitValue === -2
+          ? steps
+          : arrayAt(
+              lists,
+              unitValue < 0 ? end : unitValue < TableSize ? (byUnit[unitValue] ?? outOfBounds(unitValue)) : high
+            )
+      const start = state.pos
+      for (let index = 0; index < candidates.length; index++) {
+        const value = (candidates[index] ?? outOfBounds(index))(state)
+        if (value !== Fail) return value
+        if (state.mode !== BT) return Fail
+        state.pos = start
       }
-      s.mode = BT
+      state.mode = BT
       return Fail
     }
   }
 
-  dispatch(p: ParserLike, node: NodeOf<"Dispatch">, used: boolean): Step {
+  dispatch(parserLike: ParserLike, node: NodeOf<"Dispatch">, used: boolean): Step {
     const selector = this.compile(node.selector, true)
     const choose = node.choose
     const compiled = new Map<ParserLike, Step>()
     if (node.cases !== undefined) {
       for (const key of Reflect.ownKeys(node.cases)) {
-        const q = recordAt(node.cases, key)
-        if (!compiled.has(q)) compiled.set(q, this.compile(q, used))
+        const recordAtResult = recordAt(node.cases, key)
+        if (!compiled.has(recordAtResult)) compiled.set(recordAtResult, this.compile(recordAtResult, used))
       }
     }
     if (node.otherwise !== undefined && !compiled.has(node.otherwise)) {
       compiled.set(node.otherwise, this.compile(node.otherwise, used))
     }
-    const general: Step = (s) => {
-      const start = s.pos
-      const key = selector(s)
+    const general: Step = (state) => {
+      const start = state.pos
+      const key = selector(state)
       if (key === Fail) return Fail
-      const q = choose(key)
-      if (q === undefined) {
-        s.pos = start
-        s.mode = BT
+      const chooseResult = choose(key)
+      if (chooseResult === undefined) {
+        state.pos = start
+        state.mode = BT
         return Fail
       }
-      return (compiled.get(q) ?? q.step)(s)
+      return (compiled.get(chooseResult) ?? chooseResult.step)(state)
     }
     if (node.cases === undefined) {
-      this.note(p, node, "the parser returned by the function of cases runs interpreted")
+      this.note(parserLike, node, "the parser returned by the function of cases runs interpreted")
       return general
     }
     // Switch on the next unit when the selector is `any` or `peek(any)`
     const top = nodeOf(node.selector)
-    const peek = P.isTagged(top, "Peek")
+    const peek = Predicate.isTagged(top, "Peek")
     const sel = peek ? nodeOf(top.self) : top
-    if (!P.isTagged(sel, "Any") || !this.native(sel.encoding)) return general
+    if (!Predicate.isTagged(sel, "Any") || !this.native(sel.encoding)) return general
     const enc = sel.encoding
     // Units below `limit` are whole tokens, so the key is known in advance
     const limit = enc === undefined ? (this.kind === 0 ? 0xd800 : TableSize) : Math.min(fastLimit(enc), 0xd800)
     const size = Math.min(limit, TableSize)
     if (size === 0) return general
     const table: Array<Step | null> = []
-    for (let u = 0; u < size; u++) {
-      const key = enc === undefined && this.kind === 1 ? u : charOf(u)
-      const q = choose(key)
-      table.push(q === undefined ? null : (compiled.get(q) ?? q.step))
+    for (let value = 0; value < size; value++) {
+      const key = enc === undefined && this.kind === 1 ? value : charOf(value)
+      const chooseResult = choose(key)
+      table.push(chooseResult === undefined ? null : (compiled.get(chooseResult) ?? chooseResult.step))
     }
     const unit = this.unitReader()
     const advance = peek ? 0 : 1
     const resumable = this.resumable
-    return (s) => {
-      if (resumable && s.partial && s.pos + Margin > s.end) return general(s)
-      const u = unit(s)
-      if (u < 0) {
-        s.mode = BT
+    return (state) => {
+      if (resumable && state.partial && state.pos + Margin > state.end) return general(state)
+      const unitValue = unit(state)
+      if (unitValue < 0) {
+        state.mode = BT
         return Fail
       }
-      if (u >= size) return general(s)
-      const q = arrayAt(table, u)
-      if (q === null) {
-        s.mode = BT
+      if (unitValue >= size) return general(state)
+      const step = arrayAt(table, unitValue)
+      if (step === null) {
+        state.mode = BT
         return Fail
       }
-      s.pos += advance
-      return q(s)
+      state.pos += advance
+      return step(state)
     }
   }
 
   repeat(node: NodeOf<"Repeat"> | NodeOf<"Fold">, used: boolean): Step {
     const { max, min } = node
     // Bounded or not, the repetition checks progress below.
-    const isFold = P.isTagged(node, "Fold")
+    const isFold = Predicate.isTagged(node, "Fold")
     const cond = isFold ? node.while : undefined
-    const c = this.compile(node.self, used)
+    const step = this.compile(node.self, used)
     const resumable = this.resumable
     const key = new Key()
     // The accumulator: an array, the fold's value, or nothing when unused (and unneeded by `while`)
@@ -723,47 +739,51 @@ class Compiler {
       ? (acc) => acc
       : isFold
         ? node.f
-        : (acc, a) => {
-            acc.push(a)
+        : (acc, value) => {
+            acc.push(value)
             return acc
           }
-    return (s) => {
-      const entry = s.pos
+    return (state) => {
+      const entry = state.pos
       let acc: unknown
       let count = 0
       let resumed = false
-      if (resumable && s.resume !== undefined) {
+      if (resumable && state.resume !== undefined) {
         // SAFETY: only this loop saves checkpoints under `key`: `{ acc, count, pos }` when it runs out, a `Done` when it completes
-        const cp = Resume.take(s, key, entry) as Resume.Done | { acc: unknown; count: number; pos: number } | undefined
+        const cp = Resume.take(state, key, entry) as
+          | Resume.Done
+          | { acc: unknown; count: number; pos: number }
+          | undefined
         if (cp instanceof Resume.Done) {
-          s.pos = cp.pos
+          state.pos = cp.pos
           return cp.value
         }
         if (cp !== undefined) {
           acc = cp.acc
           count = cp.count
-          s.pos = cp.pos
+          state.pos = cp.pos
           resumed = true
         }
       }
       if (!resumed) acc = init()
       for (; count < max; count++) {
         if (cond !== undefined && count >= min && !cond(acc)) break
-        const start = s.pos
-        const a = c(s)
-        if (a === Fail) {
-          if (s.mode === INC && s.resume !== undefined) Resume.save(s, key, entry, { acc, count, pos: start })
-          if (s.mode !== BT || count < min) return Fail
-          s.pos = start
-          return resumed ? Resume.done(s, key, entry, true, acc) : acc
+        const start = state.pos
+        const value = step(state)
+        if (value === Fail) {
+          if (state.mode === INC && state.resume !== undefined)
+            Resume.save(state, key, entry, { acc, count, pos: start })
+          if (state.mode !== BT || count < min) return Fail
+          state.pos = start
+          return resumed ? Resume.done(state, key, entry, true, acc) : acc
         }
-        if (s.pos === start) {
-          s.mode = CUT
+        if (state.pos === start) {
+          state.mode = CUT
           return Fail
         }
-        acc = add(acc, a)
+        acc = add(acc, value)
       }
-      return resumed ? Resume.done(s, key, entry, true, acc) : acc
+      return resumed ? Resume.done(state, key, entry, true, acc) : acc
     }
   }
 
@@ -771,41 +791,43 @@ class Compiler {
    * `map(self, Object.fromEntries)`, where `buildsEntries(self)`: builds the
    * object directly (see the JIT).
    */
-  private entries(p: ParserLike): Step {
-    const node = nodeOf(p)
-    if (P.isTagged(node, "Mode")) {
-      const c = this.entries(node.self)
+  private entries(parserLike: ParserLike): Step {
+    const node = nodeOf(parserLike)
+    if (Predicate.isTagged(node, "Mode")) {
+      const step = this.entries(node.self)
       const from = node.from
       const to = node.to
-      return (s) => {
-        const a = c(s)
-        if (a === Fail && s.mode === from) s.mode = to
-        return a
+      return (state) => {
+        const value = step(state)
+        if (value === Fail && state.mode === from) state.mode = to
+        return value
       }
     }
-    if (P.isTagged(node, "Seq")) {
+    if (Predicate.isTagged(node, "Seq")) {
       // SAFETY: `buildsEntries` passes through a sequence only when it keeps one output, by index
-      const i = node.output as number
-      const steps = node.parsers.map((q, j) => (j === i ? this.entries(q) : this.compile(q, false)))
-      return (s) => {
+      const output = node.output as number
+      const steps = node.parsers.map((parser, index) =>
+        index === output ? this.entries(parser) : this.compile(parser, false)
+      )
+      return (state) => {
         let out: unknown
-        for (let j = 0; j < steps.length; j++) {
-          const a = (steps[j] ?? outOfBounds(j))(s)
-          if (a === Fail) return Fail
-          if (j === i) out = a
+        for (let innerIndex = 0; innerIndex < steps.length; innerIndex++) {
+          const value = (steps[innerIndex] ?? outOfBounds(innerIndex))(state)
+          if (value === Fail) return Fail
+          if (innerIndex === output) out = value
         }
         return out
       }
     }
-    if (P.isTagged(node, "Repeat") || P.isTagged(node, "Separated")) {
+    if (Predicate.isTagged(node, "Repeat") || Predicate.isTagged(node, "Separated")) {
       const pair = pairOf(node.self)
       if (pair !== undefined) return this.entriesLoop(node, pair)
       // Not reached (`buildsEntries` found the pair): build the pairs, then the object
-      const c = this.compile(p, true)
-      return (s) => {
-        const a = c(s)
+      const step = this.compile(parserLike, true)
+      return (state) => {
+        const value = step(state)
         // SAFETY: a used `repeat` or `separated` returns the array of its elements, here the pairs
-        return a === Fail ? Fail : fromEntries(a as Iterable<readonly [PropertyKey, unknown]>)
+        return value === Fail ? Fail : fromEntries(value as Iterable<readonly [PropertyKey, unknown]>)
       }
     }
     // SAFETY: the other nodes `buildsEntries` passes through are diagnostics, which all wrap a `self`
@@ -813,17 +835,17 @@ class Compiler {
   }
 
   private entriesLoop(node: NodeOf<"Repeat"> | NodeOf<"Separated">, pair: EntryPair): Step {
-    const parts = pair.parsers.map((q, j) => this.compile(q, j === pair.key || j === pair.value))
+    const parts = pair.parsers.map((parser, index) => this.compile(parser, index === pair.key || index === pair.value))
     const { key: ki, value: vi } = pair
     // Parses an entry and adds it to `acc`
-    const entry = (s: State<any>, acc: EntriesAcc): boolean => {
+    const entry = (state: State<any>, acc: EntriesAcc): boolean => {
       let key: unknown
       let value: unknown
-      for (let j = 0; j < parts.length; j++) {
-        const a = (parts[j] ?? outOfBounds(j))(s)
-        if (a === Fail) return false
-        if (j === ki) key = a
-        else if (j === vi) value = a
+      for (let innerIndex = 0; innerIndex < parts.length; innerIndex++) {
+        const innerValue = (parts[innerIndex] ?? outOfBounds(innerIndex))(state)
+        if (innerValue === Fail) return false
+        if (innerIndex === ki) key = innerValue
+        else if (innerIndex === vi) value = innerValue
       }
       acc.add(key, value)
       return true
@@ -833,97 +855,97 @@ class Compiler {
     // A streaming build's checkpoint holds the object built so far (see `repeat`)
     const resumable = this.resumable
     const site = new Key()
-    if (P.isTagged(node, "Repeat")) {
-      return (s) => {
-        const at = s.pos
-        const cp = resumable && s.resume !== undefined ? resumeEntries(s, site, at) : undefined
+    if (Predicate.isTagged(node, "Repeat")) {
+      return (state) => {
+        const at = state.pos
+        const cp = resumable && state.resume !== undefined ? resumeEntries(state, site, at) : undefined
         if (cp instanceof Resume.Done) return cp.value
         const resumed = cp !== undefined
         const acc = cp?.acc ?? new EntriesAcc()
         for (let count = cp?.count ?? 0; count < max; count++) {
-          const start = s.pos
+          const start = state.pos
           let key: unknown
           let value: unknown
           let ok = true
-          for (let j = 0; j < parts.length; j++) {
-            const a = (parts[j] ?? outOfBounds(j))(s)
-            if (a === Fail) {
+          for (let innerIndex = 0; innerIndex < parts.length; innerIndex++) {
+            const innerValue = (parts[innerIndex] ?? outOfBounds(innerIndex))(state)
+            if (innerValue === Fail) {
               ok = false
               break
             }
-            if (j === ki) key = a
-            else if (j === vi) value = a
+            if (innerIndex === ki) key = innerValue
+            else if (innerIndex === vi) value = innerValue
           }
           if (!ok) {
-            return stopEntries(s, site, at, resumed, acc, count, start, min)
+            return stopEntries(state, site, at, resumed, acc, count, start, min)
           }
-          if (s.pos === start) {
-            s.mode = CUT
+          if (state.pos === start) {
+            state.mode = CUT
             return Fail
           }
           acc.add(key, value)
         }
-        return entriesDone(s, site, at, resumed, acc)
+        return entriesDone(state, site, at, resumed, acc)
       }
     }
     const sep = this.compile(node.separator, false)
-    return (s) => {
-      const at = s.pos
-      const cp = resumable && s.resume !== undefined ? resumeEntries(s, site, at) : undefined
+    return (state) => {
+      const at = state.pos
+      const cp = resumable && state.resume !== undefined ? resumeEntries(state, site, at) : undefined
       if (cp instanceof Resume.Done) return cp.value
       const resumed = cp !== undefined
       const acc = cp?.acc ?? new EntriesAcc()
       let count = cp?.count ?? 0
       if (!resumed) {
         if (max === 0) return acc.result()
-        const start = s.pos
-        if (!entry(s, acc)) {
-          if (s.mode !== BT || min > 0) return Fail
-          s.pos = start
+        const start = state.pos
+        if (!entry(state, acc)) {
+          if (state.mode !== BT || min > 0) return Fail
+          state.pos = start
           return acc.result()
         }
         count++
       }
       while (count < max) {
-        const start = s.pos
-        if (sep(s) === Fail) {
-          return stopEntries(s, site, at, resumed, acc, count, start, min)
+        const start = state.pos
+        if (sep(state) === Fail) {
+          return stopEntries(state, site, at, resumed, acc, count, start, min)
         }
-        if (s.pos === start) {
-          s.mode = CUT
+        if (state.pos === start) {
+          state.mode = CUT
           return Fail
         }
-        if (!entry(s, acc)) {
-          return stopEntries(s, site, at, resumed, acc, count, start, min)
+        if (!entry(state, acc)) {
+          return stopEntries(state, site, at, resumed, acc, count, start, min)
         }
         count++
       }
-      return entriesDone(s, site, at, resumed, acc)
+      return entriesDone(state, site, at, resumed, acc)
     }
   }
 
   repeatTill(node: NodeOf<"RepeatTill">): Step {
     const { max, min } = node
-    const c = this.compile(node.self, true)
+    const step = this.compile(node.self, true)
     const end = this.compile(node.end, true)
-    return (s) => {
+    return (state) => {
       const acc: Array<unknown> = []
       while (true) {
-        const start = s.pos
+        const start = state.pos
         if (acc.length >= min) {
-          const b = end(s)
-          if (b !== Fail) return [acc, b]
-          if (s.mode !== BT) return Fail
-          s.pos = start
+          const endResult = end(state)
+          if (endResult !== Fail) return [acc, endResult]
+          if (state.mode !== BT) return Fail
+          state.pos = start
           if (acc.length >= max) return Fail
         }
-        const a = c(s)
-        if (a === Fail) return Fail
-        if (s.pos === start) {
-          s.mode = CUT
+        const value = step(state)
+        if (value === Fail) return Fail
+        if (state.pos === start) {
+          state.mode = CUT
           return Fail
         }
-        acc.push(a)
+        acc.push(value)
       }
     }
   }
@@ -931,151 +953,153 @@ class Compiler {
   separated(node: NodeOf<"Separated">, used: boolean): Step {
     const { max, min } = node
     // Bounded or not, the repetition checks progress below.
-    const c = this.compile(node.self, used)
+    const step = this.compile(node.self, used)
     const sep = this.compile(node.separator, false)
     const resumable = this.resumable
     const key = new Key()
-    return (s) => {
-      const entry = s.pos
+    return (state) => {
+      const entry = state.pos
       let acc: Array<unknown> | undefined
       let count = 0
       let resumed = false
-      if (resumable && s.resume !== undefined) {
+      if (resumable && state.resume !== undefined) {
         // SAFETY: only this loop saves checkpoints under `key`: `{ acc, count, pos }` when it runs out, a `Done` when it completes
-        const cp = Resume.take(s, key, entry) as
+        const cp = Resume.take(state, key, entry) as
           | Resume.Done
           | { acc: Array<unknown>; count: number; pos: number }
           | undefined
         if (cp instanceof Resume.Done) {
-          s.pos = cp.pos
+          state.pos = cp.pos
           return cp.value
         }
         if (cp !== undefined) {
           acc = cp.acc
           count = cp.count
-          s.pos = cp.pos
+          state.pos = cp.pos
           resumed = true
         }
       }
       if (!resumed) {
         acc = used ? [] : undefined
         if (max === 0) return acc
-        const start = s.pos
-        const first = c(s)
+        const start = state.pos
+        const first = step(state)
         if (first === Fail) {
-          if (s.mode !== BT || min > 0) return Fail
-          s.pos = start
+          if (state.mode !== BT || min > 0) return Fail
+          state.pos = start
           return acc
         }
         acc?.push(first)
         count = 1
       }
       while (count < max) {
-        const start = s.pos
-        if (sep(s) === Fail) {
-          if (s.mode === INC && s.resume !== undefined) Resume.save(s, key, entry, { acc, count, pos: start })
-          if (s.mode !== BT || count < min) return Fail
-          s.pos = start
-          return resumed ? Resume.done(s, key, entry, true, acc) : acc
+        const start = state.pos
+        if (sep(state) === Fail) {
+          if (state.mode === INC && state.resume !== undefined)
+            Resume.save(state, key, entry, { acc, count, pos: start })
+          if (state.mode !== BT || count < min) return Fail
+          state.pos = start
+          return resumed ? Resume.done(state, key, entry, true, acc) : acc
         }
-        if (s.pos === start) {
-          s.mode = CUT
+        if (state.pos === start) {
+          state.mode = CUT
           return Fail
         }
-        const a = c(s)
-        if (a === Fail) {
-          if (s.mode === INC && s.resume !== undefined) Resume.save(s, key, entry, { acc, count, pos: start })
-          if (s.mode !== BT || count < min) return Fail
-          s.pos = start
-          return resumed ? Resume.done(s, key, entry, true, acc) : acc
+        const value = step(state)
+        if (value === Fail) {
+          if (state.mode === INC && state.resume !== undefined)
+            Resume.save(state, key, entry, { acc, count, pos: start })
+          if (state.mode !== BT || count < min) return Fail
+          state.pos = start
+          return resumed ? Resume.done(state, key, entry, true, acc) : acc
         }
-        acc?.push(a)
+        acc?.push(value)
         count++
       }
-      return resumed ? Resume.done(s, key, entry, true, acc) : acc
+      return resumed ? Resume.done(state, key, entry, true, acc) : acc
     }
   }
 
   separatedFold(node: NodeOf<"SeparatedFold">): Step {
-    const c = this.compile(node.self, true)
+    const step = this.compile(node.self, true)
     const sep = this.compile(node.separator, true)
     const op = node.op
     const resumable = this.resumable
     const key = new Key()
     if (!node.right) {
-      return (s) => {
-        const entry = s.pos
+      return (state) => {
+        const entry = state.pos
         let acc: unknown
         let resumed = false
-        if (resumable && s.resume !== undefined) {
+        if (resumable && state.resume !== undefined) {
           // SAFETY: only this loop saves checkpoints under `key`: `{ acc, pos }` when it runs out, a `Done` when it completes
-          const cp = Resume.take(s, key, entry) as Resume.Done | { acc: unknown; pos: number } | undefined
+          const cp = Resume.take(state, key, entry) as Resume.Done | { acc: unknown; pos: number } | undefined
           if (cp instanceof Resume.Done) {
-            s.pos = cp.pos
+            state.pos = cp.pos
             return cp.value
           }
           if (cp !== undefined) {
             acc = cp.acc
-            s.pos = cp.pos
+            state.pos = cp.pos
             resumed = true
           }
         }
         if (!resumed) {
-          acc = c(s)
+          acc = step(state)
           if (acc === Fail) return Fail
         }
         while (true) {
-          const start = s.pos
-          const x = sep(s)
-          if (x === Fail) {
-            if (s.mode === INC && s.resume !== undefined) Resume.save(s, key, entry, { acc, pos: start })
-            if (s.mode !== BT) return Fail
-            s.pos = start
-            return resumed ? Resume.done(s, key, entry, true, acc) : acc
+          const start = state.pos
+          const sepResult = sep(state)
+          if (sepResult === Fail) {
+            if (state.mode === INC && state.resume !== undefined) Resume.save(state, key, entry, { acc, pos: start })
+            if (state.mode !== BT) return Fail
+            state.pos = start
+            return resumed ? Resume.done(state, key, entry, true, acc) : acc
           }
-          if (s.pos === start) {
-            s.mode = CUT
+          if (state.pos === start) {
+            state.mode = CUT
             return Fail
           }
-          const a = c(s)
-          if (a === Fail) {
-            if (s.mode === INC && s.resume !== undefined) Resume.save(s, key, entry, { acc, pos: start })
-            if (s.mode !== BT) return Fail
-            s.pos = start
-            return resumed ? Resume.done(s, key, entry, true, acc) : acc
+          const value = step(state)
+          if (value === Fail) {
+            if (state.mode === INC && state.resume !== undefined) Resume.save(state, key, entry, { acc, pos: start })
+            if (state.mode !== BT) return Fail
+            state.pos = start
+            return resumed ? Resume.done(state, key, entry, true, acc) : acc
           }
-          acc = op(acc, x, a)
+          acc = op(acc, sepResult, value)
         }
       }
     }
-    return (s) => {
-      const first = c(s)
+    return (state) => {
+      const first = step(state)
       if (first === Fail) return Fail
       const values: Array<unknown> = [first]
       const seps: Array<unknown> = []
       while (true) {
-        const start = s.pos
-        const x = sep(s)
-        if (x === Fail) {
-          if (s.mode !== BT) return Fail
-          s.pos = start
+        const start = state.pos
+        const sepResult = sep(state)
+        if (sepResult === Fail) {
+          if (state.mode !== BT) return Fail
+          state.pos = start
           break
         }
-        if (s.pos === start) {
-          s.mode = CUT
+        if (state.pos === start) {
+          state.mode = CUT
           return Fail
         }
-        const a = c(s)
-        if (a === Fail) {
-          if (s.mode !== BT) return Fail
-          s.pos = start
+        const value = step(state)
+        if (value === Fail) {
+          if (state.mode !== BT) return Fail
+          state.pos = start
           break
         }
-        seps.push(x)
-        values.push(a)
+        seps.push(sepResult)
+        values.push(value)
       }
       let acc = values[values.length - 1]
-      for (let i = seps.length - 1; i >= 0; i--) acc = op(values[i], seps[i], acc)
+      for (let index = seps.length - 1; index >= 0; index--) acc = op(values[index], seps[index], acc)
       return acc
     }
   }
@@ -1084,93 +1108,104 @@ class Compiler {
   // Token parsers (`Token`, `Ascii`)
   // ---------------------------------------------------------------------------
 
-  token(p: ParserLike, node: TokenNode, used: boolean): Step {
+  token(parserLike: ParserLike, node: TokenNode, used: boolean): Step {
     // SAFETY: `build` compiles a token node without an encoding only when `native` holds, that is when `kind` is not 2
     const kind = this.kind as 0 | 1
     switch (node._tag) {
       case "Any":
         if (kind === 1) {
-          return (s: State<Uint8Array>) => {
-            const pos = s.pos
-            if (pos >= s.end) return fail(s)
-            s.pos = pos + 1
-            return s.input[pos]
+          return (state: State<Uint8Array>) => {
+            const pos = state.pos
+            if (pos >= state.end) return fail(state)
+            state.pos = pos + 1
+            return state.input[pos]
           }
         }
-        return (s) => {
-          const pos = s.pos
-          if (pos >= s.end) return fail(s)
-          const str: string = s.input
-          const c = str.charCodeAt(pos)
-          if (c >= 0xd800 && c <= 0xdbff && pos + 1 < str.length && (str.charCodeAt(pos + 1) & 0xfc00) === 0xdc00) {
-            s.pos = pos + 2
+        return (state) => {
+          const pos = state.pos
+          if (pos >= state.end) return fail(state)
+          const str: string = state.input
+          const code = str.charCodeAt(pos)
+          if (
+            code >= 0xd800 &&
+            code <= 0xdbff &&
+            pos + 1 < str.length &&
+            (str.charCodeAt(pos + 1) & 0xfc00) === 0xdc00
+          ) {
+            state.pos = pos + 2
             return used ? str.slice(pos, pos + 2) : undefined
           }
-          s.pos = pos + 1
+          state.pos = pos + 1
           return used ? str[pos] : undefined
         }
       case "Literal":
-        return this.tokenLiteral(p, node)
+        return this.tokenLiteral(parserLike, node)
       case "OneOf": {
         const set = tokenSet(node.set, kind)
         const negate = node.negate
         const accept = acceptTable(set, negate)
         const test = set.test
         if (kind === 1) {
-          return (s: State<Uint8Array>) => {
-            const pos = s.pos
-            if (pos >= s.end) return fail(s)
-            const b = s.input[pos] ?? outOfBounds(pos)
-            if (accept[b] === 0) return fail(s)
-            s.pos = pos + 1
-            return b
+          return (state: State<Uint8Array>) => {
+            const pos = state.pos
+            if (pos >= state.end) return fail(state)
+            const inputEntry = state.input[pos] ?? outOfBounds(pos)
+            if (accept[inputEntry] === 0) return fail(state)
+            state.pos = pos + 1
+            return inputEntry
           }
         }
-        return (s) => {
-          const pos = s.pos
-          if (pos >= s.end) return fail(s)
-          const str: string = s.input
-          const c = str.charCodeAt(pos)
-          if (c < TableSize) {
-            if (accept[c] === 0) return fail(s)
-            s.pos = pos + 1
+        return (state) => {
+          const pos = state.pos
+          if (pos >= state.end) return fail(state)
+          const str: string = state.input
+          const code = str.charCodeAt(pos)
+          if (code < TableSize) {
+            if (accept[code] === 0) return fail(state)
+            state.pos = pos + 1
             return used ? str[pos] : undefined
           }
-          let cp = c
-          if (c >= 0xd800 && c <= 0xdbff && pos + 1 < str.length) {
-            const d = str.charCodeAt(pos + 1)
-            if ((d & 0xfc00) === 0xdc00) cp = ((c - 0xd800) << 10) + (d - 0xdc00) + 0x10000
+          let cp = code
+          if (code >= 0xd800 && code <= 0xdbff && pos + 1 < str.length) {
+            const delta = str.charCodeAt(pos + 1)
+            if ((delta & 0xfc00) === 0xdc00) cp = ((code - 0xd800) << 10) + (delta - 0xdc00) + 0x10000
           }
-          if (test(cp) === negate) return fail(s)
+          if (test(cp) === negate) return fail(state)
           const len = cp > 0xffff ? 2 : 1
-          s.pos = pos + len
+          state.pos = pos + len
           return !used ? undefined : len === 1 ? str[pos] : str.slice(pos, pos + 2)
         }
       }
       case "Take": {
         const count = node.count
         if (kind === 1) {
-          return (s: State<Uint8Array>) => {
-            const start = s.pos
-            if (s.end - start < count) return failAt(s, s.end)
-            s.pos = start + count
-            return used ? s.input.subarray(start, start + count) : undefined
+          return (state: State<Uint8Array>) => {
+            const start = state.pos
+            if (state.end - start < count) return failAt(state, state.end)
+            state.pos = start + count
+            return used ? state.input.subarray(start, start + count) : undefined
           }
         }
-        return (s) => {
-          const str: string = s.input
-          const start = s.pos
-          const end = s.end
-          let i = start
+        return (state) => {
+          const str: string = state.input
+          const start = state.pos
+          const end = state.end
+          let currentStart = start
           let got = 0
-          while (got < count && i < end) {
-            const c = str.charCodeAt(i)
-            i += c >= 0xd800 && c <= 0xdbff && i + 1 < str.length && (str.charCodeAt(i + 1) & 0xfc00) === 0xdc00 ? 2 : 1
+          while (got < count && currentStart < end) {
+            const code = str.charCodeAt(currentStart)
+            currentStart +=
+              code >= 0xd800 &&
+              code <= 0xdbff &&
+              currentStart + 1 < str.length &&
+              (str.charCodeAt(currentStart + 1) & 0xfc00) === 0xdc00
+                ? 2
+                : 1
             got++
           }
-          if (got < count) return failAt(s, i)
-          s.pos = i
-          return used ? str.slice(start, i) : undefined
+          if (got < count) return failAt(state, currentStart)
+          state.pos = currentStart
+          return used ? str.slice(start, currentStart) : undefined
         }
       }
       case "TakeWhile":
@@ -1179,67 +1214,68 @@ class Compiler {
       case "TakeUntilAny": {
         const { max, min } = node
         const bounded = min > 0 || max !== Infinity
-        const search: (s: State<Input>, from: number) => number = P.isTagged(node, "TakeUntil")
-          ? (s, from) => indexOf(s, node.literal, from)
-          : (s, from) => indexOfAny(s, node.literals, from)
-        return (s) => {
-          const start = s.pos
-          const idx = search(s, start)
-          if (idx < 0) return failAt(s, s.end)
+        const search: (s: State<Input>, from: number) => number = Predicate.isTagged(node, "TakeUntil")
+          ? (state, from) => indexOf(state, node.literal, from)
+          : (state, from) => indexOfAny(state, node.literals, from)
+        return (state) => {
+          const start = state.pos
+          const idx = search(state, start)
+          if (idx < 0) return failAt(state, state.end)
           if (bounded) {
-            const count = countTokens(s, start, idx)
-            if (count < min || count > max) return failAt(s, idx)
+            const count = countTokens(state, start, idx)
+            if (count < min || count > max) return failAt(state, idx)
           }
-          s.pos = idx
-          return used ? s.slice(start, idx) : undefined
+          state.pos = idx
+          return used ? state.slice(start, idx) : undefined
         }
       }
       case "Rest":
-        return (s) => {
-          const start = s.pos
-          s.pos = s.end
-          return used ? s.slice(start, s.end) : undefined
+        return (state) => {
+          const start = state.pos
+          state.pos = state.end
+          return used ? state.slice(start, state.end) : undefined
         }
     }
   }
 
-  tokenLiteral(p: ParserLike, node: NodeOf<"Literal">): Step {
+  tokenLiteral(parserLike: ParserLike, node: NodeOf<"Literal">): Step {
     const lit = node.literal
-    const literalKind = P.isString(lit) ? 0 : lit instanceof Uint8Array ? 1 : 2
+    const literalKind = Predicate.isString(lit) ? 0 : lit instanceof Uint8Array ? 1 : 2
     if (this.kind === 0) {
-      if (!P.isString(lit)) return this.fallback(p, node, "byte or array literal on string input")
+      if (!Predicate.isString(lit)) return this.fallback(parserLike, node, "byte or array literal on string input")
       const str = lit
       const len = str.length
       if (node.caseless) {
-        const lowered = Array.from({ length: len }, (_, i) => lowerAscii(str.charCodeAt(i)))
-        return (s) => {
-          const pos = s.pos
-          if (s.end - pos < len) return fail(s)
-          const input: string = s.input
-          for (let i = 0; i < len; i++) {
-            if (lowerAscii(input.charCodeAt(pos + i)) !== lowered[i]) return fail(s)
+        const lowered = Array.from({ length: len }, (_, index) => lowerAscii(str.charCodeAt(index)))
+        return (state) => {
+          const pos = state.pos
+          if (state.end - pos < len) return fail(state)
+          const input: string = state.input
+          for (let index = 0; index < len; index++) {
+            if (lowerAscii(input.charCodeAt(pos + index)) !== lowered[index]) return fail(state)
           }
-          s.pos = pos + len
+          state.pos = pos + len
           return input.slice(pos, pos + len)
         }
       }
       return stringLiteral(str, str)
     }
-    const bytes = P.isString(lit) ? new TextEncoder().encode(lit) : lit instanceof Uint8Array ? lit : undefined
-    if (bytes === undefined) return this.fallback(p, node, "array literal on byte input")
+    const bytes = Predicate.isString(lit) ? new TextEncoder().encode(lit) : lit instanceof Uint8Array ? lit : undefined
+    if (bytes === undefined) return this.fallback(parserLike, node, "array literal on byte input")
     const len = bytes.length
     const sameKind = literalKind === 1 && !node.caseless
     const expect = node.caseless ? Array.from(bytes, lowerAscii) : Array.from(bytes)
     const caseless = node.caseless
-    return (s) => {
-      const pos = s.pos
-      if (s.end - pos < len) return fail(s)
-      const input: Uint8Array = s.input
-      for (let i = 0; i < len; i++) {
-        const b = input[pos + i] ?? outOfBounds(pos + i)
-        if ((caseless ? lowerAscii(b) : b) !== (expect[i] ?? outOfBounds(i))) return fail(s)
+    return (state) => {
+      const pos = state.pos
+      if (state.end - pos < len) return fail(state)
+      const input: Uint8Array = state.input
+      for (let index = 0; index < len; index++) {
+        const inputEntry = input[pos + index] ?? outOfBounds(pos + index)
+        if ((caseless ? lowerAscii(inputEntry) : inputEntry) !== (expect[index] ?? outOfBounds(index)))
+          return fail(state)
       }
-      s.pos = pos + len
+      state.pos = pos + len
       return sameKind ? lit : input.subarray(pos, pos + len)
     }
   }
@@ -1251,48 +1287,48 @@ class Compiler {
     const set = tokenSet(node.set, kind)
     const accept = acceptTable(set, negate)
     if (kind === 1) {
-      return (s) => {
-        const bytes: Uint8Array = s.input
-        const start = s.pos
-        const limit = max === Infinity ? s.end : Math.min(s.end, start + max)
-        let i = start
-        while (i < limit && accept[bytes[i] ?? outOfBounds(i)] === 1) i++
-        if (i - start < min) return failAt(s, i)
-        s.pos = i
-        return used ? bytes.subarray(start, i) : undefined
+      return (state) => {
+        const bytes: Uint8Array = state.input
+        const start = state.pos
+        const limit = max === Infinity ? state.end : Math.min(state.end, start + max)
+        let currentStart = start
+        while (currentStart < limit && accept[bytes[currentStart] ?? outOfBounds(currentStart)] === 1) currentStart++
+        if (currentStart - start < min) return failAt(state, currentStart)
+        state.pos = currentStart
+        return used ? bytes.subarray(start, currentStart) : undefined
       }
     }
     const stops = negate && min <= 1 && max === Infinity ? stopChars(set) : undefined
     if (stops !== undefined) return stopTakeTill(stops, min, used)
     const test = set.test
-    return (s) => {
-      const str: string = s.input
-      const start = s.pos
-      const end = s.end
-      let i = start
+    return (state) => {
+      const str: string = state.input
+      const start = state.pos
+      const end = state.end
+      let currentStart = start
       let count = 0
-      while (count < max && i < end) {
-        const c = str.charCodeAt(i)
-        if (c < TableSize) {
-          if (accept[c] === 0) break
-          i++
-        } else if (c < 0xd800 || c > 0xdbff) {
-          if (test(c) === negate) break
-          i++
+      while (count < max && currentStart < end) {
+        const code = str.charCodeAt(currentStart)
+        if (code < TableSize) {
+          if (accept[code] === 0) break
+          currentStart++
+        } else if (code < 0xd800 || code > 0xdbff) {
+          if (test(code) === negate) break
+          currentStart++
         } else {
-          let cp = c
-          if (i + 1 < str.length) {
-            const d = str.charCodeAt(i + 1)
-            if ((d & 0xfc00) === 0xdc00) cp = ((c - 0xd800) << 10) + (d - 0xdc00) + 0x10000
+          let cp = code
+          if (currentStart + 1 < str.length) {
+            const delta = str.charCodeAt(currentStart + 1)
+            if ((delta & 0xfc00) === 0xdc00) cp = ((code - 0xd800) << 10) + (delta - 0xdc00) + 0x10000
           }
           if (test(cp) === negate) break
-          i += cp > 0xffff ? 2 : 1
+          currentStart += cp > 0xffff ? 2 : 1
         }
         count++
       }
-      if (count < min) return failAt(s, i)
-      s.pos = i
-      return used ? str.slice(start, i) : undefined
+      if (count < min) return failAt(state, currentStart)
+      state.pos = currentStart
+      return used ? str.slice(start, currentStart) : undefined
     }
   }
 
@@ -1300,79 +1336,79 @@ class Compiler {
   // Text parsers, specialized per encoding
   // ---------------------------------------------------------------------------
 
-  text(p: ParserLike, node: TokenNode, enc: Encoding<any>, used: boolean): Step {
+  text(parserLike: ParserLike, node: TokenNode, enc: Encoding<any>, used: boolean): Step {
     const { fast, unitAt, width: unitWidth } = unitReader(this.kind, enc)
     const decode = enc.decode
     const width = enc.width
     // UTF-8 decodes through the state's ASCII run (see `utf8Text`)
     const toText: (s: State<any>, start: number, end: number) => string =
-      enc === utf8 ? utf8Text : (s, start, end) => enc.text(s.input, start, end)
+      enc === utf8 ? utf8Text : (state, start, end) => enc.text(state.input, start, end)
     switch (node._tag) {
       case "Any":
-        return (s) => {
-          const pos = s.pos
-          const end = s.end
-          if (pos >= end) return fail(s)
-          const c = unitAt(s.input, pos, end)
-          if (c < fast) {
-            s.pos = pos + unitWidth
-            return used ? charOf(c) : undefined
+        return (state) => {
+          const pos = state.pos
+          const end = state.end
+          if (pos >= end) return fail(state)
+          const unitAtValue = unitAt(state.input, pos, end)
+          if (unitAtValue < fast) {
+            state.pos = pos + unitWidth
+            return used ? charOf(unitAtValue) : undefined
           }
-          const cp = decode(s.input, pos, end)
-          if (cp < 0) return fail(s)
-          s.pos = pos + width(cp)
+          const cp = decode(state.input, pos, end)
+          if (cp < 0) return fail(state)
+          state.pos = pos + width(cp)
           return used ? charOf(cp) : undefined
         }
       case "Literal": {
         // SAFETY: a `Literal` with an encoding is a `Text` literal, which records the string it encodes
         const lit = node.literal as string
         if (node.caseless) {
-          const folded = Array.from(lit, (c) => fold(firstCodePoint(c)))
-          const n = folded.length
-          return (s) => {
-            const start = s.pos
-            const end = s.end
-            const input = s.input
+          const folded = Array.from(lit, (character) => fold(firstCodePoint(character)))
+          const count = folded.length
+          return (state) => {
+            const start = state.pos
+            const end = state.end
+            const input = state.input
             let pos = start
-            for (let i = 0; i < n; i++) {
-              if (pos >= end) return failAt(s, pos)
-              const c = unitAt(input, pos, end)
+            for (let index = 0; index < count; index++) {
+              if (pos >= end) return failAt(state, pos)
+              const unitAtValue = unitAt(input, pos, end)
               let cp: number
-              if (c < fast) {
-                cp = c
+              if (unitAtValue < fast) {
+                cp = unitAtValue
                 pos += unitWidth
               } else {
                 cp = decode(input, pos, end)
-                if (cp < 0) return failAt(s, pos)
+                if (cp < 0) return failAt(state, pos)
                 pos += width(cp)
               }
-              if (fold(cp) !== folded[i]) return failAt(s, pos)
+              if (fold(cp) !== folded[index]) return failAt(state, pos)
             }
-            s.pos = pos
-            return used ? toText(s, start, pos) : undefined
+            state.pos = pos
+            return used ? toText(state, start, pos) : undefined
           }
         }
         const encoded = enc.encode(lit)
-        if (P.isString(encoded)) return stringLiteral(encoded, lit)
+        if (Predicate.isString(encoded)) return stringLiteral(encoded, lit)
         const bytes: Uint8Array = encoded
         const len = bytes.length
         if (len === 1) {
           const b0 = bytes[0]
-          return (s: State<Uint8Array>) => {
-            const pos = s.pos
-            if (pos < s.end && s.input[pos] === b0) {
-              s.pos = pos + 1
+          return (state: State<Uint8Array>) => {
+            const pos = state.pos
+            if (pos < state.end && state.input[pos] === b0) {
+              state.pos = pos + 1
               return lit
             }
-            return fail(s)
+            return fail(state)
           }
         }
-        return (s) => {
-          const pos = s.pos
-          if (s.end - pos < len) return fail(s)
-          const input: Uint8Array = s.input
-          for (let i = 0; i < len; i++) if (input[pos + i] !== bytes[i]) return fail(s)
-          s.pos = pos + len
+        return (state) => {
+          const pos = state.pos
+          if (state.end - pos < len) return fail(state)
+          const input: Uint8Array = state.input
+          for (let index = 0; index < len; index++) if (input[pos + index] !== bytes[index]) return fail(state)
+          state.pos = pos + len
           return lit
         }
       }
@@ -1381,41 +1417,41 @@ class Compiler {
         const negate = node.negate
         const accept = acceptTable(set, negate)
         const test = set.test
-        return (s) => {
-          const pos = s.pos
-          const end = s.end
-          if (pos >= end) return fail(s)
-          const c = unitAt(s.input, pos, end)
-          if (c < fast && c < TableSize) {
-            if (accept[c] === 0) return fail(s)
-            s.pos = pos + unitWidth
-            return used ? charOf(c) : undefined
+        return (state) => {
+          const pos = state.pos
+          const end = state.end
+          if (pos >= end) return fail(state)
+          const unitAtValue = unitAt(state.input, pos, end)
+          if (unitAtValue < fast && unitAtValue < TableSize) {
+            if (accept[unitAtValue] === 0) return fail(state)
+            state.pos = pos + unitWidth
+            return used ? charOf(unitAtValue) : undefined
           }
-          const cp = c < fast ? c : decode(s.input, pos, end)
-          if (cp < 0 || test(cp) === negate) return fail(s)
-          s.pos = pos + (c < fast ? unitWidth : width(cp))
+          const cp = unitAtValue < fast ? unitAtValue : decode(state.input, pos, end)
+          if (cp < 0 || test(cp) === negate) return fail(state)
+          state.pos = pos + (unitAtValue < fast ? unitWidth : width(cp))
           return used ? charOf(cp) : undefined
         }
       }
       case "Take": {
         const count = node.count
-        return (s) => {
-          const start = s.pos
-          const end = s.end
-          const input = s.input
+        return (state) => {
+          const start = state.pos
+          const end = state.end
+          const input = state.input
           let pos = start
           for (let got = 0; got < count; got++) {
-            if (pos >= end) return failAt(s, pos)
-            const c = unitAt(input, pos, end)
-            if (c < fast) pos += unitWidth
+            if (pos >= end) return failAt(state, pos)
+            const unitAtValue = unitAt(input, pos, end)
+            if (unitAtValue < fast) pos += unitWidth
             else {
               const cp = decode(input, pos, end)
-              if (cp < 0) return failAt(s, pos)
+              if (cp < 0) return failAt(state, pos)
               pos += width(cp)
             }
           }
-          s.pos = pos
-          return used ? toText(s, start, pos) : undefined
+          state.pos = pos
+          return used ? toText(state, start, pos) : undefined
         }
       }
       case "TakeWhile": {
@@ -1433,40 +1469,40 @@ class Compiler {
       case "TakeUntil":
       case "TakeUntilAny":
       case "Rest":
-        return this.fallback(p, node, "Text parser without a compiled form")
+        return this.fallback(parserLike, node, "Text parser without a compiled form")
     }
   }
 
   taken(node: NodeOf<"Taken">, used: boolean): Step {
-    const c = this.compile(node.self, false)
+    const step = this.compile(node.self, false)
     const enc = node.encoding
     if (enc === undefined) {
-      if (!used) return c
+      if (!used) return step
       if (this.kind === 0) {
-        return (s: State<string>) => {
-          const start = s.pos
-          return c(s) === Fail ? Fail : s.input.slice(start, s.pos)
+        return (state: State<string>) => {
+          const start = state.pos
+          return step(state) === Fail ? Fail : state.input.slice(start, state.pos)
         }
       }
-      return (s) => {
-        const start = s.pos
-        return c(s) === Fail ? Fail : s.slice(start, s.pos)
+      return (state) => {
+        const start = state.pos
+        return step(state) === Fail ? Fail : state.slice(start, state.pos)
       }
     }
     // `Text.taken` checks that the text is well formed, then decodes it
     const { fast, unitAt, width } = unitReader(this.kind, enc)
     // UTF-8 decodes through the state's ASCII run (see `utf8Text`)
     const toText: (s: State<any>, start: number, end: number) => string =
-      enc === utf8 ? utf8Text : (s, start, end) => enc.text(s.input, start, end)
-    return (s) => {
-      const start = s.pos
-      if (c(s) === Fail) return Fail
-      const end = s.pos
-      const input = s.input
-      let i = start
-      while (i < end && unitAt(input, i, end) < fast) i += width
-      if (i < end && validate(enc, s, i, end) < 0) return fail(s)
-      return used ? toText(s, start, end) : undefined
+      enc === utf8 ? utf8Text : (state, start, end) => enc.text(state.input, start, end)
+    return (state) => {
+      const start = state.pos
+      if (step(state) === Fail) return Fail
+      const end = state.pos
+      const input = state.input
+      let currentStart = start
+      while (currentStart < end && unitAt(input, currentStart, end) < fast) currentStart += width
+      if (currentStart < end && validate(enc, state, currentStart, end) < 0) return fail(state)
+      return used ? toText(state, start, end) : undefined
     }
   }
 
@@ -1478,19 +1514,19 @@ class Compiler {
   private float(node: NodeOf<"Map">): Step | undefined {
     if (!floatTexts.has(node.self) || this.kind === 2) return undefined
     if (!scansFloat(node.self, (enc) => this.native(enc))) return undefined
-    const c = this.compile(node.self, true)
+    const step = this.compile(node.self, true)
     const scan = this.kind === 0 ? scanFloatString : scanFloatBytes
     const resumable = this.resumable
-    return (s) => {
-      const v = scan(s.input, s.pos, s.end)
+    return (state) => {
+      const scanResult = scan(state.input, state.pos, state.end)
       // Near the end of a partial input, the parser may have to report `Incomplete`
-      if (v === undefined || (resumable && s.partial && floatScan.read + Margin > s.end)) {
-        const t = c(s)
-        return t === Fail ? Fail : toFloat(t)
+      if (scanResult === undefined || (resumable && state.partial && floatScan.read + Margin > state.end)) {
+        const target = step(state)
+        return target === Fail ? Fail : toFloat(target)
       }
-      if (v === Fail) return fail(s)
-      s.pos = floatScan.end
-      return v
+      if (scanResult === Fail) return fail(state)
+      state.pos = floatScan.end
+      return scanResult
     }
   }
 
@@ -1506,142 +1542,144 @@ class Compiler {
     if (enc === undefined || (ctrl < fastLimit(enc) && ctrl < TableSize)) {
       control =
         kind === 0
-          ? (s: State<string>) => {
-              if (s.pos < s.end && s.input.charCodeAt(s.pos) === ctrl) {
-                s.pos++
+          ? (state: State<string>) => {
+              if (state.pos < state.end && state.input.charCodeAt(state.pos) === ctrl) {
+                state.pos++
                 return true
               }
               return false
             }
-          : (s: State<Uint8Array>) => {
-              if (s.pos < s.end && s.input[s.pos] === ctrl) {
-                s.pos++
+          : (state: State<Uint8Array>) => {
+              if (state.pos < state.end && state.input[state.pos] === ctrl) {
+                state.pos++
                 return true
               }
               return false
             }
     } else if (ctrl < unitReader(kind, enc).fast) {
       const { unitAt, width } = unitReader(kind, enc)
-      control = (s) => {
-        if (s.pos < s.end && unitAt(s.input, s.pos, s.end) === ctrl) {
-          s.pos += width
+      control = (state) => {
+        if (state.pos < state.end && unitAt(state.input, state.pos, state.end) === ctrl) {
+          state.pos += width
           return true
         }
         return false
       }
     } else {
-      control = (s) => {
-        if (s.pos >= s.end) return false
-        const cp = enc.decode(s.input, s.pos, s.end)
+      control = (state) => {
+        if (state.pos >= state.end) return false
+        const cp = enc.decode(state.input, state.pos, state.end)
         if (cp !== ctrl) return false
-        s.pos += enc.width(cp)
+        state.pos += enc.width(cp)
         return true
       }
     }
     const resumable = this.resumable
     const key = new Key()
     /** Fails as incomplete, keeping a checkpoint in a streaming parse. */
-    const incomplete = (s: State<any>, start: number, checkpoint: EscapedCheckpoint): typeof Fail => {
-      if (s.resume !== undefined) Resume.save(s, key, start, checkpoint)
-      s.mode = INC
+    const incomplete = (state: State<any>, start: number, checkpoint: EscapedCheckpoint): typeof Fail => {
+      if (state.resume !== undefined) Resume.save(state, key, start, checkpoint)
+      state.mode = INC
       return Fail
     }
     if (raw) {
       const slice: (s: State<any>, start: number) => Input =
-        enc === undefined ? (s, start) => s.slice(start, s.pos) : (s, start) => textIn(enc, s, start, s.pos)
-      return (s) => {
-        const start = s.pos
+        enc === undefined
+          ? (state, start) => state.slice(start, state.pos)
+          : (state, start) => textIn(enc, state, start, state.pos)
+      return (state) => {
+        const start = state.pos
         let resumed = false
-        if (resumable && s.resume !== undefined) {
+        if (resumable && state.resume !== undefined) {
           // SAFETY: only this raw loop saves checkpoints under `key`: the position it stopped at, or a `Done` when it completes
-          const cp = Resume.take(s, key, start) as Resume.Done | Extract<EscapedCheckpoint, number> | undefined
+          const cp = Resume.take(state, key, start) as Resume.Done | Extract<EscapedCheckpoint, number> | undefined
           if (cp instanceof Resume.Done) {
-            s.pos = cp.pos
+            state.pos = cp.pos
             return cp.value
           }
           if (cp !== undefined) {
-            s.pos = cp
+            state.pos = cp
             resumed = true
           }
         }
-        while (s.pos < s.end) {
-          const before = s.pos
-          if (normal(s) !== Fail) {
-            if (s.pos === before) {
-              s.mode = CUT
+        while (state.pos < state.end) {
+          const before = state.pos
+          if (normal(state) !== Fail) {
+            if (state.pos === before) {
+              state.mode = CUT
               return Fail
             }
             continue
           }
-          if (s.mode === INC) return incomplete(s, start, before)
-          if (s.mode !== BT) return Fail
-          s.pos = before
-          if (control(s)) {
-            if (escape(s) === Fail) return s.mode === INC ? incomplete(s, start, before) : Fail
+          if (state.mode === INC) return incomplete(state, start, before)
+          if (state.mode !== BT) return Fail
+          state.pos = before
+          if (control(state)) {
+            if (escape(state) === Fail) return state.mode === INC ? incomplete(state, start, before) : Fail
           } else {
-            return resumed ? Resume.done(s, key, start, true, slice(s, start)) : slice(s, start)
+            return resumed ? Resume.done(state, key, start, true, slice(state, start)) : slice(state, start)
           }
         }
-        if (s.partial) {
+        if (state.partial) {
           // The text ran out of input: `escaped`'s own failure, needing more
-          s.incomplete(0)
-          return incomplete(s, start, s.pos)
+          state.incomplete(0)
+          return incomplete(state, start, state.pos)
         }
-        return resumed ? Resume.done(s, key, start, true, slice(s, start)) : slice(s, start)
+        return resumed ? Resume.done(state, key, start, true, slice(state, start)) : slice(state, start)
       }
     }
-    return (s) => {
-      const start = s.pos
+    return (state) => {
+      const start = state.pos
       let out = ""
       let resumed = false
-      if (resumable && s.resume !== undefined) {
+      if (resumable && state.resume !== undefined) {
         // SAFETY: only this loop saves checkpoints under `key`: `{ out, pos }` when it runs out, a `Done` when it completes
-        const cp = Resume.take(s, key, start) as Resume.Done | Exclude<EscapedCheckpoint, number> | undefined
+        const cp = Resume.take(state, key, start) as Resume.Done | Exclude<EscapedCheckpoint, number> | undefined
         if (cp instanceof Resume.Done) {
-          s.pos = cp.pos
+          state.pos = cp.pos
           return cp.value
         }
         if (cp !== undefined) {
           out = cp.out
-          s.pos = cp.pos
+          state.pos = cp.pos
           resumed = true
         }
       }
-      while (s.pos < s.end) {
-        const before = s.pos
-        const a = normal(s)
-        if (a !== Fail) {
-          if (s.pos !== before) {
-            out += a
+      while (state.pos < state.end) {
+        const before = state.pos
+        const normalResult = normal(state)
+        if (normalResult !== Fail) {
+          if (state.pos !== before) {
+            out += normalResult
             continue
           }
         } else {
-          if (s.mode === INC) return incomplete(s, start, { out, pos: before })
-          if (s.mode !== BT) return Fail
-          s.pos = before
+          if (state.mode === INC) return incomplete(state, start, { out, pos: before })
+          if (state.mode !== BT) return Fail
+          state.pos = before
         }
-        if (control(s)) {
-          const b = escape(s)
-          if (b === Fail) return s.mode === INC ? incomplete(s, start, { out, pos: before }) : Fail
-          out += b
+        if (control(state)) {
+          const escapeResult = escape(state)
+          if (escapeResult === Fail) return state.mode === INC ? incomplete(state, start, { out, pos: before }) : Fail
+          out += escapeResult
         } else {
-          return resumed ? Resume.done(s, key, start, true, out) : out
+          return resumed ? Resume.done(state, key, start, true, out) : out
         }
       }
-      if (s.partial) {
+      if (state.partial) {
         // The text ran out of input: `escaped`'s own failure, needing more
-        s.incomplete(0)
-        return incomplete(s, start, { out, pos: s.pos })
+        state.incomplete(0)
+        return incomplete(state, start, { out, pos: state.pos })
       }
-      return resumed ? Resume.done(s, key, start, true, out) : out
+      return resumed ? Resume.done(state, key, start, true, out) : out
     }
   }
 }
 
 /** How far past the cursor a token parser may read: its literals' length in UTF-8 at most, or `Margin`. */
 const marginOf = (node: TokenNode): number => {
-  if (P.isTagged(node, "Literal") || P.isTagged(node, "TakeUntil")) return node.literal.length * 4
-  if (P.isTagged(node, "TakeUntilAny")) return Math.max(0, ...node.literals.map((lit) => lit.length)) * 4
+  if (Predicate.isTagged(node, "Literal") || Predicate.isTagged(node, "TakeUntil")) return node.literal.length * 4
+  if (Predicate.isTagged(node, "TakeUntilAny")) return Math.max(0, ...node.literals.map((lit) => lit.length)) * 4
   return Margin
 }
 
@@ -1654,8 +1692,8 @@ type TokenNode = NodeOf<"Any" | "Literal" | "OneOf" | "Take" | "TakeWhile" | "Ta
  */
 type EscapedCheckpoint = number | { readonly out: string; readonly pos: number }
 
-const fail = (s: State<any>): typeof Fail => {
-  s.mode = BT
+const fail = (state: State<any>): typeof Fail => {
+  state.mode = BT
   return Fail
 }
 
@@ -1681,58 +1719,58 @@ interface TextLoop {
 const takeWhileString = (loop: TextLoop, enc: Encoding<string>): Step => {
   const { accept, fast, max, min, negate, small, test, used } = loop
   const { decode, text, width } = enc
-  return (s) => {
-    const input: string = s.input
-    const start = s.pos
-    const end = s.end
-    let i = start
+  return (state) => {
+    const input: string = state.input
+    const start = state.pos
+    const end = state.end
+    let currentStart = start
     let count = 0
-    while (count < max && i < end) {
-      const c = input.charCodeAt(i)
-      if (c < small) {
-        if (accept[c] === 0) break
-        i++
-      } else if (c < fast) {
-        if (test(c) === negate) break
-        i++
+    while (count < max && currentStart < end) {
+      const code = input.charCodeAt(currentStart)
+      if (code < small) {
+        if (accept[code] === 0) break
+        currentStart++
+      } else if (code < fast) {
+        if (test(code) === negate) break
+        currentStart++
       } else {
-        const cp = decode(input, i, end)
+        const cp = decode(input, currentStart, end)
         if (cp < 0 || test(cp) === negate) break
-        i += width(cp)
+        currentStart += width(cp)
       }
       count++
     }
-    if (count < min) return failAt(s, i)
-    s.pos = i
-    return used ? text(input, start, i) : undefined
+    if (count < min) return failAt(state, currentStart)
+    state.pos = currentStart
+    return used ? text(input, start, currentStart) : undefined
   }
 }
 
 const takeWhileBytes = (loop: TextLoop, enc: Encoding<Uint8Array>): Step => {
   const { accept, max, min, negate, small, test, used } = loop
   const { decode, text, width } = enc
-  return (s) => {
-    const input: Uint8Array = s.input
-    const start = s.pos
-    const end = s.end
-    let i = start
+  return (state) => {
+    const input: Uint8Array = state.input
+    const start = state.pos
+    const end = state.end
+    let currentStart = start
     let count = 0
-    while (count < max && i < end) {
-      const c = input[i] ?? outOfBounds(i)
+    while (count < max && currentStart < end) {
+      const inputEntry = input[currentStart] ?? outOfBounds(currentStart)
       // A byte below `fast` is below `small` too, as `small` is `fast` or the table size
-      if (c < small) {
-        if (accept[c] === 0) break
-        i++
+      if (inputEntry < small) {
+        if (accept[inputEntry] === 0) break
+        currentStart++
       } else {
-        const cp = decode(input, i, end)
+        const cp = decode(input, currentStart, end)
         if (cp < 0 || test(cp) === negate) break
-        i += width(cp)
+        currentStart += width(cp)
       }
       count++
     }
-    if (count < min) return failAt(s, i)
-    s.pos = i
-    return used ? text(input, start, i) : undefined
+    if (count < min) return failAt(state, currentStart)
+    state.pos = currentStart
+    return used ? text(input, start, currentStart) : undefined
   }
 }
 
@@ -1741,28 +1779,31 @@ const takeWhileUtf16 = (loop: TextLoop, lo: 0 | 1, enc: Encoding<Uint8Array>): S
   const { accept, fast, max, min, negate, small, test, used } = loop
   const { decode, text, width } = enc
   const hi = 1 - lo
-  return (s) => {
-    const input: Uint8Array = s.input
-    const start = s.pos
-    const end = s.end
-    let i = start
+  return (state) => {
+    const input: Uint8Array = state.input
+    const start = state.pos
+    const end = state.end
+    let currentStart = start
     let count = 0
-    while (count < max && i < end) {
+    while (count < max && currentStart < end) {
       // A unit cut off by `end` reads as 0xFFFF, so `decode` reports it
-      const c =
-        i + 1 < end ? (input[i + lo] ?? outOfBounds(i + lo)) | ((input[i + hi] ?? outOfBounds(i + hi)) << 8) : 0xffff
-      if (c < fast ? (c < small ? accept[c] === 0 : test(c) === negate) : false) break
-      if (c < fast) i += 2
+      const combined =
+        currentStart + 1 < end
+          ? (input[currentStart + lo] ?? outOfBounds(currentStart + lo)) |
+            ((input[currentStart + hi] ?? outOfBounds(currentStart + hi)) << 8)
+          : 0xffff
+      if (combined < fast ? (combined < small ? accept[combined] === 0 : test(combined) === negate) : false) break
+      if (combined < fast) currentStart += 2
       else {
-        const cp = decode(input, i, end)
+        const cp = decode(input, currentStart, end)
         if (cp < 0 || test(cp) === negate) break
-        i += width(cp)
+        currentStart += width(cp)
       }
       count++
     }
-    if (count < min) return failAt(s, i)
-    s.pos = i
-    return used ? text(input, start, i) : undefined
+    if (count < min) return failAt(state, currentStart)
+    state.pos = currentStart
+    return used ? text(input, start, currentStart) : undefined
   }
 }
 
@@ -1785,10 +1826,14 @@ const unitReader = (kind: 0 | 1 | 2, enc: Encoding<any>): UnitReader => {
       fast: 0xd800,
       unitAt:
         enc === utf16le
-          ? (input: Uint8Array, i, end) =>
-              i + 1 < end ? (input[i] ?? outOfBounds(i)) | ((input[i + 1] ?? outOfBounds(i + 1)) << 8) : 0xffff
-          : (input: Uint8Array, i, end) =>
-              i + 1 < end ? ((input[i] ?? outOfBounds(i)) << 8) | (input[i + 1] ?? outOfBounds(i + 1)) : 0xffff
+          ? (input: Uint8Array, index, end) =>
+              index + 1 < end
+                ? (input[index] ?? outOfBounds(index)) | ((input[index + 1] ?? outOfBounds(index + 1)) << 8)
+                : 0xffff
+          : (input: Uint8Array, index, end) =>
+              index + 1 < end
+                ? ((input[index] ?? outOfBounds(index)) << 8) | (input[index + 1] ?? outOfBounds(index + 1))
+                : 0xffff
     }
   }
   // `end` is declared though unused: calls with more arguments than
@@ -1798,14 +1843,14 @@ const unitReader = (kind: 0 | 1 | 2, enc: Encoding<any>): UnitReader => {
     fast: fastLimit(enc),
     unitAt:
       kind === 0
-        ? (input: string, i, _end) => input.charCodeAt(i)
-        : (input: Uint8Array, i, _end) => input[i] ?? outOfBounds(i)
+        ? (input: string, index, _end) => input.charCodeAt(index)
+        : (input: Uint8Array, index, _end) => input[index] ?? outOfBounds(index)
   }
 }
 
-const failAt = (s: State<any>, pos: number): typeof Fail => {
-  s.pos = pos
-  s.mode = BT
+const failAt = (state: State<any>, pos: number): typeof Fail => {
+  state.pos = pos
+  state.mode = BT
   return Fail
 }
 
@@ -1815,22 +1860,22 @@ const stringLiteral = (str: string, value: unknown): Step => {
   if (len === 0) return () => value
   if (len === 1) {
     const c0 = str.charCodeAt(0)
-    return (s: State<string>) => {
-      const pos = s.pos
-      if (pos < s.end && s.input.charCodeAt(pos) === c0) {
-        s.pos = pos + 1
+    return (state: State<string>) => {
+      const pos = state.pos
+      if (pos < state.end && state.input.charCodeAt(pos) === c0) {
+        state.pos = pos + 1
         return value
       }
-      return fail(s)
+      return fail(state)
     }
   }
-  return (s: State<string>) => {
-    const pos = s.pos
-    if (s.end - pos >= len && s.input.startsWith(str, pos)) {
-      s.pos = pos + len
+  return (state: State<string>) => {
+    const pos = state.pos
+    if (state.end - pos >= len && state.input.startsWith(str, pos)) {
+      state.pos = pos + len
       return value
     }
-    return fail(s)
+    return fail(state)
   }
 }
 
@@ -1846,25 +1891,32 @@ const stopTakeTill = (stops: ReadonlyArray<number>, min: number, used: boolean):
   const c1 = stops.length > 1 ? (stops[1] ?? outOfBounds(1)) : -1
   const c2 = stops.length > 2 ? (stops[2] ?? outOfBounds(2)) : -1
   const one = String.fromCharCode(c0)
-  const site = new StopCache(stops.map((u) => String.fromCharCode(u)))
-  return (s: State<string>) => {
-    const str = s.input
-    const start = s.pos
-    const end = s.end
-    const h = start + head < end ? start + head : end
-    let i = start
-    let c = -1
-    while (i < h && (c = str.charCodeAt(i)) !== c0 && c !== c1 && c !== c2) i++
+  const site = new StopCache(stops.map((stop) => String.fromCharCode(stop)))
+  return (state: State<string>) => {
+    const str = state.input
+    const start = state.pos
+    const end = state.end
+    const sum = start + head < end ? start + head : end
+    let currentStart = start
+    let code = -1
+    while (currentStart < sum && (code = str.charCodeAt(currentStart)) !== c0 && code !== c1 && code !== c2)
+      currentStart++
     // A run that ends right after the head needs no search
-    if (i === h && i < end && (c = str.charCodeAt(i)) !== c0 && c !== c1 && c !== c2) {
+    if (
+      currentStart === sum &&
+      currentStart < end &&
+      (code = str.charCodeAt(currentStart)) !== c0 &&
+      code !== c1 &&
+      code !== c2
+    ) {
       if (stops.length === 1) {
-        const at = str.indexOf(one, i)
-        i = at < 0 || at > end ? end : at
-      } else i = nextStop(site, s, i)
+        const at = str.indexOf(one, currentStart)
+        currentStart = at < 0 || at > end ? end : at
+      } else currentStart = nextStop(site, state, currentStart)
     }
-    if (i - start < min) return failAt(s, i)
-    s.pos = i
-    return used ? str.slice(start, i) : undefined
+    if (currentStart - start < min) return failAt(state, currentStart)
+    state.pos = currentStart
+    return used ? str.slice(start, currentStart) : undefined
   }
 }
 
@@ -1876,17 +1928,17 @@ interface EntriesCheckpoint {
 }
 
 /** Takes the checkpoint `entriesLoop` saved at `at`, restoring the position of a completed one. */
-const resumeEntries = (s: State<any>, key: Key, at: number): Resume.Done | EntriesCheckpoint | undefined => {
+const resumeEntries = (state: State<any>, key: Key, at: number): Resume.Done | EntriesCheckpoint | undefined => {
   // SAFETY: only `entriesLoop` saves checkpoints under its `key`: an `EntriesCheckpoint` when it runs out, a `Done` when it completes
-  const cp = Resume.take(s, key, at) as Resume.Done | EntriesCheckpoint | undefined
-  if (cp instanceof Resume.Done) s.pos = cp.pos
-  else if (cp !== undefined) s.pos = cp.pos
+  const cp = Resume.take(state, key, at) as Resume.Done | EntriesCheckpoint | undefined
+  if (cp instanceof Resume.Done) state.pos = cp.pos
+  else if (cp !== undefined) state.pos = cp.pos
   return cp
 }
 
 /** The object `entriesLoop` built, recorded as done when the loop resumed. */
-const entriesDone = (s: State<any>, key: Key, at: number, resumed: boolean, acc: EntriesAcc): object =>
-  resumed ? Resume.done(s, key, at, true, acc.result()) : acc.result()
+const entriesDone = (state: State<any>, key: Key, at: number, resumed: boolean, acc: EntriesAcc): object =>
+  resumed ? Resume.done(state, key, at, true, acc.result()) : acc.result()
 
 /**
  * Where `entriesLoop` stops at an entry (or separator) that failed at
@@ -1894,7 +1946,7 @@ const entriesDone = (s: State<any>, key: Key, at: number, resumed: boolean, acc:
  * backtracks after `min` entries, otherwise the object.
  */
 const stopEntries = (
-  s: State<any>,
+  state: State<any>,
   site: Key,
   at: number,
   resumed: boolean,
@@ -1903,10 +1955,10 @@ const stopEntries = (
   start: number,
   min: number
 ): object | typeof Fail => {
-  if (s.mode === INC && s.resume !== undefined) Resume.save(s, site, at, { acc, count, pos: start })
-  if (s.mode !== BT || count < min) return Fail
-  s.pos = start
-  return entriesDone(s, site, at, resumed, acc)
+  if (state.mode === INC && state.resume !== undefined) Resume.save(state, site, at, { acc, count, pos: start })
+  if (state.mode !== BT || count < min) return Fail
+  state.pos = start
+  return entriesDone(state, site, at, resumed, acc)
 }
 
 /** The object of `Object.fromEntries`, built an entry at a time (see `internal/entries.ts`). */
@@ -1933,8 +1985,8 @@ export interface ClosureCompiler {
 export const createClosureCompiler = (kind: 0 | 1 | 2, resumable = false): ClosureCompiler => {
   const compiler = new Compiler(kind, resumable)
   return {
-    compile: (p, used) => compiler.compile(p, used),
-    note: (p, node, reason) => compiler.note(p, node, reason),
+    compile: (parserLike, used) => compiler.compile(parserLike, used),
+    note: (parserLike, node, reason) => compiler.note(parserLike, node, reason),
     firsts: compiler.firsts,
     fallbacks: compiler.fallbacks
   }
@@ -1955,9 +2007,9 @@ const compileClosure = (root: ParserLike, kind: 0 | 1 | 2, resumable = false): C
 
 /** The closure compiler as a backend. */
 export const backend: Backend = {
-  build: (p, kind, resumable) =>
+  build: (parserLike, kind, resumable) =>
     Result.match(
-      Result.try(() => compileClosure(p, kind, resumable)),
+      Result.try(() => compileClosure(parserLike, kind, resumable)),
       {
         onSuccess: ({ fallbacks, step }) => ({
           backend: "closure" as const,

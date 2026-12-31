@@ -1,5 +1,5 @@
 /** Writes a description as EBNF, in the notation of the XML specification or of ISO/IEC 14977. */
-import * as Arr from "effect/Array"
+import * as Array from "effect/Array"
 import * as Option from "effect/Option"
 import type { Description, Repeat, Term, Token } from "../../Grammar.js"
 import type { Input } from "../../Input.js"
@@ -53,10 +53,10 @@ interface Dialect {
 const sequence = (comma: string, parts: ReadonlyArray<Text>): Text =>
   parts.length === 1 && parts[0] !== undefined
     ? parts[0]
-    : { text: parts.map((t) => within(t, Sequence)).join(comma), binds: Sequence }
+    : { text: parts.map((part) => within(part, Sequence)).join(comma), binds: Sequence }
 
 /** `t`, in parentheses unless it holds together at least as tightly as `binds`. */
-const within = (t: Text, binds: number): string => (t.binds >= binds ? t.text : `(${t.text})`)
+const within = (text: Text, binds: number): string => (text.binds >= binds ? text.text : `(${text.text})`)
 
 /** Whether a code can be written inside quotes. */
 const isQuotable = (code: number): boolean => isPrintable(code) || code === 0x20
@@ -106,9 +106,9 @@ const w3c: Dialect = {
           : quoted([code], w3c)
       )
     ),
-  optional: (t) => atom(`${within(t, Atom)}?`),
-  many: (t) => atom(`${within(t, Atom)}*`),
-  some: (t) => atom(`${within(t, Atom)}+`),
+  optional: (text) => atom(`${within(text, Atom)}?`),
+  many: (text) => atom(`${within(text, Atom)}*`),
+  some: (text) => atom(`${within(text, Atom)}+`),
   times: () => undefined,
   name: (name) => {
     const word = name.replace(/[^\p{L}\p{N}_.-]+/gu, "_")
@@ -131,16 +131,16 @@ const iso: Dialect = {
   code: isoCode,
   any: "? any token ?",
   set: (ranges, description) => {
-    const codes = size(ranges) > maxListed ? [] : ranges.flatMap(([from, to]) => Arr.range(from, to))
-    if (Arr.isArrayEmpty(codes) || !codes.every(isPrintable)) return atom(isoNote(classText(ranges) ?? description))
+    const codes = size(ranges) > maxListed ? [] : ranges.flatMap(([from, to]) => Array.range(from, to))
+    if (Array.isArrayEmpty(codes) || !codes.every(isPrintable)) return atom(isoNote(classText(ranges) ?? description))
     const chars = codes.map((code) => quoted([code], iso).text)
     return { text: chars.join(" | "), binds: chars.length === 1 ? Atom : Choice }
   },
   caseless: () => undefined,
-  optional: (t) => atom(`[${t.text}]`),
-  many: (t) => atom(`{${t.text}}`),
-  some: (t) => sequence(", ", [t, atom(`{${t.text}}`)]),
-  times: (t, count) => atom(`${count} * ${within(t, Atom)}`),
+  optional: (text) => atom(`[${text.text}]`),
+  many: (text) => atom(`{${text.text}}`),
+  some: (text) => sequence(", ", [text, atom(`{${text.text}}`)]),
+  times: (text, count) => atom(`${count} * ${within(text, Atom)}`),
   name: (name) => {
     // Its names are letters, digits and spaces
     const words = name.replace(/[^\p{L}\p{N}]+/gu, " ").trim()
@@ -169,16 +169,16 @@ class Writer {
     const { dialect } = this
     switch (term._tag) {
       case "Seq":
-        return Arr.isReadonlyArrayEmpty(term.terms)
+        return Array.isReadonlyArrayEmpty(term.terms)
           ? this.note("nothing")
           : sequence(
               dialect.comma,
-              term.terms.map((t) => this.write(t))
+              term.terms.map((target) => this.write(target))
             )
       case "Alt":
-        return Arr.isReadonlyArrayEmpty(term.terms)
+        return Array.isReadonlyArrayEmpty(term.terms)
           ? this.note("never matches")
-          : { text: term.terms.map((t) => this.write(t).text).join(" | "), binds: Choice }
+          : { text: term.terms.map((target) => this.write(target).text).join(" | "), binds: Choice }
       case "Optional":
         return dialect.optional(this.write(term.term))
       case "Repeat":
@@ -193,7 +193,7 @@ class Writer {
       case "NonTerminal":
         return atom(this.nameOf(term.name))
       case "Opaque":
-        return this.note(opaqueText(term, (t) => this.write(t).text))
+        return this.note(opaqueText(term, (target) => this.write(target).text))
       case "Terminal":
         return this.token(term.token)
     }
@@ -250,7 +250,7 @@ class Writer {
     if (count === 1) return [item]
     const counted = this.dialect.times(item, count)
     if (counted !== undefined) return [counted]
-    return count * item.text.length > maxWritten ? undefined : Arr.makeBy(count, () => item)
+    return count * item.text.length > maxWritten ? undefined : Array.makeBy(count, () => item)
   }
 
   /** `item`, up to `count` times: `(a (a a?)?)?`, or `undefined` when that is too long to write out. */
@@ -262,7 +262,7 @@ class Writer {
     if (counted !== undefined) return [counted]
     if (count * item.text.length > maxWritten) return undefined
     let nested = optional
-    for (let i = 1; i < count; i++) nested = dialect.optional(sequence(dialect.comma, [item, nested]))
+    for (let index = 1; index < count; index++) nested = dialect.optional(sequence(dialect.comma, [item, nested]))
     return [nested]
   }
 
@@ -288,7 +288,7 @@ export const render = ({ rules }: Description, dialectName: "w3c" | "iso"): stri
       const { text } = writer.write(term)
       if (term._tag !== "Alt" || head.length + text.length <= maxWidth) return head + text + dialect.end
       const bar = `\n${" ".repeat(head.length - 2)}| `
-      return head + term.terms.map((t) => writer.write(t).text).join(bar) + dialect.end
+      return head + term.terms.map((target) => writer.write(target).text).join(bar) + dialect.end
     })
     .join("\n")
 }

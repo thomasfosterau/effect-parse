@@ -2,11 +2,11 @@
  * Differential tests: compiled parsers must give exactly the interpreter's
  * results, values and errors alike, on valid, invalid and truncated input.
  */
-import * as Arr from "effect/Array"
-import * as P from "effect/Predicate"
+import * as Array from "effect/Array"
+import * as Predicate from "effect/Predicate"
 import * as Context from "effect/Context"
 import * as Formatter from "effect/Formatter"
-import * as R from "effect/Record"
+import * as Record from "effect/Record"
 
 import * as Option from "effect/Option"
 import * as Effect from "effect/Effect"
@@ -59,20 +59,20 @@ type TextBackend = [name: string, T: Text.TextParsers<any>, encode: (s: string) 
 // Harness
 // -----------------------------------------------------------------------------
 
-const errorFields = (e: any) => ({
-  offset: e.offset,
-  kind: e.kind,
-  mode: e.mode,
-  expected: e.expected,
-  context: e.context,
-  contextFrames: ParseError.contextFrames(e),
-  cause: e.cause,
-  description: e.description,
-  message: e.message
+const errorFields = (entry: any) => ({
+  offset: entry.offset,
+  kind: entry.kind,
+  mode: entry.mode,
+  expected: entry.expected,
+  context: entry.context,
+  contextFrames: ParseError.contextFrames(entry),
+  cause: entry.cause,
+  description: entry.description,
+  message: entry.message
 })
 
-const outcome = (r: Result.Result<unknown, any>) =>
-  Result.isSuccess(r) ? { ok: true, value: r.success } : { ok: false, error: errorFields(r.failure) }
+const outcome = (result: Result.Result<unknown, any>) =>
+  Result.isSuccess(result) ? { ok: true, value: result.success } : { ok: false, error: errorFields(result.failure) }
 
 const compiledCopy: Record<Backend, WeakMap<Parser.Parser.Any, Parser.Parser.Any>> = {
   closure: new WeakMap(),
@@ -82,40 +82,41 @@ const compiledCopy: Record<Backend, WeakMap<Parser.Parser.Any, Parser.Parser.Any
 const backendOf = new WeakMap<Parser.Parser.Any, Backend>()
 
 /** A compiled twin of `p` (with the same description), leaving `p` interpreted. */
-const twin = <P extends Parser.Parser.Any>(p: P, backend: Backend): P => {
+const twin = <P extends Parser.Parser.Any>(value: P, backend: Backend): P => {
   const byParser = compiledCopy[backend]
-  let c = byParser.get(p)
-  if (c === undefined) {
-    c = Compiler[backend](
+  let parser = byParser.get(value)
+  if (parser === undefined) {
+    parser = Compiler[backend](
       Parser.named(
-        p,
-        Option.getOrElse(p.name, () => "root")
+        value,
+        Option.getOrElse(value.name, () => "root")
       )
     )
-    byParser.set(p, c)
-    backendOf.set(c, backend)
+    byParser.set(value, parser)
+    backendOf.set(parser, backend)
   }
   // SAFETY: `c` is `Compiler[backend](Parser.named(p, …))`, which has `p`'s
   // type; only the cache erases it to `Parser.Any`.
-  return c as P
+  return parser as P
 }
 
-/** Whether `s` has a character outside Latin-1, which `Text.latin1` cannot encode. */
-const beyondLatin1 = (s: string): boolean => Array.from(s).some((c) => (c.codePointAt(0) ?? 0) > 0xff)
+/** Whether `text` has a character outside Latin-1, which `Text.latin1` cannot encode. */
+const beyondLatin1 = (text: string): boolean =>
+  globalThis.Array.from(text).some((character) => (character.codePointAt(0) ?? 0) > 0xff)
 
 /** Runs the compiled step alone, to catch compiled failures that the fallback would hide. */
-const fast = (p: Parser.Parser.Any, input: Input.Input, context?: Context.Context<any>) => {
+const fast = (parser: Parser.Parser.Any, input: Input.Input, context?: Context.Context<any>) => {
   const state = new State(input, { context: context ?? Context.empty() })
-  const step = defined(Registry.stepFor(p, state))
+  const step = defined(Registry.stepFor(parser, state))
   const kind = state.inputKind
-  const compiled = defined(Registry.compiled(p, kind))
+  const compiled = defined(Registry.compiled(parser, kind))
   if (compiled.error !== undefined) throw compiled.error
   if (compiled.jitError !== undefined) throw compiled.jitError
   if (compiled.wasmError !== undefined) throw compiled.wasmError
-  if (backendOf.get(p) === "jit") assert.strictEqual(compiled.backend, "jit")
-  if (backendOf.get(p) === "wasm") assert.strictEqual(compiled.backend, kind === 2 ? "jit" : "wasm")
-  const a = step(state)
-  return a === Fail ? undefined : { value: a, pos: state.pos, end: state.end }
+  if (backendOf.get(parser) === "jit") assert.strictEqual(compiled.backend, "jit")
+  if (backendOf.get(parser) === "wasm") assert.strictEqual(compiled.backend, kind === 2 ? "jit" : "wasm")
+  const stepResult = step(state)
+  return stepResult === Fail ? undefined : { value: stepResult, pos: state.pos, end: state.end }
 }
 
 /**
@@ -130,14 +131,14 @@ const stepOutcome = (
 ) => {
   const state = new State(input, { partial, context: context ?? Context.empty() })
   if (step === undefined) return "missing"
-  const a = step(state)
-  return a === Fail ? { mode: state.mode } : { value: a, pos: state.pos }
+  const stepResult = step(state)
+  return stepResult === Fail ? { mode: state.mode } : { value: stepResult, pos: state.pos }
 }
 
 /** The resumable build of a registered parser (as used by streaming parses). */
-const resumableStep = (p: Parser.Parser.Any, input: Input.Input) => {
+const resumableStep = (parser: Parser.Parser.Any, input: Input.Input) => {
   const kind = new State(input).inputKind
-  const compiled = defined(Registry.compiled(p, kind, true))
+  const compiled = defined(Registry.compiled(parser, kind, true))
   if (compiled.error !== undefined) throw compiled.error
   if (compiled.jitError !== undefined) throw compiled.jitError
   const step = defined(compiled.step)
@@ -156,38 +157,38 @@ type RunOptions = Parser.ParseOptions & { readonly context?: Context.Context<any
  * (no context for `R = never`, a required one otherwise) applies.
  */
 const runners = {
-  parse: (p: Parser.Parser.Any, input: Input.Input, options?: RunOptions) =>
+  parse: (parser: Parser.Parser.Any, input: Input.Input, options?: RunOptions) =>
     // SAFETY: `options` carries the context exactly when the parser needs one.
-    Parser.parse(p, input, options as Parser.ParseOptionsWithContext<any>),
-  peek: (p: Parser.Parser.Any, input: Input.Input, options?: RunOptions) =>
+    Parser.parse(parser, input, options as Parser.ParseOptionsWithContext<any>),
+  peek: (parser: Parser.Parser.Any, input: Input.Input, options?: RunOptions) =>
     // SAFETY: `options` carries the context exactly when the parser needs one.
-    Parser.parsePeek(p, input, options as Parser.ParseOptionsWithContext<any>),
-  partial: (p: Parser.Parser.Any, input: Input.Input, options?: RunOptions) =>
+    Parser.parsePeek(parser, input, options as Parser.ParseOptionsWithContext<any>),
+  partial: (parser: Parser.Parser.Any, input: Input.Input, options?: RunOptions) =>
     // SAFETY: `options` carries the context exactly when the parser needs one.
-    Parser.parsePartial(p, input, options as Parser.ParseOptionsWithContext<any>)
+    Parser.parsePartial(parser, input, options as Parser.ParseOptionsWithContext<any>)
 }
 
 let checked = 0
 
 /** Checks that `p` gives the same results compiled and interpreted on `input`. */
-const same = (p: Parser.Parser.Any, input: Input.Input, context?: Context.Context<any>): void => {
+const same = (parser: Parser.Parser.Any, input: Input.Input, context?: Context.Context<any>): void => {
   const options = context === undefined ? undefined : { context }
-  const expected = outcome(runners.parse(p, input, options))
-  const expectedPeek = outcome(runners.peek(p, input, options))
+  const expected = outcome(runners.parse(parser, input, options))
+  const expectedPeek = outcome(runners.peek(parser, input, options))
   backends.forEach((backend) => {
-    const c = twin(p, backend)
-    const label = `${backend} on ${Formatter.formatJson(P.isString(input) ? input : Array.from(input))}`
-    expect(outcome(runners.parse(c, input, options)), label).toEqual(expected)
-    expect(outcome(runners.peek(c, input, options)), label).toEqual(expectedPeek)
+    const twinResult = twin(parser, backend)
+    const label = `${backend} on ${Formatter.formatJson(Predicate.isString(input) ? input : globalThis.Array.from(input))}`
+    expect(outcome(runners.parse(twinResult, input, options)), label).toEqual(expected)
+    expect(outcome(runners.peek(twinResult, input, options)), label).toEqual(expectedPeek)
     // The compiled step on its own succeeds exactly when the interpreter does
-    const f = fast(c, input, context)
-    expect(f !== undefined, `${label}: compiled success`).toBe(expectedPeek.ok)
-    if (f !== undefined && expected.ok) assert.strictEqual(f.pos, f.end, label)
+    const fastResult = fast(twinResult, input, context)
+    expect(fastResult !== undefined, `${label}: compiled success`).toBe(expectedPeek.ok)
+    if (fastResult !== undefined && expected.ok) assert.strictEqual(fastResult.pos, fastResult.end, label)
     // The resumable build agrees with the interpreter on partial and on complete input
-    const resumable = resumableStep(c, input)
+    const resumable = resumableStep(twinResult, input)
     ;[true, false].forEach((partial) => {
       expect(stepOutcome(resumable, input, partial, context), `${label}, resumable, partial: ${partial}`).toEqual(
-        stepOutcome(p.step, input, partial, context)
+        stepOutcome(parser.step, input, partial, context)
       )
     })
     checked++
@@ -198,7 +199,7 @@ const jsonAlphabet = '{}[],:"\\0123456789.eE+-tfnulrsa \n\tuéx😀'
 
 const jsonDocs = (() => {
   const random = rng(42)
-  const docs = Array.from({ length: 40 }, () => ` ${randomJson(random)} `)
+  const docs = globalThis.Array.from({ length: 40 }, () => ` ${randomJson(random)} `)
   docs.push("[1,,2]", '{"a": "unterminated}', '"\\x"', '"\\ud800"', '"\\ud800\\u0041"', "1e999", "-", "nan", "inf")
   docs.push('["a\\u00"]', '{"a" 1}', "[1 2]", "{,}", "", " ", "[", '"\u0000"', "0x10", "01", ".5", "5.", "-inf")
   return docs
@@ -206,11 +207,11 @@ const jsonDocs = (() => {
 
 const jsonInputs = [
   ...jsonDocs,
-  ...jsonDocs.slice(0, 20).flatMap((doc, i) => mutations(doc, jsonAlphabet, 12, i)),
+  ...jsonDocs.slice(0, 20).flatMap((doc, index) => mutations(doc, jsonAlphabet, 12, index)),
   // Every prefix of a document exercises end-of-input handling
   ...(() => {
     const doc = '{"a": [1, -2.5e3, true, null, "x\\n\\u00e9😀"], "b": {}}'
-    return Array.from({ length: doc.length + 1 }, (_, i) => doc.slice(0, i))
+    return globalThis.Array.from({ length: doc.length + 1 }, (_, index) => doc.slice(0, index))
   })()
 ]
 
@@ -239,22 +240,22 @@ describe("compiled examples", () => {
   )
 
   it.each<TextBackend>([
-    ["Text.string", Text.string, (s: string) => s],
-    ["Text.utf8", Text.utf8, (s: string) => Encoding.utf8.encode(s)],
-    ["Text.utf16le", Text.utf16le, (s: string) => Encoding.utf16le.encode(s)],
-    ["Text.utf16be", Text.utf16be, (s: string) => Encoding.utf16be.encode(s)]
-  ])("json-text with %s", (_, T, encode) => {
-    const p = jsonGrammar(T)
-    jsonInputs.forEach((input) => same(p, encode(input)))
+    ["Text.string", Text.string, (text: string) => text],
+    ["Text.utf8", Text.utf8, (text: string) => Encoding.utf8.encode(text)],
+    ["Text.utf16le", Text.utf16le, (text: string) => Encoding.utf16le.encode(text)],
+    ["Text.utf16be", Text.utf16be, (text: string) => Encoding.utf16be.encode(text)]
+  ])("json-text with %s", (_, textParsers, encode) => {
+    const parser = jsonGrammar(textParsers)
+    jsonInputs.forEach((input) => same(parser, encode(input)))
   })
 
   it.each<TextBackend>([
-    ["Text.string", Text.string, (s: string) => s],
-    ["Text.utf8", Text.utf8, (s: string) => Encoding.utf8.encode(s)],
-    ["Text.utf16le", Text.utf16le, (s: string) => Encoding.utf16le.encode(s)]
-  ])("json-fast with %s, accepting what json-text accepts", (_, T, encode) => {
-    const fast = JsonFast.jsonGrammar(T)
-    const text = jsonGrammar(T)
+    ["Text.string", Text.string, (text: string) => text],
+    ["Text.utf8", Text.utf8, (text: string) => Encoding.utf8.encode(text)],
+    ["Text.utf16le", Text.utf16le, (text: string) => Encoding.utf16le.encode(text)]
+  ])("json-fast with %s, accepting what json-text accepts", (_, textParsers, encode) => {
+    const fast = JsonFast.jsonGrammar(textParsers)
+    const text = jsonGrammar(textParsers)
     const inputs = [
       ...jsonInputs,
       '{"__proto__": 1, "toString": [2], "constructor": {"__proto__": null}}',
@@ -267,53 +268,53 @@ describe("compiled examples", () => {
     inputs.forEach((input) => {
       const bytes = encode(input)
       same(fast, bytes)
-      const a = Parser.parse(fast, bytes)
-      const b = Parser.parse(text, bytes)
-      expect(Result.isSuccess(a), input).toBe(Result.isSuccess(b))
-      expect(Result.getSuccess(a), input).toEqual(Result.getSuccess(b))
+      const firstResult = Parser.parse(fast, bytes)
+      const secondResult = Parser.parse(text, bytes)
+      expect(Result.isSuccess(firstResult), input).toBe(Result.isSuccess(secondResult))
+      expect(Result.getSuccess(firstResult), input).toEqual(Result.getSuccess(secondResult))
     })
   })
 
   it("json-text on malformed bytes", () => {
-    const p = jsonGrammar(Text.utf8)
+    const parser = jsonGrammar(Text.utf8)
     const random = rng(7)
     const base = Encoding.utf8.encode('["aé😀", {"k": "v"}, 12]')
-    Array.from({ length: 300 }).forEach((_, i) => {
+    globalThis.Array.from({ length: 300 }).forEach((_, index) => {
       const bytes = base.slice()
       const at = Math.floor(random() * bytes.length)
-      bytes[at] = arrayAt([0x80, 0xc0, 0xe0, 0xed, 0xf0, 0xf5, 0xff, 0x22, 0x5c], i % 9)
-      same(p, bytes.subarray(0, i % 3 === 0 ? bytes.length : at + 1))
+      bytes[at] = arrayAt([0x80, 0xc0, 0xe0, 0xed, 0xf0, 0xf5, 0xff, 0x22, 0x5c], index % 9)
+      same(parser, bytes.subarray(0, index % 3 === 0 ? bytes.length : at + 1))
     })
     const latin = jsonGrammar(Text.latin1)
-    Array.from({ length: 256 }).forEach((_, b) => same(latin, new Uint8Array([0x22, b, 0x22])))
+    globalThis.Array.from({ length: 256 }).forEach((_, index) => same(latin, new Uint8Array([0x22, index, 0x22])))
   })
 
   it.each([
     ["Text.utf16le", Text.utf16le, Encoding.utf16le],
     ["Text.utf16be", Text.utf16be, Encoding.utf16be]
-  ] as const)("UTF-16 unit reader on malformed and truncated %s", (_, T, enc) => {
+  ] as const)("UTF-16 unit reader on malformed and truncated %s", (_, textParsers, enc) => {
     const parsers = [
-      jsonGrammar(T),
-      T.any,
-      Parser.repeat(T.oneOf("aé😀")),
-      T.take(3),
-      T.caseless("aÉ"),
-      Parser.taken(Parser.repeat(T.noneOf("x"))),
-      Parser.repeat(T.alpha1),
+      jsonGrammar(textParsers),
+      textParsers.any,
+      Parser.repeat(textParsers.oneOf("aé😀")),
+      textParsers.take(3),
+      textParsers.caseless("aÉ"),
+      Parser.taken(Parser.repeat(textParsers.noneOf("x"))),
+      Parser.repeat(textParsers.alpha1),
       // A control character read as a unit, and one only `decode` reads
-      T.escaped(T.takeTill("é\\"), "é", T.oneOf("é\\")),
-      T.escaped(T.takeTill("😀\\"), "😀", T.oneOf("😀\\"))
+      textParsers.escaped(textParsers.takeTill("é\\"), "é", textParsers.oneOf("é\\")),
+      textParsers.escaped(textParsers.takeTill("😀\\"), "😀", textParsers.oneOf("😀\\"))
     ]
     const random = rng(13)
     const base = enc.encode('["aé😀", {"k": "v\\n"}, 12]')
-    Array.from({ length: 300 }).forEach((_, i) => {
+    globalThis.Array.from({ length: 300 }).forEach((_, index) => {
       const bytes = base.slice()
       const at = Math.floor(random() * bytes.length)
       // Lone and misordered surrogates, and units that are not the JSON syntax
-      bytes[at] = arrayAt([0xd8, 0xdb, 0xdc, 0xdf, 0x00, 0x22, 0x5c], i % 7)
+      bytes[at] = arrayAt([0xd8, 0xdb, 0xdc, 0xdf, 0x00, 0x22, 0x5c], index % 7)
       // Cutting after `at` leaves an odd length about half the time: a unit cut in two
-      const input = bytes.subarray(0, i % 3 === 0 ? bytes.length : at + 1)
-      parsers.forEach((p) => same(p, input))
+      const input = bytes.subarray(0, index % 3 === 0 ? bytes.length : at + 1)
+      parsers.forEach((parser) => same(parser, input))
     })
   })
 
@@ -328,9 +329,9 @@ describe("compiled examples", () => {
       Schema.Array(Entry).pipe(annotate({ separator: "|" })),
       Schema.Record(Schema.String, Schema.Int).pipe(annotate({ prefix: "{", separator: ",", keySeparator: "=" }))
     ])
-    const p = ParserSchema.toParser(Doc)
+    const parser = ParserSchema.toParser(Doc)
     const docs = ["x;[a,ab];3| y ; [ ] ", "{a=1,b=2,a=3}"]
-    docs.flatMap((doc) => [doc, ...mutations(doc, "xy;[],ab3 |{}=1", 200, 3)]).forEach((input) => same(p, input))
+    docs.flatMap((doc) => [doc, ...mutations(doc, "xy;[],ab3 |{}=1", 200, 3)]).forEach((input) => same(parser, input))
   })
 
   it("arithmetic", () => {
@@ -346,7 +347,7 @@ describe("compiled examples", () => {
       "1 +",
       "1 ++ 2"
     ]
-    const inputs = [...docs, ...docs.flatMap((d, i) => mutations(d, "0123456789+-*/() x", 15, 100 + i))]
+    const inputs = [...docs, ...docs.flatMap((doc, index) => mutations(doc, "0123456789+-*/() x", 15, 100 + index))]
     inputs.forEach((input) => {
       same(Arithmetic.evaluate, input)
       same(Arithmetic.ast, input)
@@ -361,7 +362,7 @@ describe("compiled examples", () => {
     const inputs = [
       doc,
       ...mutations(doc, "[]=\n abc", 120, 5),
-      ...Array.from({ length: doc.length + 1 }, (_, i) => doc.slice(0, i))
+      ...globalThis.Array.from({ length: doc.length + 1 }, (_, index) => doc.slice(0, index))
     ]
     inputs.forEach((input) => same(Ini.ini, input))
   })
@@ -372,7 +373,10 @@ describe("compiled examples", () => {
 
   it("sexpr", () => {
     const docs = ["(+ 1 2)", "(if (= 1 1) (* 2 3) 4)", "((lambda x) 1)", "(- 10 #t)", "(+ 1", "  (* (+ 1 2) (- 5 3) ) "]
-    const inputs = [...docs, ...docs.flatMap((d, i) => mutations(d, "()+-*/=# 0123456789iftx", 20, 200 + i))]
+    const inputs = [
+      ...docs,
+      ...docs.flatMap((doc, index) => mutations(doc, "()+-*/=# 0123456789iftx", 20, 200 + index))
+    ]
     inputs.forEach((input) => {
       same(Sexpr.expr, input)
       same(Sexpr.program, input)
@@ -384,7 +388,7 @@ describe("compiled examples", () => {
     const inputs = [
       doc,
       ...mutations(doc, "\r\n :/GETHP1.x", 150, 9),
-      ...Array.from({ length: doc.length + 1 }, (_, i) => doc.slice(0, i))
+      ...globalThis.Array.from({ length: doc.length + 1 }, (_, index) => doc.slice(0, index))
     ]
     inputs.forEach((input) => same(Http.request, new TextEncoder().encode(input)))
   })
@@ -394,110 +398,152 @@ describe("compiled examples", () => {
 // Combinators, exhaustively on short inputs
 // -----------------------------------------------------------------------------
 
-const a = Token.literal("a")
-const b = Token.literal("b")
+const firstParser = Token.literal("a")
+const secondParser = Token.literal("b")
 const ab = Token.literal("ab")
 const digit = Token.oneOf(Token.range("0", "9"))
 
 // One predicate the compiler sees through (with ranges), one it must call
-const aOrAstral = Token.codePoints("a or astral", (c) => c === 0x61 || c > 0xffff, [
+const aOrAstral = Token.codePoints("a or astral", (code) => code === 0x61 || code > 0xffff, [
   [0x61, 0x61],
   [0x10000, 0x10ffff]
 ])
 const digitOrSurrogate = Token.codePoints(
   "digit or surrogate",
-  (c) => (c >= 0x30 && c <= 0x39) || (c >= 0xd800 && c <= 0xdfff)
+  (code) => (code >= 0x30 && code <= 0x39) || (code >= 0xd800 && code <= 0xdfff)
 )
 
 const grammars: ReadonlyArray<readonly [string, Parser.Parser<any, any, never, string>]> = [
-  ["alt with pruning", Parser.alt(a, b, ab, Parser.succeed("none"))],
-  ["alt of shared prefixes", Parser.alt(ab, a, Parser.seq(b, a))],
-  ["alt with cut", Parser.alt(Parser.preceded(a, Parser.cut(b)), Parser.seq(a, a), Token.any)],
-  ["alt with backtrack", Parser.alt(Parser.backtrack(Parser.preceded(a, Parser.cut(b))), Parser.seq(a, a))],
-  ["alt of optional", Parser.alt(Parser.opt(a), b)],
+  ["alt with pruning", Parser.alt(firstParser, secondParser, ab, Parser.succeed("none"))],
+  ["alt of shared prefixes", Parser.alt(ab, firstParser, Parser.seq(secondParser, firstParser))],
+  [
+    "alt with cut",
+    Parser.alt(Parser.preceded(firstParser, Parser.cut(secondParser)), Parser.seq(firstParser, firstParser), Token.any)
+  ],
+  [
+    "alt with backtrack",
+    Parser.alt(
+      Parser.backtrack(Parser.preceded(firstParser, Parser.cut(secondParser))),
+      Parser.seq(firstParser, firstParser)
+    )
+  ],
+  ["alt of optional", Parser.alt(Parser.opt(firstParser), secondParser)],
   // Nested alts whose branches tie: the ties are merged lazily
   [
     "alt of tied alts",
     Parser.alt(
-      Parser.alt(a, Parser.context(b, "b"), ab),
-      Parser.alt(digit, Parser.seq(b, a)),
-      Parser.alt(Parser.alt(Token.literal("+"), a), Token.literal(".")),
+      Parser.alt(firstParser, Parser.context(secondParser, "b"), ab),
+      Parser.alt(digit, Parser.seq(secondParser, firstParser)),
+      Parser.alt(Parser.alt(Token.literal("+"), firstParser), Token.literal(".")),
       Parser.preceded(Token.literal("e"), Parser.failMessage("no e"))
     )
   ],
   [
     "repeat of tied alts",
-    Parser.seq(Parser.repeat(Parser.alt(Parser.alt(ab, a, b), digit, Parser.opt(a))), Token.literal("."))
+    Parser.seq(
+      Parser.repeat(Parser.alt(Parser.alt(ab, firstParser, secondParser), digit, Parser.opt(firstParser))),
+      Token.literal(".")
+    )
   ],
   [
     "opt and optional",
     Parser.seq(
-      Parser.opt(a),
-      Parser.optional(b),
+      Parser.opt(firstParser),
+      Parser.optional(secondParser),
       Parser.orElseSucceed(ab, () => 0)
     )
   ],
-  ["peek and not", Parser.seq(Parser.peek(a), Parser.not(ab), Token.any, Parser.opt(Parser.not(b)))],
+  [
+    "peek and not",
+    Parser.seq(Parser.peek(firstParser), Parser.not(ab), Token.any, Parser.opt(Parser.not(secondParser)))
+  ],
   // Branches that start with a lookahead: dispatched on what follows it
   [
     "alt of branches led by not",
     Parser.alt(
-      Parser.preceded(Parser.seq(Parser.not(ab), Token.literal("a.")), b),
-      Parser.preceded(Parser.not(Parser.preceded(b, Parser.cut(a))), Token.literal("bb")),
-      Parser.seq(Parser.not(digit), Parser.not(Parser.opt(a)), Token.literal(".")),
-      Parser.preceded(Parser.peek(b), Token.any),
+      Parser.preceded(Parser.seq(Parser.not(ab), Token.literal("a.")), secondParser),
+      Parser.preceded(Parser.not(Parser.preceded(secondParser, Parser.cut(firstParser))), Token.literal("bb")),
+      Parser.seq(Parser.not(digit), Parser.not(Parser.opt(firstParser)), Token.literal(".")),
+      Parser.preceded(Parser.peek(secondParser), Token.any),
       Parser.seq(Parser.not(Parser.eof), Token.any)
     )
   ],
-  ["repeat", Parser.repeat(Parser.alt(a, b))],
+  ["repeat", Parser.repeat(Parser.alt(firstParser, secondParser))],
   [
     "repeat ranges",
-    Parser.seq(Parser.repeat(a, { min: 1, max: 2 }), Parser.repeat(b, 2), Parser.repeat(Parser.alt(a, b), { max: 1 }))
+    Parser.seq(
+      Parser.repeat(firstParser, { min: 1, max: 2 }),
+      Parser.repeat(secondParser, 2),
+      Parser.repeat(Parser.alt(firstParser, secondParser), { max: 1 })
+    )
   ],
-  ["repeat of nothing", Parser.repeat(Parser.opt(a))],
-  ["fold of nothing", Parser.fold(Parser.opt(a), { init: () => 0, f: (n) => n + 1 })],
-  ["repeat until", Parser.repeatTill(Parser.alt(a, b), Token.literal("bb"), { min: 1, max: 3 })],
-  ["fold", Parser.fold(Parser.alt(a, b), { init: () => "", f: (acc, x) => acc + x.toUpperCase(), range: { min: 1 } })],
+  ["repeat of nothing", Parser.repeat(Parser.opt(firstParser))],
+  ["fold of nothing", Parser.fold(Parser.opt(firstParser), { init: () => 0, f: (count) => count + 1 })],
+  ["repeat until", Parser.repeatTill(Parser.alt(firstParser, secondParser), Token.literal("bb"), { min: 1, max: 3 })],
+  [
+    "fold",
+    Parser.fold(Parser.alt(firstParser, secondParser), {
+      init: () => "",
+      f: (acc, text) => acc + text.toUpperCase(),
+      range: { min: 1 }
+    })
+  ],
   [
     "fold while",
     Parser.seq(
-      Parser.fold(Parser.alt(a, b), { init: () => "", f: (acc, x) => acc + x, while: (acc) => !acc.endsWith("b") }),
-      Parser.fold(Parser.alt(a, b), { init: () => 0, f: (n) => n + 1, range: { min: 1, max: 3 }, while: (n) => n < 2 })
+      Parser.fold(Parser.alt(firstParser, secondParser), {
+        init: () => "",
+        f: (acc, text) => acc + text,
+        while: (acc) => !acc.endsWith("b")
+      }),
+      Parser.fold(Parser.alt(firstParser, secondParser), {
+        init: () => 0,
+        f: (count) => count + 1,
+        range: { min: 1, max: 3 },
+        while: (count) => count < 2
+      })
     )
   ],
   [
     "fold while, unused",
     Parser.taken(
       Parser.seq(
-        Parser.fold(Parser.alt(a, b), { init: () => 0, f: (n, x) => (x === "a" ? n + 1 : n), while: (n) => n < 2 }),
-        Parser.opt(b)
+        Parser.fold(Parser.alt(firstParser, secondParser), {
+          init: () => 0,
+          f: (count, text) => (text === "a" ? count + 1 : count),
+          while: (count) => count < 2
+        }),
+        Parser.opt(secondParser)
       )
     )
   ],
-  ["separated", Parser.separated(Parser.alt(ab, a), b)],
-  ["separated ranges", Parser.terminated(Parser.separated(a, b, { min: 2, max: 3 }), Parser.opt(b))],
-  ["separated of nothing", Parser.separated(Parser.opt(a), Parser.opt(b))],
+  ["separated", Parser.separated(Parser.alt(ab, firstParser), secondParser)],
+  [
+    "separated ranges",
+    Parser.terminated(Parser.separated(firstParser, secondParser, { min: 2, max: 3 }), Parser.opt(secondParser))
+  ],
+  ["separated of nothing", Parser.separated(Parser.opt(firstParser), Parser.opt(secondParser))],
   [
     "separatedFoldl1",
     Parser.separatedFoldl1<string, never, never, string, string, never, never, string>(
-      Parser.alt(a, b),
+      Parser.alt(firstParser, secondParser),
       Token.oneOf("+-"),
-      (l, op, r) => `(${l}${op}${r})`
+      (line, op, raw) => `(${line}${op}${raw})`
     )
   ],
   [
     "separatedFoldr1",
     Parser.separatedFoldr1<string, never, never, string, string, never, never, string>(
-      Parser.alt(a, b),
+      Parser.alt(firstParser, secondParser),
       Token.oneOf("+-"),
-      (l, op, r) => `(${l}${op}${r})`
+      (line, op, raw) => `(${line}${op}${raw})`
     )
   ],
   [
     "taken and spans",
     Parser.seq(
-      Parser.taken(Parser.repeat(a)),
-      Parser.span(Parser.opt(b)),
+      Parser.taken(Parser.repeat(firstParser)),
+      Parser.span(Parser.opt(secondParser)),
       Parser.withTaken(Parser.opt(ab)),
       Parser.withSpan(Token.any)
     )
@@ -507,20 +553,20 @@ const grammars: ReadonlyArray<readonly [string, Parser.Parser<any, any, never, s
     Parser.alt(
       digit.pipe(
         Parser.map(Number),
-        Parser.filter((n) => n % 2 === 0)
+        Parser.filter((count) => count % 2 === 0)
       ),
-      digit.pipe(Parser.tryMap((d) => (d === "5" ? Result.fail("five") : Result.succeed(d + d)))),
-      digit.pipe(Parser.filterMap((d) => (d === "3" ? Option.none() : Option.some(-Number(d))))),
+      digit.pipe(Parser.tryMap((digits) => (digits === "5" ? Result.fail("five") : Result.succeed(digits + digits)))),
+      digit.pipe(Parser.filterMap((digits) => (digits === "3" ? Option.none() : Option.some(-Number(digits))))),
       digit.pipe(
         Parser.mapOrFail(
-          (d) => (d === "1" ? Input.Fail : `${d}!`),
-          (d) => `no ${d}`
+          (digits) => (digits === "1" ? Input.Fail : `${digits}!`),
+          (digits) => `no ${digits}`
         )
       ),
-      Parser.mapOrFail(Token.oneOf("ab+"), (c) => (c === "+" ? Input.Fail : c.toUpperCase())),
+      Parser.mapOrFail(Token.oneOf("ab+"), (character) => (character === "+" ? Input.Fail : character.toUpperCase())),
       Token.any.pipe(
         Parser.filterOrFail(
-          (c) => c !== "x",
+          (character) => character !== "x",
           () => "x!"
         )
       )
@@ -529,30 +575,38 @@ const grammars: ReadonlyArray<readonly [string, Parser.Parser<any, any, never, s
   [
     "as, asVoid, zipWith",
     Parser.seq(
-      Parser.as(a, 1),
-      Parser.asVoid(Parser.opt(b)),
-      Parser.zipWith(Parser.opt(a), Parser.opt(b), (x, y) => [y, x])
+      Parser.as(firstParser, 1),
+      Parser.asVoid(Parser.opt(secondParser)),
+      Parser.zipWith(Parser.opt(firstParser), Parser.opt(secondParser), (firstOption, secondOption) => [
+        secondOption,
+        firstOption
+      ])
     )
   ],
   // The allocation-free spellings of map(withSpan(p)) and map(seq(...))
   [
     "mapSpan and seqWith",
     Parser.alt(
-      Parser.seqWith([digit, Parser.mapSpan(Parser.repeat(a), (xs, s, e) => [xs.length, s, e]), b], (x, y, z) => [
-        z,
-        y,
-        x
+      Parser.seqWith(
+        [digit, Parser.mapSpan(Parser.repeat(firstParser), (xs, start, end) => [xs.length, start, end]), secondParser],
+        (firstText, yValue, secondText) => [secondText, yValue, firstText]
+      ),
+      Parser.seqWith([Parser.opt(secondParser), Parser.opt(firstParser)], (firstOption, secondOption) => [
+        secondOption,
+        firstOption
       ]),
-      Parser.seqWith([Parser.opt(b), Parser.opt(a)], (x, y) => [y, x]),
-      Parser.seqWith([b], (x) => x + x),
-      Parser.seqWith([digit, digit, digit, a], (...xs) => xs.join("")),
-      Parser.mapSpan(Token.oneOf("+e"), (x, s, e) => `${x}${s}${e}`)
+      Parser.seqWith([secondParser], (text) => text + text),
+      Parser.seqWith([digit, digit, digit, firstParser], (...xs) => xs.join("")),
+      Parser.mapSpan(Token.oneOf("+e"), (text, start, end) => `${text}${start}${end}`)
     )
   ],
-  ["struct", Parser.struct({ x: Parser.opt(a), y: Parser.repeat(b, { max: 2 }), z: Token.rest })],
+  ["struct", Parser.struct({ x: Parser.opt(firstParser), y: Parser.repeat(secondParser, { max: 2 }), z: Token.rest })],
   [
     "delimited and pairs",
-    Parser.alt(Parser.delimited(a, Parser.repeat(digit), b), Parser.separatedPair(digit, Token.oneOf(":="), digit))
+    Parser.alt(
+      Parser.delimited(firstParser, Parser.repeat(digit), secondParser),
+      Parser.separatedPair(digit, Token.oneOf(":="), digit)
+    )
   ],
   [
     "dispatch",
@@ -562,8 +616,14 @@ const grammars: ReadonlyArray<readonly [string, Parser.Parser<any, any, never, s
       Parser.preceded(Parser.not(Parser.eof), Token.any)
     )
   ],
-  ["dispatch on peek", Parser.dispatch(Parser.peek(Token.any), { a: ab, b: Parser.taken(Parser.repeat(b)) })],
-  ["dispatch with a function", Parser.dispatch(digit, (d) => (d === "0" ? undefined : Token.take(Number(d))))],
+  [
+    "dispatch on peek",
+    Parser.dispatch(Parser.peek(Token.any), { a: ab, b: Parser.taken(Parser.repeat(secondParser)) })
+  ],
+  [
+    "dispatch with a function",
+    Parser.dispatch(digit, (digits) => (digits === "0" ? undefined : Token.take(Number(digits))))
+  ],
   [
     // The selector is not a single token, so the cases are chosen by key, then run inline
     "dispatch on a slice",
@@ -577,27 +637,41 @@ const grammars: ReadonlyArray<readonly [string, Parser.Parser<any, any, never, s
     "dispatch on peek, nested",
     Parser.dispatch(
       Parser.peek(Token.any),
-      { a: Parser.dispatch(Parser.peek(Parser.preceded(a, Token.any)), { b: ab, "1": Parser.seq(a, digit) }, a) },
-      Parser.taken(Parser.repeat(b))
+      {
+        a: Parser.dispatch(
+          Parser.peek(Parser.preceded(firstParser, Token.any)),
+          { b: ab, "1": Parser.seq(firstParser, digit) },
+          firstParser
+        )
+      },
+      Parser.taken(Parser.repeat(secondParser))
     )
   ],
-  ["flatMap", digit.pipe(Parser.flatMap((d) => Token.take(Number(d))))],
+  ["flatMap", digit.pipe(Parser.flatMap((digits) => Token.take(Number(digits))))],
   [
     "eof, location, rest",
     Parser.seq(
       Parser.location,
-      Parser.opt(a),
+      Parser.opt(firstParser),
       Parser.location,
       Token.restLen,
       Parser.alt(Parser.eof, Parser.asVoid(Token.rest))
     )
   ],
-  ["cut and context", Parser.preceded(a, Parser.cut(Parser.context(Parser.expected(digit, "a digit"), "number")))],
+  [
+    "cut and context",
+    Parser.preceded(firstParser, Parser.cut(Parser.context(Parser.expected(digit, "a digit"), "number")))
+  ],
   [
     "context around a swallowed failure",
     (() => {
-      const inner = Parser.preceded(a, Parser.seq(Parser.opt(Parser.preceded(b, digit)), Token.literal("e")))
-      const outer = Parser.seq(a, inner.pipe(Parser.context("inner")), b).pipe(Parser.context("outer"))
+      const inner = Parser.preceded(
+        firstParser,
+        Parser.seq(Parser.opt(Parser.preceded(secondParser, digit)), Token.literal("e"))
+      )
+      const outer = Parser.seq(firstParser, inner.pipe(Parser.context("inner")), secondParser).pipe(
+        Parser.context("outer")
+      )
       return Parser.preceded(Parser.opt(outer), Parser.alt(Parser.context(ab, "ab"), Token.literal("+")))
     })()
   ],
@@ -621,7 +695,7 @@ const grammars: ReadonlyArray<readonly [string, Parser.Parser<any, any, never, s
   [
     "withFastPath",
     Parser.separated(
-      Parser.withFastPath(Parser.terminated(Token.takeWhile("a", { min: 1 }), b), runOfAs),
+      Parser.withFastPath(Parser.terminated(Token.takeWhile("a", { min: 1 }), secondParser), runOfAs),
       Token.literal("+")
     )
   ],
@@ -629,65 +703,74 @@ const grammars: ReadonlyArray<readonly [string, Parser.Parser<any, any, never, s
   [
     "failAt",
     Parser.alt(
-      Parser.seq(Parser.taken(Parser.repeat(digit)), Parser.location, Parser.alt(a, b)).pipe(
-        Parser.flatMap(([n, at, x]) => (n.length % 2 === 0 ? Parser.succeed(x) : Parser.failAt(at - 1, n)))
+      Parser.seq(Parser.taken(Parser.repeat(digit)), Parser.location, Parser.alt(firstParser, secondParser)).pipe(
+        Parser.flatMap(([name, at, text]) =>
+          name.length % 2 === 0 ? Parser.succeed(text) : Parser.failAt(at - 1, name)
+        )
       ),
-      Parser.seq(digit, b)
+      Parser.seq(digit, secondParser)
     )
   ],
   // Skippers whose hints and furthest failures are dropped
   [
     "quiet",
     Parser.separated(
-      Parser.preceded(Parser.quiet(Parser.repeat(Parser.alt(a, Parser.seq(b, Parser.cut(a))))), Parser.alt(digit, ab)),
+      Parser.preceded(
+        Parser.quiet(Parser.repeat(Parser.alt(firstParser, Parser.seq(secondParser, Parser.cut(firstParser))))),
+        Parser.alt(digit, ab)
+      ),
       Parser.quiet(Parser.opt(Token.literal("+")))
     )
   ],
   [
     "errors only",
     Parser.alt(
-      Parser.mapError(Parser.fail("e"), (e) => e + "!"),
+      Parser.mapError(Parser.fail("e"), (entry) => entry + "!"),
       Parser.orFail(ab, () => "no ab"),
       Parser.failMessage("m")
     )
   ],
-  ["todo and reject", Parser.alt(Parser.preceded(b, Parser.todo), Parser.reject, a)],
-  ["complete", Parser.complete(Parser.repeat(a))],
-  ["recovery outside parseRecoverable", Parser.seq(Parser.resumeAfter(a, b), Parser.retryAfter(Parser.opt(b), a))],
-  ["trace", Parser.trace(Parser.repeat(Parser.alt(a, b)), "t")],
+  ["todo and reject", Parser.alt(Parser.preceded(secondParser, Parser.todo), Parser.reject, firstParser)],
+  ["complete", Parser.complete(Parser.repeat(firstParser))],
+  [
+    "recovery outside parseRecoverable",
+    Parser.seq(Parser.resumeAfter(firstParser, secondParser), Parser.retryAfter(Parser.opt(secondParser), firstParser))
+  ],
+  ["trace", Parser.trace(Parser.repeat(Parser.alt(firstParser, secondParser)), "t")],
   [
     "suspend",
     (() => {
       const nested: Parser.Parser<unknown> = Parser.alt(
-        Parser.delimited(a, Parser.repeat(Parser.suspend(() => nested)), b),
+        Parser.delimited(firstParser, Parser.repeat(Parser.suspend(() => nested)), secondParser),
         digit
       )
       return nested
     })()
   ],
-  ["orElse", Parser.orElse(ab, () => Parser.repeat(a, { min: 1 }))],
+  ["orElse", Parser.orElse(ab, () => Parser.repeat(firstParser, { min: 1 }))],
   [
     "make and gen",
     Parser.seq(
-      Parser.make((s) => (s.pos < s.end ? s.input[s.pos++] : s.backtrack("Token"))),
+      Parser.make((state) => (state.pos < state.end ? state.input[state.pos++] : state.backtrack("Token"))),
       Parser.gen(function* () {
-        const x = yield* Parser.opt(a)
-        return Option.isSome(x) ? yield* b : "-"
+        const option = yield* Parser.opt(firstParser)
+
+        return Option.isSome(option) ? yield* secondParser : "-"
       })
     )
   ],
-  ["permutation", Parser.permutation(a, b, digit)],
+  ["permutation", Parser.permutation(firstParser, secondParser, digit)],
   [
     "a combinator counting separated items",
     Parser.combinator([Parser.alt(ab, digit), Token.literal("+")], ([item, sep]) => {
-      const more = (state: State<string>, n: number): number | Fail => {
+      const more = (state: State<string>, count: number): number | Fail => {
         const start = state.pos
         if (sep(state) === Fail || item(state) === Fail) {
           if (state.mode !== "Backtrack") return Fail
           state.rewind(start)
-          return n
+          return count
         }
-        return more(state, n + 1)
+        return more(state, count + 1)
       }
       return (state) => (item(state) === Fail ? Fail : more(state, 1))
     })
@@ -696,38 +779,46 @@ const grammars: ReadonlyArray<readonly [string, Parser.Parser<any, any, never, s
   [
     "permutation of tied alts",
     Parser.seq(
-      Parser.permutation(Parser.alt(ab, Parser.context(b, "b")), Parser.alt(a, digit), Token.literal(".")),
-      Parser.opt(Parser.permutation(Parser.alt(Parser.alt(a, b), digit), Token.literal("+")))
+      Parser.permutation(
+        Parser.alt(ab, Parser.context(secondParser, "b")),
+        Parser.alt(firstParser, digit),
+        Token.literal(".")
+      ),
+      Parser.opt(Parser.permutation(Parser.alt(Parser.alt(firstParser, secondParser), digit), Token.literal("+")))
     )
   ],
   [
     "expression with tied operators",
     Expression.make({
-      operand: Parser.alt(digit, Parser.context(Parser.seq(a, b), "ab")),
+      operand: Parser.alt(digit, Parser.context(Parser.seq(firstParser, secondParser), "ab")),
       operators: [
-        Expression.prefix(Parser.alt(Token.literal("-"), Token.literal("~")), 3, (_, x) => `-${x}`),
-        Expression.postfix(Token.literal("!"), 4, (x) => `${x}!`),
-        Expression.postfix(Parser.alt(Token.literal("?"), Token.literal(".")), 4, (x) => `${x}?`),
-        Expression.infixLeft(Parser.alt(Token.literal("+"), Token.literal("-")), 1, (l, _, r) => `(${l}+${r})`),
-        Expression.infixRight(Token.literal("^"), 2, (l, _, r) => `(${l}^${r})`)
+        Expression.prefix(Parser.alt(Token.literal("-"), Token.literal("~")), 3, (_, item) => `-${item}`),
+        Expression.postfix(Token.literal("!"), 4, (item) => `${item}!`),
+        Expression.postfix(Parser.alt(Token.literal("?"), Token.literal(".")), 4, (item) => `${item}?`),
+        Expression.infixLeft(
+          Parser.alt(Token.literal("+"), Token.literal("-")),
+          1,
+          (left, _, result) => `(${left}+${result})`
+        ),
+        Expression.infixRight(Token.literal("^"), 2, (left, _, result) => `(${left}^${result})`)
       ]
     })
   ],
-  ["mapParser", Token.take(2).pipe(Parser.mapParser(Parser.repeat(a)))],
+  ["mapParser", Token.take(2).pipe(Parser.mapParser(Parser.repeat(firstParser)))],
   [
     "expression",
     Expression.make({
       operand: digit,
       operators: [
-        Expression.prefix(Token.literal("-"), 3, (_, x) => `-${x}`),
-        Expression.infixLeft(Token.literal("+"), 1, (l, _, r) => `(${l}+${r})`)
+        Expression.prefix(Token.literal("-"), 3, (_, item) => `-${item}`),
+        Expression.infixLeft(Token.literal("+"), 1, (left, _, result) => `(${left}+${result})`)
       ]
     })
   ],
   [
     "Token tokens",
     Parser.seq(
-      Token.oneOf(["a", Token.range("0", "2"), (c: string) => c === "😀"]),
+      Token.oneOf(["a", Token.range("0", "2"), (character: string) => character === "😀"]),
       Token.noneOf("ab"),
       Parser.opt(Token.take(2))
     )
@@ -741,7 +832,7 @@ const grammars: ReadonlyArray<readonly [string, Parser.Parser<any, any, never, s
     )
   ],
   ["takeTill with surrogates", Parser.seq(Token.takeTill("0", { min: 2, max: 3 }), Token.rest)],
-  ["takeWhile with a string predicate", Token.takeWhile((c: string) => c !== "b" && c < "😀")],
+  ["takeWhile with a string predicate", Token.takeWhile((character: string) => character !== "b" && character < "😀")],
   [
     "Token.codePoints with ranges",
     Parser.seq(
@@ -777,9 +868,12 @@ const grammars: ReadonlyArray<readonly [string, Parser.Parser<any, any, never, s
   [
     "fromEntries through preceded and cut",
     Parser.preceded(
-      a,
+      firstParser,
       Parser.cut(
-        Parser.terminated(Parser.separated(Parser.seq(digit, Token.oneOf("ab")), Token.literal("+"), { max: 2 }), b)
+        Parser.terminated(
+          Parser.separated(Parser.seq(digit, Token.oneOf("ab")), Token.literal("+"), { max: 2 }),
+          secondParser
+        )
       )
     ).pipe(Parser.fromEntries, Parser.context("entries"))
   ],
@@ -789,7 +883,9 @@ const grammars: ReadonlyArray<readonly [string, Parser.Parser<any, any, never, s
     Parser.fromEntries(
       // SAFETY: a deliberate type lie: the keys are `Option`s, not property
       // keys; `fromEntries` converts them as `Object.fromEntries` does.
-      Parser.repeat(Parser.seq(Parser.opt(a), Parser.opt(b))) as Parser.Parser<Array<[any, unknown]>>
+      Parser.repeat(Parser.seq(Parser.opt(firstParser), Parser.opt(secondParser))) as Parser.Parser<
+        Array<[any, unknown]>
+      >
     )
   ],
   [
@@ -797,9 +893,10 @@ const grammars: ReadonlyArray<readonly [string, Parser.Parser<any, any, never, s
     Parser.fromEntries(
       // SAFETY: a deliberate type lie: the keys are `Option`s, not property
       // keys; `fromEntries` converts them as `Object.fromEntries` does.
-      Parser.separated(Parser.seq(Parser.opt(a), Parser.opt(digit)), Parser.opt(b)) as Parser.Parser<
-        Array<[any, unknown]>
-      >
+      Parser.separated(
+        Parser.seq(Parser.opt(firstParser), Parser.opt(digit)),
+        Parser.opt(secondParser)
+      ) as Parser.Parser<Array<[any, unknown]>>
     )
   ],
   [
@@ -831,20 +928,29 @@ const grammars: ReadonlyArray<readonly [string, Parser.Parser<any, any, never, s
   ],
   ["tillLineEnding", Parser.terminated(Ascii.tillLineEnding, Parser.opt(Ascii.lineEnding))],
   ["take", Parser.seq(Token.take(2), Parser.opt(Token.take(0)), Parser.opt(Token.take(1)))],
-  ["repeat until, unbounded", Parser.repeatTill(Parser.alt(a, digit), Token.literal("b"))],
-  ["repeat until, of nothing", Parser.repeatTill(Parser.opt(a), Token.literal("b"), { max: 3 })],
-  ["repeat until a cut", Parser.repeatTill(Parser.alt(a, digit), Parser.seq(Token.literal("b"), Parser.cut(digit)))],
+  ["repeat until, unbounded", Parser.repeatTill(Parser.alt(firstParser, digit), Token.literal("b"))],
+  ["repeat until, of nothing", Parser.repeatTill(Parser.opt(firstParser), Token.literal("b"), { max: 3 })],
+  [
+    "repeat until a cut",
+    Parser.repeatTill(Parser.alt(firstParser, digit), Parser.seq(Token.literal("b"), Parser.cut(digit)))
+  ],
   [
     "separatedFoldl1 with a cut and a separator that matches nothing",
     Parser.alt(
-      Parser.separatedFoldl1(digit, Parser.seq(Token.literal("+"), Parser.cut(Parser.peek(digit))), (x, _, y) => x + y),
-      Parser.separatedFoldl1(Parser.opt(a), Parser.opt(b), (x, _, y) => Option.orElse(x, () => y))
+      Parser.separatedFoldl1(
+        digit,
+        Parser.seq(Token.literal("+"), Parser.cut(Parser.peek(digit))),
+        (firstText, _, secondText) => firstText + secondText
+      ),
+      Parser.separatedFoldl1(Parser.opt(firstParser), Parser.opt(secondParser), (firstOption, _, secondOption) =>
+        Option.orElse(firstOption, () => secondOption)
+      )
     )
   ],
   // The steps run with the input's end moved, which compiled rules don't see
   [
     "a combinator that narrows the input",
-    Parser.combinator([Parser.repeat(Parser.alt(a, b)), Token.any], ([items, last]) => (state) => {
+    Parser.combinator([Parser.repeat(Parser.alt(firstParser, secondParser)), Token.any], ([items, last]) => (state) => {
       const end = state.end
       state.end = Math.min(end, state.pos + 2)
       const taken = items(state)
@@ -862,16 +968,17 @@ describe("compiled combinators", () => {
   // Every input up to 3 characters, and a sample of longer ones
   const inputs = (() => {
     const random = rng(1)
-    const longer = Array.from({ length: 1500 }, () =>
-      Array.from({ length: 4 + Math.floor(random() * 3) }, () => alphabet[Math.floor(random() * alphabet.length)]).join(
-        ""
-      )
+    const longer = globalThis.Array.from({ length: 1500 }, () =>
+      globalThis.Array.from(
+        { length: 4 + Math.floor(random() * 3) },
+        () => alphabet[Math.floor(random() * alphabet.length)]
+      ).join("")
     )
     return [...allStrings(alphabet, 3), ...longer]
   })()
 
-  it.each(grammars)("%s", (_, p) => {
-    inputs.forEach((input) => same(p, input))
+  it.each(grammars)("%s", (_, parser) => {
+    inputs.forEach((input) => same(parser, input))
   })
 
   it("tillLineEnding, with carriage returns", () => {
@@ -884,28 +991,53 @@ describe("compiled combinators", () => {
   })
 
   // In void position (output unused) parsers compile differently
-  it.each(grammars)("%s, output unused", (_, p) => {
-    const unused = Parser.seq(Parser.taken(p), Parser.asVoid(Parser.opt(p)))
+  it.each(grammars)("%s, output unused", (_, parser) => {
+    const unused = Parser.seq(Parser.taken(parser), Parser.asVoid(Parser.opt(parser)))
     allStrings(alphabet, 3).forEach((input) => same(unused, input))
   })
 
-  const textGrammars = (T: Text.TextParsers<any>, x = "😀") => [
-    Parser.seq(T.any, Parser.opt(T.oneOf(`a${x}`)), Parser.opt(T.noneOf(["b", Token.range("0", "9")]))),
-    Parser.seq(T.alpha0, T.digit0, Parser.opt(T.takeWhile("ab+", { min: 1, max: 2 })), Parser.opt(T.take(2))),
-    Parser.seq(T.caseless("aé"), Parser.opt(T.literal(`${x}b`)), T.rest),
-    Parser.seq(T.takeTill('\\"', { max: 3 }), Parser.opt(T.takeUntil("0"))),
-    Parser.seq(T.taken(Parser.repeat(Parser.alt(T.literal("a"), T.any))), Parser.opt(T.identifier)),
-    Parser.seq(Parser.opt(T.decInt), Parser.opt(T.float), Parser.opt(T.hexUint), T.multispace0),
+  const textGrammars = (textParsers: Text.TextParsers<any>, text = "😀") => [
     Parser.seq(
-      T.escaped(T.takeTill('\\"'), "\\", Parser.alt(T.literal("n").pipe(Parser.as("\n")), T.literal("\\"))),
-      Parser.opt(T.takeEscaped(T.alpha1, "\\", T.oneOf("an")))
+      textParsers.any,
+      Parser.opt(textParsers.oneOf(`a${text}`)),
+      Parser.opt(textParsers.noneOf(["b", Token.range("0", "9")]))
     ),
-    Parser.dispatch(T.any, { a: Parser.succeed(1), é: T.alpha1, [x]: Parser.succeed(3) }, T.any),
-    Parser.seq(T.bom, Parser.alt(T.tillLineEnding, T.lineEnding)),
     Parser.seq(
-      T.takeWhile([aOrAstral, "+"], { max: 2 }),
-      Parser.opt(T.oneOf(digitOrSurrogate)),
-      Parser.opt(T.noneOf([digitOrSurrogate, "b"]))
+      textParsers.alpha0,
+      textParsers.digit0,
+      Parser.opt(textParsers.takeWhile("ab+", { min: 1, max: 2 })),
+      Parser.opt(textParsers.take(2))
+    ),
+    Parser.seq(textParsers.caseless("aé"), Parser.opt(textParsers.literal(`${text}b`)), textParsers.rest),
+    Parser.seq(textParsers.takeTill('\\"', { max: 3 }), Parser.opt(textParsers.takeUntil("0"))),
+    Parser.seq(
+      textParsers.taken(Parser.repeat(Parser.alt(textParsers.literal("a"), textParsers.any))),
+      Parser.opt(textParsers.identifier)
+    ),
+    Parser.seq(
+      Parser.opt(textParsers.decInt),
+      Parser.opt(textParsers.float),
+      Parser.opt(textParsers.hexUint),
+      textParsers.multispace0
+    ),
+    Parser.seq(
+      textParsers.escaped(
+        textParsers.takeTill('\\"'),
+        "\\",
+        Parser.alt(textParsers.literal("n").pipe(Parser.as("\n")), textParsers.literal("\\"))
+      ),
+      Parser.opt(textParsers.takeEscaped(textParsers.alpha1, "\\", textParsers.oneOf("an")))
+    ),
+    Parser.dispatch(
+      textParsers.any,
+      { a: Parser.succeed(1), é: textParsers.alpha1, [text]: Parser.succeed(3) },
+      textParsers.any
+    ),
+    Parser.seq(textParsers.bom, Parser.alt(textParsers.tillLineEnding, textParsers.lineEnding)),
+    Parser.seq(
+      textParsers.takeWhile([aOrAstral, "+"], { max: 2 }),
+      Parser.opt(textParsers.oneOf(digitOrSurrogate)),
+      Parser.opt(textParsers.noneOf([digitOrSurrogate, "b"]))
     )
   ]
   const textAlphabet = ["a", "b", "0", "é", "😀", "\\", '"', "+", "\n", "\r", "\ufeff", "Ä"]
@@ -917,18 +1049,18 @@ describe("compiled combinators", () => {
     ["Text.latin1", Text.latin1]
   ])(
     "%s parsers",
-    (name, T) => {
+    (name, textParsers) => {
       const inputs = allStrings(textAlphabet, 3)
-      textGrammars(T, name === "Text.latin1" ? "þ" : "😀").forEach((p) => {
+      textGrammars(textParsers, name === "Text.latin1" ? "þ" : "😀").forEach((textGrammar) => {
         inputs.forEach((input) => {
           if (name === "Text.latin1" && beyondLatin1(input)) return
-          same(p, T.encoding.encode(input))
+          same(textGrammar, textParsers.encoding.encode(input))
         })
         if (name !== "Text.string") {
           const random = rng(3)
-          Array.from({ length: 200 }).forEach(() => {
+          globalThis.Array.from({ length: 200 }).forEach(() => {
             same(
-              p,
+              textGrammar,
               Uint8Array.from({ length: Math.floor(random() * 6) }, () =>
                 arrayAt([0x61, 0x30, 0xc3, 0xa9, 0xf0, 0x9f, 0x98, 0x80, 0xff, 0x00, 0x5c], Math.floor(random() * 11))
               )
@@ -943,7 +1075,7 @@ describe("compiled combinators", () => {
 
   it("byte inputs", () => {
     const bytes = Token.literal(new Uint8Array([1, 2]))
-    const p = Parser.seq(
+    const parser = Parser.seq(
       Parser.opt(bytes),
       // SAFETY: a string literal also matches byte input, as its UTF-8 bytes
       // (`Token.literalImpl`); the overloads type it for string input only.
@@ -954,9 +1086,9 @@ describe("compiled combinators", () => {
       Parser.alt(Binary.u8, Parser.eof)
     )
     const random = rng(11)
-    Array.from({ length: 2000 }).forEach(() => {
+    globalThis.Array.from({ length: 2000 }).forEach(() => {
       same(
-        p,
+        parser,
         Uint8Array.from({ length: Math.floor(random() * 7) }, () =>
           arrayAt([1, 2, 0x30, 0x39, 0x41, 0x61, 0x62, 0xff], Math.floor(random() * 8))
         )
@@ -965,15 +1097,15 @@ describe("compiled combinators", () => {
   })
 
   it("takeUntil and takeUntilAny on bytes (SIMD in WebAssembly)", () => {
-    const bytes = (text: string) => Uint8Array.from(text, (c) => c.charCodeAt(0))
+    const bytes = (text: string) => Uint8Array.from(text, (character) => character.charCodeAt(0))
     const sets: ReadonlyArray<ReadonlyArray<Uint8Array>> = [
       [bytes("ab")],
       [bytes("a")],
       [bytes("abcab")],
       [bytes("ba"), bytes("ccc"), bytes("a\xff")],
       // More literals than buckets, sharing them; one of one byte
-      Array.from({ length: 11 }, (_, i) =>
-        bytes(arrayAt(["ab", "bc", "ca", "abc", "cab"], i % 5) + arrayAt("abc", i % 3))
+      globalThis.Array.from({ length: 11 }, (_, index) =>
+        bytes(arrayAt(["ab", "bc", "ca", "abc", "cab"], index % 5) + arrayAt("abc", index % 3))
       ).concat([bytes("\xff")])
     ]
     const grammars: ReadonlyArray<Parser.Parser<any, never, never, Uint8Array>> = [
@@ -988,19 +1120,19 @@ describe("compiled combinators", () => {
       Parser.repeat(Parser.terminated(Token.takeUntil(bytes("cb")), Token.take<Uint8Array>(2)))
     ]
     const random = rng(21)
-    grammars.forEach((p) => {
-      Array.from({ length: 300 }).forEach(() => {
+    grammars.forEach((grammar) => {
+      globalThis.Array.from({ length: 300 }).forEach(() => {
         same(
-          p,
+          grammar,
           Uint8Array.from({ length: Math.floor(random() * 90) }, () =>
             arrayAt([0x61, 0x62, 0x63, 0xff], Math.floor(random() * 4))
           )
         )
       })
       // Searched natively, not called back into JavaScript
-      const compiled = Registry.compiled(Compiler.wasm(p), 1)
+      const compiled = Registry.compiled(Compiler.wasm(grammar), 1)
       expect(compiled?.backend).toBe("wasm")
-      expect(compiled?.fallbacks.filter((f) => f.tag.startsWith("TakeUntil"))).toEqual([])
+      expect(compiled?.fallbacks.filter((fallback) => fallback.tag.startsWith("TakeUntil"))).toEqual([])
     })
   })
 
@@ -1008,26 +1140,31 @@ describe("compiled combinators", () => {
     const random = rng(23)
     const alphabet = ["a", "b", " ", "0", "\\", '"', "é", "😀", "\ud800", "\u0100", "\u00ff", "\u7fff", "\u8000"]
     const text = () =>
-      Array.from({ length: Math.floor(random() * 120) }, () =>
+      globalThis.Array.from({ length: Math.floor(random() * 120) }, () =>
         // Mostly runs of one class, so the vector steps are taken
         random() < 0.9 ? "ab "[Math.floor(random() * 3)] : alphabet[Math.floor(random() * alphabet.length)]
       ).join("")
-    const grammar = (T: typeof Text.string | typeof Text.utf8) =>
+    const grammar = (textParsers: typeof Text.string | typeof Text.utf8) =>
       Parser.repeat(
-        Parser.alt(T.takeWhile("ab", { min: 1 }), T.takeTill('\\"0', { min: 1 }), T.takeWhile(" ", { min: 1 }), T.any)
+        Parser.alt(
+          textParsers.takeWhile("ab", { min: 1 }),
+          textParsers.takeTill('\\"0', { min: 1 }),
+          textParsers.takeWhile(" ", { min: 1 }),
+          textParsers.any
+        )
       )
-    ;[Text.string, Text.utf8, Text.latin1].forEach((T) => {
-      const p = grammar(T)
-      Array.from({ length: 300 }).forEach(() => {
+    ;[Text.string, Text.utf8, Text.latin1].forEach((textParsers) => {
+      const parser = grammar(textParsers)
+      globalThis.Array.from({ length: 300 }).forEach(() => {
         const input = text()
-        if (T === Text.latin1 && beyondLatin1(input)) return
-        same(p, T.encoding.encode(input))
+        if (textParsers === Text.latin1 && beyondLatin1(input)) return
+        same(parser, textParsers.encoding.encode(input))
       })
     })
     const tokens = Parser.repeat(
       Parser.alt(Token.takeWhile("ab", { min: 1 }), Token.takeTill("\\0", { min: 1 }), Token.anyToken())
     )
-    Array.from({ length: 300 }).forEach(() => same(tokens, text()))
+    globalThis.Array.from({ length: 300 }).forEach(() => same(tokens, text()))
     const bytes = Parser.repeat(
       Parser.alt(
         Token.takeWhile<Uint8Array>([0x61, 0x62], { min: 1 }),
@@ -1035,35 +1172,37 @@ describe("compiled combinators", () => {
         Token.anyToken<Uint8Array>()
       )
     )
-    Array.from({ length: 300 }).forEach(() => same(bytes, new TextEncoder().encode(text())))
+    globalThis.Array.from({ length: 300 }).forEach(() => same(bytes, new TextEncoder().encode(text())))
   })
 
   it("long literals, compared many bytes at a time", () => {
     const words = ["Sherlock Holmes, consulting detective", "null", "ab", "Baker Street, 221B"]
     const grammar = Parser.repeat(
       Parser.alt(
-        ...words.map((w) => Token.literal(w)),
-        ...words.map((w) => Ascii.caseless(w)),
+        ...words.map((word) => Token.literal(word)),
+        ...words.map((word) => Ascii.caseless(word)),
         Token.literal("é😀éé😀é"),
         Token.anyToken<string>()
       )
     )
     const bytes = Parser.repeat(
       Parser.alt(
-        ...words.map((w) => Token.literal(new TextEncoder().encode(w))),
-        ...words.map((w) => Ascii.caseless(new TextEncoder().encode(w))),
+        ...words.map((word) => Token.literal(new TextEncoder().encode(word))),
+        ...words.map((word) => Ascii.caseless(new TextEncoder().encode(word))),
         Token.anyToken<Uint8Array>()
       )
     )
     const random = rng(29)
     // Each literal, or one with a byte changed or its case flipped, at every position
-    const variants = words.flatMap((w) =>
-      Array.from({ length: w.length + 1 }, (_, i) =>
-        i === w.length ? w : w.slice(0, i) + (random() < 0.5 ? "x" : (w[i]?.toUpperCase() ?? "")) + w.slice(i + 1)
+    const variants = words.flatMap((word) =>
+      globalThis.Array.from({ length: word.length + 1 }, (_, index) =>
+        index === word.length
+          ? word
+          : word.slice(0, index) + (random() < 0.5 ? "x" : (word[index]?.toUpperCase() ?? "")) + word.slice(index + 1)
       )
     )
-    Array.from({ length: 400 }).forEach(() => {
-      const input = Array.from({ length: 4 }, () => variants[Math.floor(random() * variants.length)]).join(
+    globalThis.Array.from({ length: 400 }).forEach(() => {
+      const input = globalThis.Array.from({ length: 4 }, () => variants[Math.floor(random() * variants.length)]).join(
         random() < 0.5 ? "" : "é"
       )
       same(grammar, input)
@@ -1085,15 +1224,15 @@ describe("compiled combinators", () => {
       ),
       // Values discarded, and a fold over them
       Parser.preceded(Binary.beU16, Parser.terminated(Binary.leI32, Binary.u8)),
-      Parser.fold(Binary.leU16, { init: () => 0, f: (a: number, x: number) => a + x }),
+      Parser.fold(Binary.leU16, { init: () => 0, f: (amount: number, xValue: number) => amount + xValue }),
       Parser.alt(Parser.seq(Binary.beU32, Parser.eof), Parser.seq(Binary.leU24, Binary.u8)),
       Parser.seq(Binary.u128("big"), Binary.i64("little"))
     ]
     const random = rng(12)
-    grammars.forEach((p) => {
-      Array.from({ length: 400 }).forEach(() => {
+    grammars.forEach((grammar) => {
+      globalThis.Array.from({ length: 400 }).forEach(() => {
         same(
-          p,
+          grammar,
           Uint8Array.from({ length: Math.floor(random() * 26) }, () =>
             arrayAt([0, 1, 2, 3, 0x7f, 0x80, 0xff], Math.floor(random() * 7))
           )
@@ -1109,23 +1248,23 @@ describe("compiled combinators", () => {
     allStrings(["a", "\xff", "\xc3", "\xa9"], 3).forEach((input) => {
       same(
         bytes,
-        Uint8Array.from(input, (c) => c.charCodeAt(0))
+        Uint8Array.from(input, (character) => character.charCodeAt(0))
       )
     })
   })
 
   it("escapes whose normal part can match nothing", () => {
-    const p = Parser.seq(
+    const parser = Parser.seq(
       Parser.opt(Ascii.takeEscaped(Ascii.alpha0, "\\", Token.oneOf("an"))),
       Ascii.escaped(Ascii.alpha0, "\\", Token.literal("n").pipe(Parser.as("\n"))),
       Token.rest
     )
-    allStrings(["a", "\\", "n", "0"], 4).forEach((input) => same(p, input))
+    allStrings(["a", "\\", "n", "0"], 4).forEach((input) => same(parser, input))
   })
 
   it("caseless literals with other characters", () => {
-    const p = Parser.seq(Parser.opt(Ascii.caseless("+0a")), Parser.opt(Ascii.caseless("@")), Token.rest)
-    allStrings(["+", "\u000b", "0", "\u0010", "a", "A", "@", "`"], 3).forEach((input) => same(p, input))
+    const parser = Parser.seq(Parser.opt(Ascii.caseless("+0a")), Parser.opt(Ascii.caseless("@")), Token.rest)
+    allStrings(["+", "\u000b", "0", "\u0010", "a", "A", "@", "`"], 3).forEach((input) => same(parser, input))
   })
 
   // Sets compile to comparisons on their accepted or rejected ranges, or to a
@@ -1150,10 +1289,10 @@ describe("compiled combinators", () => {
         Token.range("\u001e", "'"),
         Token.range(")", "\u00ff")
       ],
-      (c: string) => c > "m" && c !== "x"
+      (character: string) => character > "m" && character !== "x"
     ]
-    const units = Array.from({ length: 0x104 }, (_, i) => String.fromCharCode(i))
-    const inputs = [...units.map((c) => `${c}${c}a`), "é😀", "😀\u0000", "\ud800a", "Āÿ"]
+    const units = globalThis.Array.from({ length: 0x104 }, (_, index) => String.fromCharCode(index))
+    const inputs = [...units.map((unit) => `${unit}${unit}a`), "é😀", "😀\u0000", "\ud800a", "Āÿ"]
     sets.forEach((set) => {
       const token = Parser.seq(
         Parser.opt(Token.oneOf(set)),
@@ -1166,19 +1305,19 @@ describe("compiled combinators", () => {
       // predicate on characters) run on byte input, which `ByteTokenSet` does
       // not admit, to check that compiled and interpreted parsers agree there too.
       const bytes = Parser.seq(Token.takeWhile<Uint8Array>(set as never), Token.takeTill<Uint8Array>(set as never))
-      Array.from({ length: 256 }).forEach((_, b) => same(bytes, new Uint8Array([b, b, 0x61])))
+      globalThis.Array.from({ length: 256 }).forEach((_, index) => same(bytes, new Uint8Array([index, index, 0x61])))
       const texts: ReadonlyArray<Text.TextParsers<any>> = [Text.string, Text.utf8, Text.latin1]
-      texts.forEach((T) => {
+      texts.forEach((textParsers) => {
         const text = Parser.seq(
-          Parser.opt(T.oneOf(set)),
-          Parser.opt(T.noneOf(set)),
-          T.takeWhile(set),
-          T.takeTill(set, { max: 2 })
+          Parser.opt(textParsers.oneOf(set)),
+          Parser.opt(textParsers.noneOf(set)),
+          textParsers.takeWhile(set),
+          textParsers.takeTill(set, { max: 2 })
         )
         inputs.forEach((input) => {
-          if (T === Text.latin1 && beyondLatin1(input)) return
-          if (T === Text.utf8 && /[\ud800-\udfff]/.test(input.replace("😀", ""))) return
-          same(text, T.encoding.encode(input))
+          if (textParsers === Text.latin1 && beyondLatin1(input)) return
+          if (textParsers === Text.utf8 && /[\ud800-\udfff]/.test(input.replace("😀", ""))) return
+          same(text, textParsers.encoding.encode(input))
         })
       })
     })
@@ -1189,13 +1328,13 @@ describe("compiled combinators", () => {
   // are in decimal notation
   it("float conversions", () => {
     const random = rng(5)
-    const digits = (n: number) => Array.from({ length: n }, () => Math.floor(random() * 10)).join("")
-    const generated = Array.from({ length: 3000 }, (_, i) => {
-      const sign = ["", "-", "+"][i % 3]
+    const digits = (count: number) => globalThis.Array.from({ length: count }, () => Math.floor(random() * 10)).join("")
+    const generated = globalThis.Array.from({ length: 3000 }, (_, index) => {
+      const sign = ["", "-", "+"][index % 3]
       const int = digits(Math.floor(random() * 12))
       const frac = random() < 0.6 ? `.${digits(Math.floor(random() * 12))}` : ""
       const exp =
-        random() < 0.4 ? `${random() < 0.5 ? "e" : "E"}${["", "-", "+"][i % 3]}${Math.floor(random() * 30)}` : ""
+        random() < 0.4 ? `${random() < 0.5 ? "e" : "E"}${["", "-", "+"][index % 3]}${Math.floor(random() * 30)}` : ""
       return `${sign}${int}${frac}${exp}`
     })
     const inputs = [
@@ -1263,7 +1402,7 @@ describe("compiled combinators", () => {
       "4.35679845407817e15",
       "3.0517578125000000001e-5",
       "2.2250738585072011e-308",
-      ...Array.from({ length: 300 }, () =>
+      ...globalThis.Array.from({ length: 300 }, () =>
         ((random() - 0.5) * 10 ** Math.floor(random() * 30 - 12)).toPrecision(16 + Math.floor(random() * 4))
       ),
       ...generated
@@ -1271,23 +1410,23 @@ describe("compiled combinators", () => {
     const encodings: ReadonlyArray<
       readonly [name: string, float: Parser.Parser<number, never, never, any>, encode: (s: string) => Input.Input]
     > = [
-      ["string", Ascii.float, (s: string) => s],
-      ["bytes", Ascii.bytes.float, (s: string) => Encoding.utf8.encode(s)],
-      ["Text.string", Text.string.float, (s: string) => s],
-      ["Text.utf8", Text.utf8.float, (s: string) => Encoding.utf8.encode(s)],
-      ["Text.latin1", Text.latin1.float, (s: string) => Encoding.latin1.encode(s)],
-      ["Text.utf16le", Text.utf16le.float, (s: string) => Encoding.utf16le.encode(s)]
+      ["string", Ascii.float, (text: string) => text],
+      ["bytes", Ascii.bytes.float, (text: string) => Encoding.utf8.encode(text)],
+      ["Text.string", Text.string.float, (text: string) => text],
+      ["Text.utf8", Text.utf8.float, (text: string) => Encoding.utf8.encode(text)],
+      ["Text.latin1", Text.latin1.float, (text: string) => Encoding.latin1.encode(text)],
+      ["Text.utf16le", Text.utf16le.float, (text: string) => Encoding.utf16le.encode(text)]
     ]
     encodings.forEach(([, float, encode]) => {
-      const p = Parser.seq(float, Token.restLen)
+      const parser = Parser.seq(float, Token.restLen)
       inputs.forEach((input) => {
         const bytes = encode(input)
-        same(p, bytes)
-        const expected = Parser.parse(p, bytes)
+        same(parser, bytes)
+        const expected = Parser.parse(parser, bytes)
         backends.forEach((backend) => {
-          const actual = Parser.parse(twin(p, backend), bytes)
+          const actual = Parser.parse(twin(parser, backend), bytes)
           // `toEqual` does not tell 0 from -0
-          const first = (r: typeof actual) => Result.map(r, (values) => Object.is(values[0], -0))
+          const first = (result: typeof actual) => Result.map(result, (values) => Object.is(values[0], -0))
           expect(first(actual), `${backend} on ${input}`).toEqual(first(expected))
         })
       })
@@ -1310,11 +1449,13 @@ describe("compiled combinators", () => {
     it("runs the fast path in compiled code only", () => {
       const calls = { n: 0 }
       // A wrong fast path shows which runs used it
-      const p = Parser.withFastPath(grammar, fast(calls, true))
-      expect(Parser.parse(p, "aab")).toEqual(Result.succeed("aa"))
+      const fastPath = Parser.withFastPath(grammar, fast(calls, true))
+      expect(Parser.parse(fastPath, "aab")).toEqual(Result.succeed("aa"))
       expect(calls.n).toBe(0)
       backends.forEach((backend) => {
-        expect(Parser.parse(Compiler[backend](Parser.named(p, backend)), "aab"), backend).toEqual(Result.succeed("AA"))
+        expect(Parser.parse(Compiler[backend](Parser.named(fastPath, backend)), "aab"), backend).toEqual(
+          Result.succeed("AA")
+        )
       })
       // Once per backend
       expect(calls.n).toBe(backends.length)
@@ -1322,21 +1463,23 @@ describe("compiled combinators", () => {
 
     it.each(backends)("defers to the grammar, whose errors are reported (%s)", (backend) => {
       const calls = { n: 0 }
-      const p = Compiler[backend](Parser.separated(Parser.withFastPath(grammar, fast(calls)), Token.literal(",")))
+      const parser = Compiler[backend](Parser.separated(Parser.withFastPath(grammar, fast(calls)), Token.literal(",")))
       const reference = Parser.separated(grammar, Token.literal(","))
       ;["ab,aab", "ab,b", "ab,a", "", "ab,", "aab,ab,x"].forEach((input) => {
-        expect(Parser.parse(p, input), input).toEqual(Parser.parse(reference, input))
+        expect(Parser.parse(parser, input), input).toEqual(Parser.parse(reference, input))
       })
       expect(calls.n).toBeGreaterThan(0)
       // Partial input: the fast path defers at the end, and the grammar reports `Incomplete`
-      expect(Parser.parsePartial(p, "ab,aa")).toEqual(Parser.parsePartial(reference, "ab,aa"))
+      expect(Parser.parsePartial(parser, "ab,aa")).toEqual(Parser.parsePartial(reference, "ab,aa"))
     })
 
     it("verifyFastPath finds where a fast path disagrees", () => {
       const inputs = ["ab", "aab", "b", "abab", "aa", ""]
       expect(Parser.verifyFastPath(grammar, fast({ n: 0 }), inputs)).toEqual([])
       const wrong = Parser.verifyFastPath(grammar, fast({ n: 0 }, true), inputs)
-      expect(wrong.map((m) => [m.input, m.offset, m.partial])).toEqual([
+      expect(
+        wrong.map((fastPathMismatch) => [fastPathMismatch.input, fastPathMismatch.offset, fastPathMismatch.partial])
+      ).toEqual([
         ["ab", 0, false],
         ["ab", 0, true],
         ["aab", 0, false],
@@ -1362,7 +1505,8 @@ describe("compiled combinators", () => {
     const random = rng(75)
     // Astral characters and lone surrogates: a `Token` set accepts both
     const fill = ["a", "😀", "\ud800", "é", "b"]
-    const run = (n: number) => Array.from({ length: n }, () => fill[Math.floor(random() * fill.length)]).join("")
+    const run = (count: number) =>
+      globalThis.Array.from({ length: count }, () => fill[Math.floor(random() * fill.length)]).join("")
     const lengths = [0, 1, 7, 8, 9, 15, 16, 17, 33, 1000]
     const quoted = Parser.repeat(
       Parser.terminated(
@@ -1380,15 +1524,15 @@ describe("compiled combinators", () => {
         Parser.seq(Token.takeTill(",;"), Token.oneOf(",;"))
       )
     )
-    const inputs = lengths.flatMap((n) => [
-      `"${run(n)}",\n"${run(n)}"\r\n`,
-      `"${run(n)}",${'"'}${run(n)}`,
-      `${run(n)},${run(n)}\n${run(n)}`,
-      `${run(n)}\r${run(n)},`,
-      `${run(n)},x${run(n)};${run(n)},`,
-      `${run(n)};${run(n)}`
+    const inputs = lengths.flatMap((length) => [
+      `"${run(length)}",\n"${run(length)}"\r\n`,
+      `"${run(length)}",${'"'}${run(length)}`,
+      `${run(length)},${run(length)}\n${run(length)}`,
+      `${run(length)}\r${run(length)},`,
+      `${run(length)},x${run(length)};${run(length)},`,
+      `${run(length)};${run(length)}`
     ])
-    inputs.forEach((input) => [quoted, plain, backtracking].forEach((p) => same(p, input)))
+    inputs.forEach((input) => [quoted, plain, backtracking].forEach((parser) => same(parser, input)))
   })
 
   it("takeTill keeps its searches per state, across runs", () => {
@@ -1399,13 +1543,13 @@ describe("compiled combinators", () => {
       const state = new State(text)
       const next = (): ReadonlyArray<string> => {
         if (state.pos >= state.end) return []
-        const v = step(state.reset(state.pos))
-        if (v === Fail) return []
-        return Parser.run(separator, state.reset(state.pos)) === Fail ? [v] : [v, ...next()]
+        const stepResult = step(state.reset(state.pos))
+        if (stepResult === Fail) return []
+        return Parser.run(separator, state.reset(state.pos)) === Fail ? [stepResult] : [stepResult, ...next()]
       }
       return next()
     }
-    const text = Array.from({ length: 50 }, (_, i) => "x".repeat(i * 7)).join(",")
+    const text = globalThis.Array.from({ length: 50 }, (_, index) => "x".repeat(index * 7)).join(",")
     const expected = lex(field.step, text)
     backends.forEach((backend) => {
       const run = Compiler.runner(Compiler[backend](Parser.named(field, "field")))
@@ -1417,13 +1561,15 @@ describe("compiled combinators", () => {
   })
 
   it("seq tuples of every arity, by literal up to 8 and past it", () => {
-    Array.from({ length: 11 }, (_, n) => n).forEach((n) => {
-      const p = Parser.seq(...Array.from({ length: n }, () => Parser.alt(a, b)))
-      const input = "ab".repeat(n).slice(0, n)
-      expect(Parser.parse(p, input)).toEqual(Result.succeed(input.split("")))
+    globalThis.Array.from({ length: 11 }, (_, index) => index).forEach((count) => {
+      const parser = Parser.seq(
+        ...globalThis.Array.from({ length: count }, () => Parser.alt(firstParser, secondParser))
+      )
+      const input = "ab".repeat(count).slice(0, count)
+      expect(Parser.parse(parser, input)).toEqual(Result.succeed(input.split("")))
       // Each position can fail, and the output can be unused
-      allStrings(["a", "b", "0"], Math.min(n + 1, 4)).forEach((x) => same(p, x))
-      allStrings(["a", "b"], Math.min(n, 3)).forEach((x) => same(Parser.taken(p), x))
+      allStrings(["a", "b", "0"], Math.min(count + 1, 4)).forEach((text) => same(parser, text))
+      allStrings(["a", "b"], Math.min(count, 3)).forEach((text) => same(Parser.taken(parser), text))
     })
   })
 
@@ -1444,14 +1590,14 @@ describe("compiled combinators", () => {
       // a number, which `fromEntries` converts as `Object.fromEntries` does.
       Parser.repeat(Parser.seq(key, Token.oneOf("abc"))) as Parser.Parser<Array<[string, string]>>
     )
-    const describe = (o: any) => ({
-      proto: Object.getPrototypeOf(o) === Object.prototype,
-      keys: Reflect.ownKeys(o).map(String),
-      values: Reflect.ownKeys(o).map((k) => o[k]),
-      descriptors: Reflect.ownKeys(o).map((k) => Object.getOwnPropertyDescriptor(o, k))
+    const describe = (options: any) => ({
+      proto: Object.getPrototypeOf(options) === Object.prototype,
+      keys: Reflect.ownKeys(options).map(String),
+      values: Reflect.ownKeys(options).map((ownKey) => options[ownKey]),
+      descriptors: Reflect.ownKeys(options).map((ownKey) => Object.getOwnPropertyDescriptor(options, ownKey))
     })
     allStrings(["pa", "tb", "xa", "oc", "sb", "1a", "nb"], 3)
-      .map((s) => s)
+      .map((text) => text)
       .forEach((input) => {
         const expected = describe(Parser.parseSync(entries, input))
         backends.forEach((backend) => {
@@ -1470,11 +1616,11 @@ describe("compiled combinators", () => {
     const notReserved = Parser.flatMap(Parser.peek(ident), (name) =>
       name === "x" ? Parser.cut(Parser.reject) : ident
     ).pipe(Parser.expected("identifier"))
-    const p = Parser.alt(
+    const parser = Parser.alt(
       Parser.terminated(notReserved, Token.literal(";")),
       Parser.preceded(Parser.not(Parser.seq(Token.literal("a"), Token.literal(":"))), Parser.cut(Token.literal("c;")))
     )
-    allStrings(["x", "a", "b", "c", ":", ";"], 4).forEach((input) => same(p, input))
+    allStrings(["x", "a", "b", "c", ":", ";"], 4).forEach((input) => same(parser, input))
   })
 
   it("a branch led by not(p) starts with p's first units and what follows", () => {
@@ -1482,23 +1628,27 @@ describe("compiled combinators", () => {
     const arrow = Parser.preceded(Parser.seq(Parser.not(iri), Token.literal("<-")), Ascii.alpha1)
     const first = new FirstSets(0).of(arrow)
     expect(first.mode).toBe(0)
-    expect([...first.units.keys()].filter((u) => first.units[u] === 1)).toEqual(["<".charCodeAt(0)])
+    expect([...first.units.keys()].filter((unit) => first.units[unit] === 1)).toEqual(["<".charCodeAt(0)])
     // A lookahead over an unknown parser leaves the branch unknown
-    expect(new FirstSets(0).of(Parser.preceded(Parser.not(Parser.make(() => undefined)), a)).mode).toBe(2)
-    const p = Parser.alt(arrow, Parser.preceded(Parser.not(Parser.preceded(iri, Parser.cut(a))), Ascii.alpha1), iri)
-    allStrings(["<", ">", "-", "a", "x"], 4).forEach((input) => same(p, input))
+    expect(new FirstSets(0).of(Parser.preceded(Parser.not(Parser.make(() => undefined)), firstParser)).mode).toBe(2)
+    const parser = Parser.alt(
+      arrow,
+      Parser.preceded(Parser.not(Parser.preceded(iri, Parser.cut(firstParser))), Ascii.alpha1),
+      iri
+    )
+    allStrings(["<", ">", "-", "a", "x"], 4).forEach((input) => same(parser, input))
   })
 
   it("array inputs", () => {
-    const p = Parser.separated(Token.oneOf<ReadonlyArray<string>>(["x", "y"]), Token.literal(["+"]))
-    allStrings(["x", "y", "+", "z"], 5).forEach((input) => same(p, Array.from(input)))
+    const parser = Parser.separated(Token.oneOf<ReadonlyArray<string>>(["x", "y"]), Token.literal(["+"]))
+    allStrings(["x", "y", "+", "z"], 5).forEach((input) => same(parser, globalThis.Array.from(input)))
   })
 
   it("token parsers on array inputs", () => {
     type Tok = { readonly kind: string }
-    const isX = (t: Tok) => t.kind === "x"
-    const kindOf = Parser.map(Parser.peek(Token.anyToken<ReadonlyArray<Tok>>()), (t) => t.kind)
-    const p = Parser.alt(
+    const isX = (tok: Tok) => tok.kind === "x"
+    const kindOf = Parser.map(Parser.peek(Token.anyToken<ReadonlyArray<Tok>>()), (tok) => tok.kind)
+    const parser = Parser.alt(
       Parser.seq(Token.oneOf<ReadonlyArray<Tok>>(isX), Token.takeWhile<ReadonlyArray<Tok>>(isX, { min: 1, max: 2 })),
       Parser.dispatch(kindOf, {
         y: Parser.preceded(Token.anyToken<ReadonlyArray<Tok>>(), Token.takeTill<ReadonlyArray<Tok>>(isX)),
@@ -1508,17 +1658,17 @@ describe("compiled combinators", () => {
     )
     allStrings(["x", "y", "z"], 5).forEach((input) =>
       same(
-        p,
-        Array.from(input, (kind) => ({ kind }))
+        parser,
+        globalThis.Array.from(input, (kind) => ({ kind }))
       )
     )
   })
 
   it("services", () => {
     class Limit extends Context.Service<Limit, number>()("Limit") {}
-    const p = Parser.service(Limit).pipe(Parser.flatMap((n) => Parser.repeat(a, { max: n })))
-    const q = Parser.seq(p, Parser.provideService(p, Limit, 1))
-    allStrings(["a", "b"], 5).forEach((input) => same(q, input, Context.make(Limit, 2)))
+    const parser = Parser.service(Limit).pipe(Parser.flatMap((count) => Parser.repeat(firstParser, { max: count })))
+    const seqResult = Parser.seq(parser, Parser.provideService(parser, Limit, 1))
+    allStrings(["a", "b"], 5).forEach((input) => same(seqResult, input, Context.make(Limit, 2)))
   })
 
   it("checked many inputs", () => {
@@ -1533,50 +1683,50 @@ describe("compiled combinators", () => {
 describe.each(backends)("Compiler.%s", (backend) => {
   const compile: typeof Compiler.jit = Compiler[backend]
   it("returns the same parser, and is pipeable", () => {
-    const p = Parser.repeat(a)
-    expect(Compiler[backend](p)).toBe(p)
-    const q = Parser.repeat(b)
-    expect(q.pipe(compile)).toBe(q)
-    expect(Parser.parse(q, "bb")).toEqual(Result.succeed(["b", "b"]))
-    expect(Registry.compiled(q, 0)?.backend).toBe(backend)
+    const parser = Parser.repeat(firstParser)
+    expect(Compiler[backend](parser)).toBe(parser)
+    const repeatResult = Parser.repeat(secondParser)
+    expect(repeatResult.pipe(compile)).toBe(repeatResult)
+    expect(Parser.parse(repeatResult, "bb")).toEqual(Result.succeed(["b", "b"]))
+    expect(Registry.compiled(repeatResult, 0)?.backend).toBe(backend)
   })
 
   it("re-runs the interpreter for errors, so callbacks may run twice", () => {
     let calls = 0
-    const p = Compiler[backend](Parser.terminated(digit.pipe(Parser.tap(() => calls++)), b))
-    expect(Result.isSuccess(Parser.parse(p, "1b"))).toBe(true)
+    const parser = Compiler[backend](Parser.terminated(digit.pipe(Parser.tap(() => calls++)), secondParser))
+    expect(Result.isSuccess(Parser.parse(parser, "1b"))).toBe(true)
     expect(calls).toBe(1)
     calls = 0
-    const err = Parser.parse(p, "1c")
+    const err = Parser.parse(parser, "1c")
     expect(Result.isFailure(err)).toBe(true)
     expect(calls).toBe(2)
   })
 
   it("stays interpreted with tracing and recovery", () => {
     const events: Array<string> = []
-    const p = Compiler[backend](Parser.trace(Parser.resumeAfter(a, Token.any), "t"))
-    Parser.parse(p, "a", { trace: (e) => events.push(e._tag) })
+    const parser = Compiler[backend](Parser.trace(Parser.resumeAfter(firstParser, Token.any), "t"))
+    Parser.parse(parser, "a", { trace: (traceEvent) => events.push(traceEvent._tag) })
     expect(events).toEqual(["Enter", "Exit"])
-    const r = Parser.parseRecoverable(p, "x")
-    expect(r.errors.length).toBe(1)
+    const recoverable = Parser.parseRecoverable(parser, "x")
+    expect(recoverable.errors.length).toBe(1)
   })
 
   it("is safe to re-enter from a callback", () => {
     const inner = Compiler[backend](Parser.repeat(digit))
     const outer = Compiler[backend](
       Parser.separated(
-        Token.takeWhile("0123456789", { min: 1 }).pipe(Parser.map((s) => Parser.parseSync(inner, s).length)),
-        b
+        Token.takeWhile("0123456789", { min: 1 }).pipe(Parser.map((text) => Parser.parseSync(inner, text).length)),
+        secondParser
       )
     )
     expect(Parser.parseSync(outer, "12b345")).toEqual([2, 3])
   })
 
   it("reports what runs interpreted in the JSON grammar", () => {
-    const p = twin(Json.json, backend)
-    Parser.parse(p, "1")
-    const fallbacks = defined(Registry.compiled(p, 0)).fallbacks
-    expect(fallbacks.map((f) => f.tag)).toEqual(["FlatMap"])
+    const parser = twin(Json.json, backend)
+    Parser.parse(parser, "1")
+    const fallbacks = defined(Registry.compiled(parser, 0)).fallbacks
+    expect(fallbacks.map((fallback) => fallback.tag)).toEqual(["FlatMap"])
   })
 
   it("compiles the parsers inside a combinator", () => {
@@ -1585,17 +1735,17 @@ describe.each(backends)("Compiler.%s", (backend) => {
       if (state.pos < state.end && state.input[state.pos] === "x") return arrayAt(state.input, state.pos++)
       return state.backtrack("Token", ["x"])
     }, "x")
-    const p = twin(
-      Parser.combinator([Parser.alt(a, opaque), Token.literal(",")], ([item, sep]) => (state) => {
+    const parser = twin(
+      Parser.combinator([Parser.alt(firstParser, opaque), Token.literal(",")], ([item, sep]) => (state) => {
         const first = item(state)
         return first === Fail ? Fail : sep(state) === Fail ? Fail : first
       }),
       backend
     )
-    Parser.parse(p, "a,")
-    const fallbacks = defined(Registry.compiled(p, 0)).fallbacks
+    Parser.parse(parser, "a,")
+    const fallbacks = defined(Registry.compiled(parser, 0)).fallbacks
     // The WebAssembly scan runs the combinator as an island: its JIT-compiled step, whose parsers compile
-    expect(fallbacks.map((f) => (backend === "wasm" ? f.tag : f.name))).toEqual([
+    expect(fallbacks.map((fallback) => (backend === "wasm" ? fallback.tag : fallback.name))).toEqual([
       backend === "wasm" ? "Combinator" : "x"
     ])
   })
@@ -1604,24 +1754,25 @@ describe.each(backends)("Compiler.%s", (backend) => {
     const built: Array<boolean> = []
     const guard = Parser.make<undefined>((state) => {
       const before = state.failureHead
-      const c = state.pos < state.end ? arrayAt(state.input, state.pos) : ""
-      const r = c >= "0" && c <= "9" ? undefined : state.backtrack("Token", ["a digit"])
+      const arrayAtText = state.pos < state.end ? arrayAt(state.input, state.pos) : ""
+      const currentUndefined =
+        arrayAtText >= "0" && arrayAtText <= "9" ? undefined : state.backtrack("Token", ["a digit"])
       built.push(state.failureHead !== before)
-      return r
+      return currentUndefined
     }, "digit guard")
-    const p = Parser.separated(Parser.alt(Parser.preceded(guard, Ascii.digit1), Ascii.alpha1), Token.literal(" "))
-    const compiled = Compiler[backend](p)
+    const parser = Parser.separated(Parser.alt(Parser.preceded(guard, Ascii.digit1), Ascii.alpha1), Token.literal(" "))
+    const compiled = Compiler[backend](parser)
     expect(Parser.parse(compiled, "ab 12 cd")).toEqual(Result.succeed(["ab", "12", "cd"]))
     expect(built).toEqual([false, false, false])
     // The interpreted re-run builds the error, which is the interpreter's
-    ;["ab 12 cd!", "ab 1x", "", "ab  cd"].forEach((input) => same(p, input))
+    ;["ab 12 cd!", "ab 1x", "", "ab  cd"].forEach((input) => same(parser, input))
     // A step that throws leaves a caller-owned state as it found it
     const throwing = Compiler[backend](
       Parser.alt(
         Parser.make(() => {
           throw new RangeError("boom")
         }),
-        a
+        firstParser
       )
     )
     const state = new State("a")
@@ -1630,22 +1781,22 @@ describe.each(backends)("Compiler.%s", (backend) => {
   })
 
   it("runs a state whose end is not the input's length", () => {
-    const p = Compiler[backend](Parser.repeat(a))
-    Parser.parse(p, "")
+    const parser = Compiler[backend](Parser.repeat(firstParser))
+    Parser.parse(parser, "")
     const state = new State("aaa")
     state.end = 2
-    expect(defined(Registry.stepFor(p, state))(state)).toEqual(["a", "a"])
+    expect(defined(Registry.stepFor(parser, state))(state)).toEqual(["a", "a"])
   })
 
   it("takeUntil does not match past a state's end", () => {
-    const p = Compiler[backend](Token.takeUntil("-->"))
-    Parser.parse(p, "-->")
+    const parser = Compiler[backend](Token.takeUntil("-->"))
+    Parser.parse(parser, "-->")
     const state = new State("abcdefg-->h")
     state.end = 3
-    expect(P.isSymbol(defined(Registry.stepFor(p, state))(state))).toBe(true)
+    expect(Predicate.isSymbol(defined(Registry.stepFor(parser, state))(state))).toBe(true)
     const fits = new State("abc-->h")
     fits.end = 6
-    expect(defined(Registry.stepFor(p, fits))(fits)).toBe("abc")
+    expect(defined(Registry.stepFor(parser, fits))(fits)).toBe("abc")
   })
 })
 
@@ -1657,13 +1808,13 @@ describe.each(backends)("Compiler.%s", (backend) => {
  * A compiled twin of `p` whose root `step` (the interpreter) counts its
  * calls, so tests can tell whether a runner took the compiled path.
  */
-const watched = <P extends Parser.Parser.Any>(p: P, backend: Backend) => {
-  const c = Compiler[backend](Parser.named(p, "watched"))
-  const step = c.step
+const watched = <P extends Parser.Parser.Any>(value: P, backend: Backend) => {
+  const parser = Compiler[backend](Parser.named(value, "watched"))
+  const step = parser.step
   // SAFETY: `c` is `p` renamed (`Parser.named`) and registered for a
   // compiler; it runs on the same input and produces the same values as `p`.
-  const counter = { parser: c as P, interpreted: 0 }
-  Object.defineProperty(c, "step", {
+  const counter = { parser: parser as P, interpreted: 0 }
+  Object.defineProperty(parser, "step", {
     value: (state: State<any>) => {
       counter.interpreted++
       return step(state)
@@ -1677,64 +1828,73 @@ const watched = <P extends Parser.Parser.Any>(p: P, backend: Backend) => {
  * `parsePartial` by `by`, leaving out the message, whose line and column
  * are counted in the whole input.
  */
-const shifted = (o: any, by: number) => {
-  if (!o.ok) {
-    const contextFrames = o.error.contextFrames.map((c: ParseError.ContextFrame) => ({ ...c, start: c.start + by }))
-    return { ...o, error: { ...o.error, offset: o.error.offset + by, contextFrames, message: undefined } }
+const shifted = (options: any, by: number) => {
+  if (!options.ok) {
+    const contextFrames = options.error.contextFrames.map((contextFrame: ParseError.ContextFrame) => ({
+      ...contextFrame,
+      start: contextFrame.start + by
+    }))
+    return {
+      ...options,
+      error: { ...options.error, offset: options.error.offset + by, contextFrames, message: undefined }
+    }
   }
-  if (o.value?._tag === "Done") return { ...o, value: { ...o.value, offset: o.value.offset + by } }
-  return o
+  if (options.value?._tag === "Done")
+    return { ...options, value: { ...options.value, offset: options.value.offset + by } }
+  return options
 }
 
-const concatInput = (a: Input.Input, b: Input.Input): Input.Input => {
-  if (P.isString(a) && P.isString(b)) return a + b
-  if (!(a instanceof Uint8Array && b instanceof Uint8Array)) return assert.fail("concatInput: mixed inputs")
-  const out = new Uint8Array(a.length + b.length)
-  out.set(a)
-  out.set(b, a.length)
+const concatInput = (left: Input.Input, right: Input.Input): Input.Input => {
+  if (Predicate.isString(left) && Predicate.isString(right)) return left + right
+  if (!(left instanceof Uint8Array && right instanceof Uint8Array)) return assert.fail("concatInput: mixed inputs")
+  const out = new Uint8Array(left.length + right.length)
+  out.set(left)
+  out.set(right, left.length)
   return out
 }
 
 /**
- * Checks that running `p` from just after `prefix` gives the results of
+ * Checks that running `parser` from just after `prefix` gives the results of
  * running it on `input`, with offsets moved by the length of the prefix
  * (unless it returns `positions`); that it gives the same results compiled;
  * and that compiled runs call the interpreter only to report a failure or
- * `Incomplete`. With `leafRoot`, `p` may be a token parser, which the
+ * `Incomplete`. With `leafRoot`, `parser` may be a token parser, which the
  * resumable build runs interpreted near the end of partial input, so
  * partial runs are not counted.
  */
 const sameAtOffset = (
-  p: Parser.Parser.Any,
+  parser: Parser.Parser.Any,
   prefix: Input.Input,
   input: Input.Input,
   options?: { readonly positions?: boolean; readonly leafRoot?: boolean }
 ): void => {
   const whole = concatInput(prefix, input)
   const offset = prefix.length
-  const label = Formatter.formatJson(P.isString(input) ? input : Array.from(input))
-  R.toEntries(runners).forEach(([runner, run]) => {
-    const expected: any = outcome(run(p, whole, { offset }))
+  const label = Formatter.formatJson(Predicate.isString(input) ? input : globalThis.Array.from(input))
+  Record.toEntries(runners).forEach(([runner, run]) => {
+    const expected: any = outcome(run(parser, whole, { offset }))
     // Values that are positions (spans, `location`) are positions in the whole input
     if (!options?.positions) {
       assert.deepEqual(
         shifted(expected, 0),
-        shifted(outcome(run(p, input)), offset),
+        shifted(outcome(run(parser, input)), offset),
         `${runner}, interpreted on ${label}`
       )
     }
     backends.forEach((backend) => {
-      const w = watched(p, backend)
-      expect(outcome(run(w.parser, whole, { offset })), `${runner}, ${backend} on ${label}`).toEqual(expected)
+      const watchedResult = watched(parser, backend)
+      expect(outcome(run(watchedResult.parser, whole, { offset })), `${runner}, ${backend} on ${label}`).toEqual(
+        expected
+      )
       // Unless the root itself runs interpreted (`permutation`, say)
       const kind = new State(whole).inputKind
-      const rootFallback = defined(Registry.compiled(w.parser, kind, runner === "partial")).fallbacks.some(
-        (f) => f.name === "watched"
+      const rootFallback = defined(Registry.compiled(watchedResult.parser, kind, runner === "partial")).fallbacks.some(
+        (fallback) => fallback.name === "watched"
       )
       if (rootFallback || (runner === "partial" && options?.leafRoot)) return
       // An error is built interpreted; `Incomplete` comes from the compiled run itself
       const rerun = !expected.ok
-      expect(w.interpreted, `${runner}, ${backend} on ${label}: interpreted runs`).toBe(rerun ? 1 : 0)
+      expect(watchedResult.interpreted, `${runner}, ${backend} on ${label}: interpreted runs`).toBe(rerun ? 1 : 0)
     })
   })
 }
@@ -1742,45 +1902,45 @@ const sameAtOffset = (
 /** Runs a parser on a fresh state with `run`: its value and position, or its failure. */
 const stateOutcome = (run: Parser.Parser.Any["step"], input: Input.Input, partial: boolean) => {
   const state = new State(input, { partial })
-  const a = run(state)
-  return a === Fail ? { mode: state.mode, failure: state.reportedFailure() } : { value: a, pos: state.pos }
+  const value = run(state)
+  return value === Fail ? { mode: state.mode, failure: state.reportedFailure() } : { value, pos: state.pos }
 }
 
 describe("Parser.run", () => {
   it("agrees with the step, compiled or not, in complete and partial mode", () => {
-    const check = (name: string, g: Parser.Parser.Any, input: string, partial: boolean) => {
-      const expected = stateOutcome(g.step, input, partial)
+    const check = (name: string, parser: Parser.Parser.Any, input: string, partial: boolean) => {
+      const expected = stateOutcome(parser.step, input, partial)
       const label = `${name} on "${input}", partial: ${partial}`
       expect(
-        stateOutcome((s) => Parser.run(g, s), input, partial),
+        stateOutcome((state) => Parser.run(parser, state), input, partial),
         `${label}, interpreted`
       ).toEqual(expected)
       backends.forEach((backend) => {
-        const c = twin(g, backend)
+        const twinResult = twin(parser, backend)
         expect(
-          stateOutcome((s) => Parser.run(c, s), input, partial),
+          stateOutcome((state) => Parser.run(twinResult, state), input, partial),
           `${label}, ${backend}`
         ).toEqual(expected)
       })
     }
     const inputs = allStrings(alphabet, 2)
-    grammars.forEach(([name, g]) =>
-      inputs.forEach((input) => [false, true].forEach((partial) => check(name, g, input, partial)))
+    grammars.forEach(([name, parser]) =>
+      inputs.forEach((input) => [false, true].forEach((partial) => check(name, parser, input, partial)))
     )
   }, 30_000)
 
   it("reports Incomplete compiled as the interpreter does, needed included", () => {
     const inputs = allStrings(alphabet, 3)
-    grammars.forEach(([name, g]) =>
+    grammars.forEach(([name, parser]) =>
       backends.forEach((backend) => {
-        const c = twin(g, backend)
+        const twinResult = twin(parser, backend)
         inputs.forEach((input) => {
           const label = `${name} on "${input}", ${backend}`
-          expect(Parser.parsePartial(c, input), label).toEqual(Parser.parsePartial(g, input))
+          expect(Parser.parsePartial(twinResult, input), label).toEqual(Parser.parsePartial(parser, input))
           const state = new State(input, { partial: true })
-          if (Parser.run(c, state, { diagnostics: false }) !== Fail || state.mode !== "Incomplete") return
+          if (Parser.run(twinResult, state, { diagnostics: false }) !== Fail || state.mode !== "Incomplete") return
           const reference = new State(input, { partial: true })
-          expect(g.step(reference), label).toBe(Fail)
+          expect(parser.step(reference), label).toBe(Fail)
           expect([reference.mode, reference.failure.needed], label).toEqual(["Incomplete", state.failure.needed])
         })
       })
@@ -1788,29 +1948,29 @@ describe("Parser.run", () => {
   }, 60_000)
 
   it.each([
-    ["json.ts", Json.json, (s: string): Input.Input => s],
-    ["json-text, Text.utf8", jsonGrammar(Text.utf8), (s: string): Input.Input => new TextEncoder().encode(s)],
+    ["json.ts", Json.json, (text: string): Input.Input => text],
+    ["json-text, Text.utf8", jsonGrammar(Text.utf8), (text: string): Input.Input => new TextEncoder().encode(text)],
     [
       "json-fast, Text.utf16le",
       JsonFast.jsonGrammar(Text.utf16le),
-      (s: string): Input.Input => Encoding.utf16le.encode(s)
+      (text: string): Input.Input => Encoding.utf16le.encode(text)
     ]
   ] as const)(
     "parsePartial agrees compiled on every prefix of JSON (%s)",
-    (_, g, encode) => {
+    (_, parser, encode) => {
       const docs = [
         '{"a": [1, -2.5e3, true, null, "x\\n\\u00e9😀\\"q"], "b": {}} ',
         arrayAt(jsonDocs, 3),
         arrayAt(jsonDocs, 7)
       ]
-      const p: Parser.Parser<unknown, never, never, any> = g
+      const part: Parser.Parser<unknown, never, never, any> = parser
       backends.forEach((backend) => {
-        const c = twin(p, backend)
+        const twinResult = twin(part, backend)
         docs.forEach((doc) =>
-          Array.from({ length: doc.length + 1 }, (_, i) => i).forEach((i) => {
-            const input = encode(doc.slice(0, i))
-            expect(Parser.parsePartial(c, input), `${backend}, prefix of ${i} characters`).toEqual(
-              Parser.parsePartial(p, input)
+          globalThis.Array.from({ length: doc.length + 1 }, (_, index) => index).forEach((index) => {
+            const input = encode(doc.slice(0, index))
+            expect(Parser.parsePartial(twinResult, input), `${backend}, prefix of ${index} characters`).toEqual(
+              Parser.parsePartial(part, input)
             )
           })
         )
@@ -1821,62 +1981,62 @@ describe("Parser.run", () => {
 
   it.each(backends)("runs compiled with the %s backend, interpreting only failures", (backend) => {
     const token = Parser.preceded(Ascii.multispace0, Parser.alt(Ascii.alpha1, Ascii.digit1, Token.literal("=")))
-    const w = watched(token, backend)
+    const watchedResult = watched(token, backend)
     const state = new State("let x = 10;")
     const next = (): ReadonlyArray<string> => {
-      const t = Parser.run(w.parser, state.reset(state.pos, { partial: true }))
-      return t === Fail ? [] : [t, ...next()]
+      const target = Parser.run(watchedResult.parser, state.reset(state.pos, { partial: true }))
+      return target === Fail ? [] : [target, ...next()]
     }
     expect(next()).toEqual(["let", "x", "=", "10"])
     // Only the failure at ";" ran interpreted, and left the interpreter's failure
-    expect(w.interpreted).toBe(1)
+    expect(watchedResult.interpreted).toBe(1)
     expect(state.pos).toBe(10)
     expect(state.mode).toBe("Backtrack")
     expect(state.reportedFailure().offset).toBe(10)
     // At the end of a partial input, the step reports `Incomplete`
-    w.interpreted = 0
-    expect(Parser.run(w.parser, new State("let x", { partial: true, offset: 3 }))).toBe(Fail)
-    expect(w.interpreted).toBe(1)
-    expect(Parser.run(w.parser, new State("let x", { offset: 3 }))).toBe("x")
-    expect(w.interpreted).toBe(1)
+    watchedResult.interpreted = 0
+    expect(Parser.run(watchedResult.parser, new State("let x", { partial: true, offset: 3 }))).toBe(Fail)
+    expect(watchedResult.interpreted).toBe(1)
+    expect(Parser.run(watchedResult.parser, new State("let x", { offset: 3 }))).toBe("x")
+    expect(watchedResult.interpreted).toBe(1)
   })
 
   it.each(backends)("skips the interpreted re-run with diagnostics off (%s)", (backend) => {
-    const w = watched(Parser.delimited(Token.literal("("), Ascii.digit1, Token.literal(")")), backend)
+    const watchedResult = watched(Parser.delimited(Token.literal("("), Ascii.digit1, Token.literal(")")), backend)
     const state = new State("(12) (x)")
-    expect(Parser.run(w.parser, state, { diagnostics: false })).toBe("12")
+    expect(Parser.run(watchedResult.parser, state, { diagnostics: false })).toBe("12")
     const before = state.failure
     // Fails after reading "(": the mode is set, the cursor is back where the run started
-    expect(Parser.run(w.parser, state.reset(5), { diagnostics: false })).toBe(Fail)
+    expect(Parser.run(watchedResult.parser, state.reset(5), { diagnostics: false })).toBe(Fail)
     expect(state.mode).toBe("Backtrack")
     expect(state.pos).toBe(5)
     expect(state.failure).toBe(before)
-    expect(w.interpreted).toBe(0)
+    expect(watchedResult.interpreted).toBe(0)
     // `Incomplete` on a partial input, and `Cut` from a committed failure
-    expect(Parser.run(w.parser, new State("(1", { partial: true }), { diagnostics: false })).toBe(Fail)
+    expect(Parser.run(watchedResult.parser, new State("(1", { partial: true }), { diagnostics: false })).toBe(Fail)
     const partial = new State("(1", { partial: true })
-    Parser.run(w.parser, partial, { diagnostics: false })
+    Parser.run(watchedResult.parser, partial, { diagnostics: false })
     expect(partial.mode).toBe("Incomplete")
     const committed = Compiler[backend](Parser.preceded(Token.literal("("), Parser.cut(Ascii.digit1)))
     const cut = new State("(x")
     expect(Parser.run(committed, cut, { diagnostics: false })).toBe(Fail)
     expect(cut.mode).toBe("Cut")
-    expect(w.interpreted).toBe(0)
+    expect(watchedResult.interpreted).toBe(0)
     // With diagnostics (the default), the failure is the interpreter's
-    expect(Parser.run(w.parser, state.reset(5))).toBe(Fail)
-    expect(w.interpreted).toBe(1)
+    expect(Parser.run(watchedResult.parser, state.reset(5))).toBe(Fail)
+    expect(watchedResult.interpreted).toBe(1)
     expect(state.failure.offset).toBe(6)
   })
 
   it("runs interpreted under a tracer or with recovery on", () => {
-    const w = watched(Ascii.alpha1, "jit")
+    const watchedResult = watched(Ascii.alpha1, "jit")
     const traced = new State("abc")
     traced.tracer = () => {}
-    expect(Parser.run(w.parser, traced)).toBe("abc")
+    expect(Parser.run(watchedResult.parser, traced)).toBe("abc")
     const recovering = new State("abc")
     recovering.recovered = []
-    expect(Parser.run(w.parser, recovering)).toBe("abc")
-    expect(w.interpreted).toBe(2)
+    expect(Parser.run(watchedResult.parser, recovering)).toBe("abc")
+    expect(watchedResult.interpreted).toBe(2)
   })
 
   it("reports deep nesting as a TooDeep failure", () => {
@@ -1888,9 +2048,9 @@ describe("Parser.run", () => {
       ),
       Token.literal("x")
     )
-    const c = Compiler.jit(nested)
+    const parser = Compiler.jit(nested)
     const state = new State("[".repeat(200_000))
-    expect(Parser.run(c, state)).toBe(Fail)
+    expect(Parser.run(parser, state)).toBe(Fail)
     expect(state.mode).toBe("Cut")
     expect(state.failure.kind).toBe("TooDeep")
   })
@@ -1899,19 +2059,19 @@ describe("Parser.run", () => {
 describe("Compiler.runner", () => {
   it("agrees with Parser.run, compiled or not, in complete and partial mode", () => {
     const inputs = allStrings(alphabet, 2)
-    grammars.forEach(([name, g]) => {
+    grammars.forEach(([name, parser]) => {
       const runners = [
-        ["interpreted", g, Compiler.runner(g)] as const,
+        ["interpreted", parser, Compiler.runner(parser)] as const,
         ...backends.map((backend) => {
-          const c = twin(g, backend)
-          return [backend, c, Compiler.runner(c)] as const
+          const twinResult = twin(parser, backend)
+          return [backend, twinResult, Compiler.runner(twinResult)] as const
         })
       ]
       inputs.forEach((input) =>
         [false, true].forEach((partial) =>
-          runners.forEach(([label, p, run]) => {
+          runners.forEach(([label, part, run]) => {
             expect(stateOutcome(run, input, partial), `${name} on "${input}", partial: ${partial}, ${label}`).toEqual(
-              stateOutcome((s) => Parser.run(p, s), input, partial)
+              stateOutcome((state) => Parser.run(part, state), input, partial)
             )
           })
         )
@@ -1920,8 +2080,8 @@ describe("Compiler.runner", () => {
   }, 30_000)
 
   it.each(backends)("follows the state's input kind, mode and end (%s)", (backend) => {
-    const w = watched(Parser.terminated(Ascii.digit1, Token.literal(";")), backend)
-    const run: (state: State<any>) => string | Uint8Array | typeof Fail = Compiler.runner(w.parser)
+    const watchedResult = watched(Parser.terminated(Ascii.digit1, Token.literal(";")), backend)
+    const run: (state: State<any>) => string | Uint8Array | typeof Fail = Compiler.runner(watchedResult.parser)
     expect(run(new State("12;"))).toBe("12")
     expect(run(new State(new TextEncoder().encode("34;")))).toEqual(new TextEncoder().encode("34"))
     // Partial states run the resumable build, and report `Incomplete`
@@ -1937,12 +2097,12 @@ describe("Compiler.runner", () => {
     expect(run(short)).toBe(Fail)
     expect(short.failure.offset).toBe(1)
     // Every failure above ran interpreted once (two), and nothing else did
-    expect(w.interpreted).toBe(2)
+    expect(watchedResult.interpreted).toBe(2)
   })
 
   it.each(backends)("skips the interpreted re-run with diagnostics off (%s)", (backend) => {
-    const w = watched(Parser.delimited(Token.literal("("), Ascii.digit1, Token.literal(")")), backend)
-    const run = Compiler.runner(w.parser, { diagnostics: false })
+    const watchedResult = watched(Parser.delimited(Token.literal("("), Ascii.digit1, Token.literal(")")), backend)
+    const run = Compiler.runner(watchedResult.parser, { diagnostics: false })
     const state = new State("(12) (x)")
     expect(run(state)).toBe("12")
     const before = state.failure
@@ -1950,17 +2110,17 @@ describe("Compiler.runner", () => {
     expect(state.mode).toBe("Backtrack")
     expect(state.pos).toBe(5)
     expect(state.failure).toBe(before)
-    expect(w.interpreted).toBe(0)
+    expect(watchedResult.interpreted).toBe(0)
   })
 
   it("runs interpreted under a tracer or with recovery on", () => {
-    const w = watched(Ascii.alpha1, "jit")
-    const run = Compiler.runner(w.parser)
+    const watchedResult = watched(Ascii.alpha1, "jit")
+    const run = Compiler.runner(watchedResult.parser)
     const traced = new State("abc")
     traced.tracer = () => {}
     expect(run(traced)).toBe("abc")
     expect(run(new State("abc"))).toBe("abc")
-    expect(w.interpreted).toBe(1)
+    expect(watchedResult.interpreted).toBe(1)
   })
 
   it.each(backends)("reports deep nesting as a TooDeep failure (%s)", (backend) => {
@@ -1988,20 +2148,20 @@ describe("ParserStream.parseMany", () => {
   it.effect.each(backends)("runs compiled with the %s backend, interpreting only where a chunk ends", (backend) =>
     Effect.gen(function* () {
       const line = Parser.terminated(Ascii.decInt, Token.literal("\n"))
-      const w = watched(line, backend)
-      const collect = (p: typeof line, chunks: ReadonlyArray<string>) =>
-        Stream.fromIterable(chunks).pipe(ParserStream.parseMany(p), Stream.runCollect)
+      const watchedResult = watched(line, backend)
+      const collect = (parser: typeof line, chunks: ReadonlyArray<string>) =>
+        Stream.fromIterable(chunks).pipe(ParserStream.parseMany(parser), Stream.runCollect)
       const chunks = ["1\n2", "3\n-4\n5", "\n6\n"]
-      expect(yield* collect(w.parser, chunks)).toEqual(yield* collect(line, chunks))
-      expect(yield* collect(w.parser, chunks)).toEqual([1, 23, -4, 5, 6])
+      expect(yield* collect(watchedResult.parser, chunks)).toEqual(yield* collect(line, chunks))
+      expect(yield* collect(watchedResult.parser, chunks)).toEqual([1, 23, -4, 5, 6])
       // "2" and "5", cut short by their chunk, end `Incomplete` compiled: nothing runs interpreted
-      expect(w.interpreted).toBe(0)
+      expect(watchedResult.interpreted).toBe(0)
       const failed = yield* Effect.flip(
-        Stream.fromIterable(["1\nx\n"]).pipe(ParserStream.parseMany(w.parser), Stream.runCollect)
+        Stream.fromIterable(["1\nx\n"]).pipe(ParserStream.parseMany(watchedResult.parser), Stream.runCollect)
       )
       // The interpreter's error, with offsets in the buffer of unconsumed input
-      expect(w.interpreted).toBe(1)
-      assert(P.isTagged(failed, "ParseError"))
+      expect(watchedResult.interpreted).toBe(1)
+      assert(Predicate.isTagged(failed, "ParseError"))
       expect(failed.offset).toBe(2)
       expect(failed.input).toEqual(Option.some("1\nx\n"))
     })
@@ -2014,9 +2174,9 @@ describe("running from an offset", () => {
   })
 
   it("json-text with Text.utf8", () => {
-    const p = jsonGrammar(Text.utf8)
+    const parser = jsonGrammar(Text.utf8)
     const prefix = Encoding.utf8.encode("é😀{")
-    jsonInputs.forEach((input) => sameAtOffset(p, prefix, Encoding.utf8.encode(input)))
+    jsonInputs.forEach((input) => sameAtOffset(parser, prefix, Encoding.utf8.encode(input)))
   })
 
   // Every grammar on every short string, in every runner and backend, each
@@ -2024,50 +2184,50 @@ describe("running from an offset", () => {
   // (a WebAssembly module takes about 0.5 ms), and two to three times that
   // under coverage
   it("combinators", () => {
-    grammars.forEach(([name, g]) => {
+    grammars.forEach(([name, parser]) => {
       const positions = name === "taken and spans" || name === "eof, location, rest" || name === "mapSpan and seqWith"
-      allStrings(alphabet, 2).forEach((input) => sameAtOffset(g, "ab\n", input, { positions, leafRoot: true }))
+      allStrings(alphabet, 2).forEach((input) => sameAtOffset(parser, "ab\n", input, { positions, leafRoot: true }))
     })
   }, 120_000)
 
   it.each(backends)("takes the compiled path with the %s backend, in complete and partial mode", (backend) => {
     const token = Parser.preceded(Ascii.multispace0, Parser.alt(Ascii.alpha1, Ascii.digit1, Token.literal("=")))
-    const w = watched(token, backend)
+    const watchedResult = watched(token, backend)
     const buffer = "let x = 10;"
     // A lexer loop: one token at a time, in partial mode, until the buffer runs out
     const tokens: Array<string> = []
     const lex = (offset: number): number => {
-      const r = Parser.parsePartial(w.parser, buffer, { offset })
-      if (Result.isFailure(r) || r.success._tag === "Incomplete") return offset
-      tokens.push(r.success.value)
-      return lex(r.success.offset)
+      const partial = Parser.parsePartial(watchedResult.parser, buffer, { offset })
+      if (Result.isFailure(partial) || partial.success._tag === "Incomplete") return offset
+      tokens.push(partial.success.value)
+      return lex(partial.success.offset)
     }
     const offset = lex(0)
     expect(tokens).toEqual(["let", "x", "=", "10"])
     expect(offset).toBe(10)
     // Only the final failure (at ";") ran interpreted
-    expect(w.interpreted).toBe(1)
-    w.interpreted = 0
-    expect(Parser.parsePartial(w.parser, "let x", { offset: 3 })).toEqual(
+    expect(watchedResult.interpreted).toBe(1)
+    watchedResult.interpreted = 0
+    expect(Parser.parsePartial(watchedResult.parser, "let x", { offset: 3 })).toEqual(
       Result.succeed({ _tag: "Incomplete", needed: Option.some(1) })
     )
     // `Incomplete`, `needed` included, comes from the compiled run: nothing runs interpreted
-    expect(w.interpreted).toBe(0)
-    w.interpreted = 0
-    expect(Parser.parse(w.parser, buffer.slice(0, 10), { offset: 7 })).toEqual(Result.succeed("10"))
-    expect(Parser.parsePeek(w.parser, buffer, { offset: 3 })).toEqual(Result.succeed([" = 10;", "x"]))
-    expect(Parser.parseSync(w.parser, "let x", { offset: 3 })).toBe("x")
-    expect(w.interpreted).toBe(0)
-    expect(Registry.compiled(w.parser, 0, false)?.backend).toBe(backend)
+    expect(watchedResult.interpreted).toBe(0)
+    watchedResult.interpreted = 0
+    expect(Parser.parse(watchedResult.parser, buffer.slice(0, 10), { offset: 7 })).toEqual(Result.succeed("10"))
+    expect(Parser.parsePeek(watchedResult.parser, buffer, { offset: 3 })).toEqual(Result.succeed([" = 10;", "x"]))
+    expect(Parser.parseSync(watchedResult.parser, "let x", { offset: 3 })).toBe("x")
+    expect(watchedResult.interpreted).toBe(0)
+    expect(Registry.compiled(watchedResult.parser, 0, false)?.backend).toBe(backend)
     // The streaming build of the WebAssembly compiler is the JIT's
-    expect(Registry.compiled(w.parser, 0, true)?.backend).toBe(backend === "wasm" ? "jit" : backend)
+    expect(Registry.compiled(watchedResult.parser, 0, true)?.backend).toBe(backend === "wasm" ? "jit" : backend)
   })
 
   it("reports offsets, lines and columns in the whole input", () => {
-    const p = Compiler.jit(Parser.terminated(Ascii.decInt, Token.literal(";")))
-    const r = Parser.parse(p, "1;\n2;\n3?", { offset: 6 })
-    expect(Result.isFailure(r) && r.failure.offset).toBe(7)
-    expect(Result.isFailure(r) && r.failure.position).toMatchObject({ line: 3, column: 2 })
+    const parser = Compiler.jit(Parser.terminated(Ascii.decInt, Token.literal(";")))
+    const result = Parser.parse(parser, "1;\n2;\n3?", { offset: 6 })
+    expect(Result.isFailure(result) && result.failure.offset).toBe(7)
+    expect(Result.isFailure(result) && result.failure.position).toMatchObject({ line: 3, column: 2 })
     expect(Parser.parsePeek(Parser.span(Token.take(1)), "abc", { offset: 2 })).toEqual(
       Result.succeed(["", { start: 2, end: 3 }])
     )
@@ -2087,41 +2247,44 @@ describe("the JIT", () => {
       throw new EvalError("Refused to evaluate a string as JavaScript")
     })
     try {
-      const p = Compiler.jit(Parser.repeat(a))
-      expect(Parser.parse(p, "aa")).toEqual(Result.succeed(["a", "a"]))
-      expect(Registry.compiled(p, 0)?.backend).toBe("closure")
+      const jitResult = Compiler.jit(Parser.repeat(firstParser))
+      expect(Parser.parse(jitResult, "aa")).toEqual(Result.succeed(["a", "a"]))
+      expect(Registry.compiled(jitResult, 0)?.backend).toBe("closure")
     } finally {
       vi.unstubAllGlobals()
     }
-    const q = Compiler.jit(Parser.repeat(a))
-    Parser.parse(q, "a")
-    expect(Registry.compiled(q, 0)?.backend).toBe("jit")
+    const parser = Compiler.jit(Parser.repeat(firstParser))
+    Parser.parse(parser, "a")
+    expect(Registry.compiled(parser, 0)?.backend).toBe("jit")
   })
 })
 
 describe("a bounded repetition checks progress", () => {
-  const b = (...xs: ReadonlyArray<number>) => new Uint8Array(xs)
-  const optA = Parser.opt(a)
+  const callback = (...xs: ReadonlyArray<number>) => new Uint8Array(xs)
+  const optA = Parser.opt(firstParser)
   const comma = Token.literal(",")
   const text: ReadonlyArray<[name: string, p: Parser.Parser.Any]> = [
     ["repeat(opt(a), 3)", Parser.repeat(optA, 3)],
     ["repeat(opt(a), { min: 1, max: 4 })", Parser.repeat(optA, { min: 1, max: 4 })],
     ["repeat(succeed(0), 2)", Parser.repeat(Parser.succeed(0), 2)],
     ["repeat(takeWhile(a), { max: 2 })", Parser.repeat(Token.takeWhile("a"), { max: 2 })],
-    ["repeat(a, 3)", Parser.repeat(a, 3)],
-    ["repeat(a, { max: 2 }) then rest", Parser.seq(Parser.repeat(a, { max: 2 }), Token.rest)],
-    ["fold(opt(a), { max: 3 })", Parser.fold(optA, { range: { max: 3 }, init: () => 0, f: (n: number) => n + 1 })],
-    ["separated(a, opt(comma), { max: 3 })", Parser.separated(a, Parser.opt(comma), { max: 3 })],
+    ["repeat(a, 3)", Parser.repeat(firstParser, 3)],
+    ["repeat(a, { max: 2 }) then rest", Parser.seq(Parser.repeat(firstParser, { max: 2 }), Token.rest)],
+    [
+      "fold(opt(a), { max: 3 })",
+      Parser.fold(optA, { range: { max: 3 }, init: () => 0, f: (count: number) => count + 1 })
+    ],
+    ["separated(a, opt(comma), { max: 3 })", Parser.separated(firstParser, Parser.opt(comma), { max: 3 })],
     ["separated(opt(a), comma, 2)", Parser.separated(optA, comma, 2)],
-    ["separated(a, comma, { max: 2 })", Parser.separated(a, comma, { max: 2 })],
+    ["separated(a, comma, { max: 2 })", Parser.separated(firstParser, comma, { max: 2 })],
     ["repeatTill(opt(a), b, { max: 3 })", Parser.repeatTill(optA, Token.literal("b"), { max: 3 })],
     ["repeat(struct of optionals, 2)", Parser.repeat(Parser.struct({ x: optA, y: Parser.opt(comma) }), 2)],
     ["Nom.count(opt(a), 2)", Nom.count(optA, 2)]
   ]
   const strings = ["", "a", "aa", "aaa", "aaaa", "a,a", "a,a,a", "aab", "b", "ab", ",", "a,", "x"]
 
-  it.each(text)("%s: every backend agrees", (_, p) => {
-    strings.forEach((input) => same(p, input))
+  it.each(text)("%s: every backend agrees", (_, parser) => {
+    strings.forEach((input) => same(parser, input))
   })
 
   const counted: ReadonlyArray<[name: string, p: Parser.Parser.Any]> = [
@@ -2130,10 +2293,20 @@ describe("a bounded repetition checks progress", () => {
     ["lengthRepeat(u8, take(0))", Binary.lengthRepeat(Binary.u8, Token.take<Uint8Array>(0))],
     ["lengthRepeat(u8, u8)", Binary.lengthRepeat(Binary.u8, Binary.u8)]
   ]
-  const bytes = [b(), b(0), b(1), b(1, 7), b(2, 7), b(2, 7, 8), b(3, 7, 8), b(0xff), b(0xff, 1, 2, 3)]
+  const bytes = [
+    callback(),
+    callback(0),
+    callback(1),
+    callback(1, 7),
+    callback(2, 7),
+    callback(2, 7, 8),
+    callback(3, 7, 8),
+    callback(0xff),
+    callback(0xff, 1, 2, 3)
+  ]
 
-  it.each(counted)("%s: every backend agrees", (_, p) => {
-    bytes.forEach((input) => same(p, input))
+  it.each(counted)("%s: every backend agrees", (_, parser) => {
+    bytes.forEach((input) => same(parser, input))
   })
 
   it("an element that consumes nothing is an Assert failure, whatever the range", () => {
@@ -2142,17 +2315,17 @@ describe("a bounded repetition checks progress", () => {
     expect(error.mode).toBe("Cut")
     expect(error.offset).toBe(1)
     expect(error.message).toContain("`repeat` parsers must always consume")
-    expect(expectFailure(Parser.separated(a, Parser.opt(comma), { max: 3 }), "aa").kind).toBe("Assert")
+    expect(expectFailure(Parser.separated(firstParser, Parser.opt(comma), { max: 3 }), "aa").kind).toBe("Assert")
     // A repetition that never reaches such an element is unchanged
-    expect(Parser.parse(Parser.repeat(optA, 3), "aaa")).toEqual(Result.succeed(Arr.replicate(Option.some("a"), 3)))
+    expect(Parser.parse(Parser.repeat(optA, 3), "aaa")).toEqual(Result.succeed(Array.replicate(Option.some("a"), 3)))
   })
 
   it("a count from the input cannot ask for more elements than the input has tokens", () => {
     // Used to succeed with 16 777 215 elements from 3 bytes, and to throw a RangeError from 4
     let elements = 0
     const element = Parser.tap(Parser.succeed(0), () => elements++)
-    const three = Parser.parse(Binary.lengthRepeat(Binary.beU24, element), b(0xff, 0xff, 0xff))
-    const four = Parser.parse(Binary.lengthRepeat(Binary.beU32, element), b(0xff, 0xff, 0xff, 0xff))
+    const three = Parser.parse(Binary.lengthRepeat(Binary.beU24, element), callback(0xff, 0xff, 0xff))
+    const four = Parser.parse(Binary.lengthRepeat(Binary.beU32, element), callback(0xff, 0xff, 0xff, 0xff))
     assert(Result.isFailure(three))
     assert(Result.isFailure(four))
     expect(three.failure.kind).toBe("Assert")
@@ -2160,10 +2333,10 @@ describe("a bounded repetition checks progress", () => {
     // One attempt at an element each, not 16 777 215: the count is never iterated out
     expect(elements).toBe(2)
     backends.forEach((backend) => {
-      const p = Compiler[backend](Binary.lengthRepeat(Binary.beU32, Parser.opt(Binary.u8)))
-      const r = Parser.parse(p, b(0xff, 0xff, 0xff, 0xff, 1, 2, 3))
-      assert(Result.isFailure(r), backend)
-      expect(r.failure.kind, backend).toBe("Assert")
+      const parser = Compiler[backend](Binary.lengthRepeat(Binary.beU32, Parser.opt(Binary.u8)))
+      const result = Parser.parse(parser, callback(0xff, 0xff, 0xff, 0xff, 1, 2, 3))
+      assert(Result.isFailure(result), backend)
+      expect(result.failure.kind, backend).toBe("Assert")
     })
   })
 })
@@ -2177,30 +2350,33 @@ describe("hostile counts and bounds", () => {
   const hit = () => "effectParseHit" in globalThis
 
   const constructors: ReadonlyArray<[name: string, build: (n: number) => Parser.Parser.Any]> = [
-    ["Token.take", (n) => Token.take(n)],
-    ["Token.takeWhile max", (n) => Token.takeWhile("abc", { min: 1, max: n })],
-    ["Token.takeWhile min", (n) => Token.takeWhile("abc", { min: n })],
-    ["Token.takeWhile on arrays", (n) => Token.takeWhile<ReadonlyArray<number>>([1, 2], { max: n })],
-    ["Token.takeTill", (n) => Token.takeTill("abc", n)],
-    ["Token.takeUntil", (n) => Token.takeUntil("abc", { max: n })],
-    ["Token.takeUntilAny", (n) => Token.takeUntilAny(["a", "b"], { min: n })],
-    ["Text.utf8.take", (n) => Text.utf8.take(n)],
-    ["Text.utf8.takeWhile", (n) => Text.utf8.takeWhile("abc", { max: n })],
-    ["Text.utf8.takeUntil", (n) => Text.utf8.takeUntil("abc", { max: n })],
-    ["Parser.repeat count", (n) => Parser.repeat(a, n)],
-    ["Parser.repeat max", (n) => Parser.repeat(a, { max: n })],
-    ["Parser.fold", (n) => Parser.fold(a, { range: { max: n }, init: () => 0, f: (acc: number) => acc + 1 })],
-    ["Parser.repeatTill", (n) => Parser.repeatTill(a, Token.literal("b"), { min: n })],
-    ["Parser.separated min", (n) => Parser.separated(a, Token.literal(","), { min: n })],
-    ["Parser.separated max", (n) => Parser.separated(a, Token.literal(","), { max: n })],
-    ["Bits.take", (n) => Bits.take(n)],
-    ["Bits.takeBig", (n) => Bits.takeBig(n)],
-    ["Bits.pattern", (n) => Bits.pattern(1, n)]
+    ["Token.take", (count) => Token.take(count)],
+    ["Token.takeWhile max", (count) => Token.takeWhile("abc", { min: 1, max: count })],
+    ["Token.takeWhile min", (count) => Token.takeWhile("abc", { min: count })],
+    ["Token.takeWhile on arrays", (count) => Token.takeWhile<ReadonlyArray<number>>([1, 2], { max: count })],
+    ["Token.takeTill", (count) => Token.takeTill("abc", count)],
+    ["Token.takeUntil", (count) => Token.takeUntil("abc", { max: count })],
+    ["Token.takeUntilAny", (count) => Token.takeUntilAny(["a", "b"], { min: count })],
+    ["Text.utf8.take", (count) => Text.utf8.take(count)],
+    ["Text.utf8.takeWhile", (count) => Text.utf8.takeWhile("abc", { max: count })],
+    ["Text.utf8.takeUntil", (count) => Text.utf8.takeUntil("abc", { max: count })],
+    ["Parser.repeat count", (count) => Parser.repeat(firstParser, count)],
+    ["Parser.repeat max", (count) => Parser.repeat(firstParser, { max: count })],
+    [
+      "Parser.fold",
+      (count) => Parser.fold(firstParser, { range: { max: count }, init: () => 0, f: (acc: number) => acc + 1 })
+    ],
+    ["Parser.repeatTill", (count) => Parser.repeatTill(firstParser, Token.literal("b"), { min: count })],
+    ["Parser.separated min", (count) => Parser.separated(firstParser, Token.literal(","), { min: count })],
+    ["Parser.separated max", (count) => Parser.separated(firstParser, Token.literal(","), { max: count })],
+    ["Bits.take", (count) => Bits.take(count)],
+    ["Bits.takeBig", (count) => Bits.takeBig(count)],
+    ["Bits.pattern", (count) => Bits.pattern(1, count)]
   ]
 
   it.each(constructors)("%s rejects a count that is not a non-negative integer", (_, build) => {
-    ;[hostile, -1, 1.5, Number.NaN, -Infinity, 2 ** 53].forEach((n) => {
-      expect(() => build(n), String(n)).toThrow(RangeError)
+    ;[hostile, -1, 1.5, Number.NaN, -Infinity, 2 ** 53].forEach((count) => {
+      expect(() => build(count), String(count)).toThrow(RangeError)
     })
     expect(hit()).toBe(false)
   })
@@ -2208,11 +2384,13 @@ describe("hostile counts and bounds", () => {
   it("accepts the counts that are", () => {
     expect(() => constructors.forEach(([, build]) => [1, 7].forEach(build))).not.toThrow()
     expect(Parser.parsePeek(Token.take(0), "abc")).toEqual(Result.succeed(["abc", ""]))
-    expect(Parser.parse(Parser.repeat(a, { min: 0, max: Infinity }), "aa")).toEqual(Result.succeed(["a", "a"]))
+    expect(Parser.parse(Parser.repeat(firstParser, { min: 0, max: Infinity }), "aa")).toEqual(
+      Result.succeed(["a", "a"])
+    )
   })
 
   it("a range names its bad bound without printing it", () => {
-    expect(() => Parser.repeat(a, { max: hostile })).toThrow(
+    expect(() => Parser.repeat(firstParser, { max: hostile })).toThrow(
       "invalid range: max: expected a non-negative integer, got a string"
     )
     expect(() => Token.take(-1)).toThrow("invalid count: expected a non-negative integer, got -1")
@@ -2237,8 +2415,18 @@ describe("hostile counts and bounds", () => {
   it("the JIT writes no bound into its source that is not a number", () => {
     // A description built by hand, past the constructors' checks: the emitter refuses it on its own
     const descriptions: ReadonlyArray<Parser.Parser<unknown, never, never, string>> = [
-      Parser.described(Parser.repeat(a).step, "repeat", { _tag: "Repeat", self: a, min: 0, max: hostile }),
-      Parser.described(Parser.repeat(a).step, "repeat", { _tag: "Repeat", self: a, min: hostile, max: Infinity }),
+      Parser.described(Parser.repeat(firstParser).step, "repeat", {
+        _tag: "Repeat",
+        self: firstParser,
+        min: 0,
+        max: hostile
+      }),
+      Parser.described(Parser.repeat(firstParser).step, "repeat", {
+        _tag: "Repeat",
+        self: firstParser,
+        min: hostile,
+        max: Infinity
+      }),
       Parser.described(Token.takeWhile("a").step, "takeWhile", {
         _tag: "TakeWhile",
         set: "a",
@@ -2247,18 +2435,18 @@ describe("hostile counts and bounds", () => {
         max: hostile,
         encoding: undefined
       }),
-      Parser.described(Parser.separated(a, Token.literal(",")).step, "separated", {
+      Parser.described(Parser.separated(firstParser, Token.literal(",")).step, "separated", {
         _tag: "Separated",
-        self: a,
+        self: firstParser,
         separator: Token.literal(","),
         min: hostile,
         max: hostile
       })
     ]
     const builds = descriptions.map((description) => {
-      const p = Compiler.jit(Parser.preceded(Token.literal("x"), description))
-      Parser.parse(p, "xaaa")
-      const compiled = defined(Registry.compiled(p, 0))
+      const parser = Compiler.jit(Parser.preceded(Token.literal("x"), description))
+      Parser.parse(parser, "xaaa")
+      const compiled = defined(Registry.compiled(parser, 0))
       return { backend: compiled.backend, refused: compiled.jitError instanceof TypeError }
     })
     // Where the emitter would have written the bound, it gives up and the closure compiler takes over
@@ -2270,8 +2458,8 @@ describe("hostile counts and bounds", () => {
   })
 
   describe("a count read from the input", () => {
-    const b = (...xs: ReadonlyArray<number>) => new Uint8Array(xs)
-    const float = Parser.map(Binary.beF32, (n) => n)
+    const callback = (...xs: ReadonlyArray<number>) => new Uint8Array(xs)
+    const float = Parser.map(Binary.beF32, (beF32Entry) => beF32Entry)
     const grammars: ReadonlyArray<[name: string, p: Parser.Parser.Any]> = [
       ["lengthTake(i8)", Binary.lengthTake(Binary.i8)],
       ["lengthTake(beI64)", Binary.lengthTake(Binary.beI64)],
@@ -2284,72 +2472,74 @@ describe("hostile counts and bounds", () => {
       ["lengthAndThen(i8, rest)", Binary.lengthAndThen(Binary.i8, Token.restOf<Uint8Array>())]
     ]
     const inputs = [
-      b(0xfe),
-      b(0xfe, 1, 2, 3),
-      b(0xff),
-      b(0x80, 0, 0, 0, 0, 0, 0, 0, 1),
-      b(0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff),
+      callback(0xfe),
+      callback(0xfe, 1, 2, 3),
+      callback(0xff),
+      callback(0x80, 0, 0, 0, 0, 0, 0, 0, 1),
+      callback(0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff),
       // 1.5 and NaN as big-endian floats
-      b(0x3f, 0xc0, 0, 0, 1, 2),
-      b(0x7f, 0xc0, 0, 0, 1, 2),
-      b(2, 1, 2),
-      b(0),
-      b(1, 0xfe, 0xfe)
+      callback(0x3f, 0xc0, 0, 0, 1, 2),
+      callback(0x7f, 0xc0, 0, 0, 1, 2),
+      callback(2, 1, 2),
+      callback(0),
+      callback(1, 0xfe, 0xfe)
     ]
 
-    it.each(grammars)("%s: every backend agrees", (_, p) => {
-      inputs.forEach((input) => same(p, input))
+    it.each(grammars)("%s: every backend agrees", (_, parser) => {
+      inputs.forEach((input) => same(parser, input))
     })
 
     it("a negative length fails at the length, and the cursor never moves back", () => {
       const negative = Parser.parsePeek(
         Parser.seq(Binary.lengthTake(Binary.i8), Binary.u8, Binary.u8),
-        b(0xfe, 1, 2, 3)
+        callback(0xfe, 1, 2, 3)
       )
       assert(Result.isFailure(negative))
       expect(negative.failure.offset).toBe(0)
       expect(negative.failure.kind).toBe("Verify")
       // Used to alternate between -1 and 0 until the heap ran out
-      expect(Parser.parsePeek(Parser.repeat(Binary.lengthTake(Binary.i8)), b(0xfe))).toEqual(
-        Result.succeed([b(0xfe), []])
+      expect(Parser.parsePeek(Parser.repeat(Binary.lengthTake(Binary.i8)), callback(0xfe))).toEqual(
+        Result.succeed([callback(0xfe), []])
       )
-      expect(Result.isFailure(Parser.parse(Binary.lengthRepeat(Binary.i8, Binary.u8), b(0xff)))).toBe(true)
-      expect(Result.isFailure(Parser.parse(Binary.lengthTake(float), b(0x3f, 0xc0, 0, 0, 1, 2)))).toBe(true)
+      expect(Result.isFailure(Parser.parse(Binary.lengthRepeat(Binary.i8, Binary.u8), callback(0xff)))).toBe(true)
+      expect(Result.isFailure(Parser.parse(Binary.lengthTake(float), callback(0x3f, 0xc0, 0, 0, 1, 2)))).toBe(true)
       expect(
         Result.isFailure(
-          Parser.parse(Binary.lengthTake(Binary.beU64), b(0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff))
+          Parser.parse(Binary.lengthTake(Binary.beU64), callback(0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff))
         )
       ).toBe(true)
     })
 
     it("a text protocol's signed length throws where the grammar builds the parser", () => {
-      const netstring = Parser.flatMap(Ascii.decInt, (n) => Token.take(n))
+      const netstring = Parser.flatMap(Ascii.decInt, (decIntEntry) => Token.take(decIntEntry))
       expect(() => Parser.parse(netstring, "-3:abc")).toThrow(RangeError)
     })
   })
 })
 
 describe("generated code stays proportional to the grammar", () => {
-  const leaf: Parser.Parser.Any = Parser.map(a, (x) => x)
+  const leaf: Parser.Parser.Any = Parser.map(firstParser, (text) => text)
   /** `p` used twice by its parent, `levels` times over: 2^levels uses of the innermost parser. */
   const doubled = (levels: number): Parser.Parser.Any =>
-    Arr.reduce(Arr.range(1, levels), leaf, (p): Parser.Parser.Any => Parser.seq(p, p))
+    Array.reduce(Array.range(1, levels), leaf, (accumulated): Parser.Parser.Any => Parser.seq(accumulated, accumulated))
 
   it.each(["jit", "wasm"] as const)("a parser used twice by one parent is generated once (%s)", (backend) => {
-    const p = doubled(20)
-    const compiled = Compiler[backend](p)
+    const parser = doubled(20)
+    const compiled = Compiler[backend](parser)
     // The first parse compiles: it took 22 s and 160 MB of source on the JIT, and ran wasm out of memory.
     // The generated source staying small pins "generated once", without a clock
     expect(Result.isFailure(runners.parse(compiled, "b"))).toBe(true)
     const built = defined(Registry.compiled(compiled, 0))
     expect(built.backend).toBe(backend)
     expect(defined(built.source).length).toBeLessThan(100_000)
-    expect(outcome(runners.parse(compiled, "b"))).toEqual(outcome(runners.parse(p, "b")))
+    expect(outcome(runners.parse(compiled, "b"))).toEqual(outcome(runners.parse(parser, "b")))
   })
 
   it("agrees with the interpreter on a doubled grammar, on every backend", () => {
-    const p = doubled(4)
-    ;["a".repeat(16), "a".repeat(15), `${"a".repeat(16)}a`, `${"a".repeat(7)}b`, ""].forEach((input) => same(p, input))
+    const parser = doubled(4)
+    ;["a".repeat(16), "a".repeat(15), `${"a".repeat(16)}a`, `${"a".repeat(7)}b`, ""].forEach((input) =>
+      same(parser, input)
+    )
   })
 
   it("gives up generating code for a grammar of a hundred thousand distinct parsers", () => {
@@ -2357,14 +2547,14 @@ describe("generated code stays proportional to the grammar", () => {
     let leaves = 0
     const tree = (levels: number): Parser.Parser.Any =>
       levels === 0 ? Parser.tap(Token.literal("a"), () => leaves++) : Parser.seq(tree(levels - 1), tree(levels - 1))
-    const p = tree(16)
+    const parser = tree(16)
     const input = "a".repeat(2 ** 16)
-    const expected = runners.parse(p, input)
+    const expected = runners.parse(parser, input)
     expect(Result.isSuccess(expected)).toBe(true)
     // Each leaf parses one character once: a re-parse shows up in this count, not on a clock
     expect(leaves).toBe(input.length)
     ;(["jit", "wasm"] as const).forEach((backend) => {
-      const compiled = Compiler[backend](p)
+      const compiled = Compiler[backend](parser)
       leaves = 0
       expect(Result.isSuccess(runners.parse(compiled, input)), backend).toBe(true)
       expect(leaves, backend).toBe(input.length)
@@ -2374,21 +2564,21 @@ describe("generated code stays proportional to the grammar", () => {
       expect(String(built.jitError), backend).toContain("too large to generate code for")
     })
     leaves = 0
-    expect(Result.isSuccess(runners.parse(Compiler.closure(p), input))).toBe(true)
+    expect(Result.isSuccess(runners.parse(Compiler.closure(parser), input))).toBe(true)
     expect(leaves).toBe(input.length)
   })
 })
 
 describe("the WebAssembly compiler", () => {
-  /** A JSON document of `n` records, pretty-printed. */
-  const records = (n: number) =>
-    `[\n${Arr.makeBy(n, (i) => ` {\n  "id": ${i},\n  "name": "item ${i}",\n  "tags": ["a", "b"],\n  "price": ${i * 1.25}\n }`).join(",\n")}\n]`
+  /** A JSON document of `count` records, pretty-printed. */
+  const records = (count: number) =>
+    `[\n${Array.makeBy(count, (index) => ` {\n  "id": ${index},\n  "name": "item ${index}",\n  "tags": ["a", "b"],\n  "price": ${index * 1.25}\n }`).join(",\n")}\n]`
 
-  /** `p` compiled with the WebAssembly compiler parses `input` as the interpreter does, compiled. */
-  const sameAsInterpreted = <A, E, I extends string | Uint8Array>(p: Parser.Parser<A, E, never, I>, input: I) => {
-    const compiled = Compiler.wasm(Parser.named(p, "wasm"))
-    expect(Parser.parse(compiled, input)).toEqual(Parser.parse(p, input))
-    expect(Registry.compiled(compiled, P.isString(input) ? 0 : 1)?.backend).toBe("wasm")
+  /** `parser` compiled with the WebAssembly compiler parses `input` as the interpreter does, compiled. */
+  const sameAsInterpreted = <A, E, I extends string | Uint8Array>(parser: Parser.Parser<A, E, never, I>, input: I) => {
+    const compiled = Compiler.wasm(Parser.named(parser, "wasm"))
+    expect(Parser.parse(compiled, input)).toEqual(Parser.parse(parser, input))
+    expect(Registry.compiled(compiled, Predicate.isString(input) ? 0 : 1)?.backend).toBe("wasm")
   }
 
   it("grows its trace past the memory it starts with", () => {
@@ -2527,7 +2717,7 @@ describe("the WebAssembly compiler", () => {
         const bytes = new Uint8Array(length)
         expect(Parser.parse(zeros, bytes)).toEqual(Result.succeed(bytes))
         // Over the cap the memory is never asked to grow: the JIT parses the input in place
-        expect(Arr.isReadonlyArrayNonEmpty(grow.mock.calls)).toBe(fits)
+        expect(Array.isReadonlyArrayNonEmpty(grow.mock.calls)).toBe(fits)
         expect(Registry.compiled(zeros, 1)?.backend).toBe("wasm")
       })
 
@@ -2579,80 +2769,80 @@ describe("the WebAssembly compiler", () => {
     })
 
     const huge: ReadonlyArray<[name: string, p: Parser.Parser.Any]> = [
-      ["repeat(a, { min: 2 ** 32 })", Parser.repeat(a, { min: 2 ** 32 })],
-      ["repeat(a, { max: 2 ** 32 })", Parser.repeat(a, { max: 2 ** 32 })],
-      ["repeat(a, { min: 1, max: 2 ** 32 + 1 })", Parser.repeat(a, { min: 1, max: 2 ** 32 + 1 })],
-      ["repeat(a, { max: 2 ** 31 })", Parser.repeat(a, { max: 2 ** 31 })],
-      ["repeat(a, { min: 2 ** 31 })", Parser.repeat(a, { min: 2 ** 31 })],
-      ["separated(a, ',', { min: 2 ** 32 })", Parser.separated(a, Token.literal(","), { min: 2 ** 32 })],
-      ["separated(a, ',', { max: 2 ** 32 })", Parser.separated(a, Token.literal(","), { max: 2 ** 32 })],
+      ["repeat(a, { min: 2 ** 32 })", Parser.repeat(firstParser, { min: 2 ** 32 })],
+      ["repeat(a, { max: 2 ** 32 })", Parser.repeat(firstParser, { max: 2 ** 32 })],
+      ["repeat(a, { min: 1, max: 2 ** 32 + 1 })", Parser.repeat(firstParser, { min: 1, max: 2 ** 32 + 1 })],
+      ["repeat(a, { max: 2 ** 31 })", Parser.repeat(firstParser, { max: 2 ** 31 })],
+      ["repeat(a, { min: 2 ** 31 })", Parser.repeat(firstParser, { min: 2 ** 31 })],
+      ["separated(a, ',', { min: 2 ** 32 })", Parser.separated(firstParser, Token.literal(","), { min: 2 ** 32 })],
+      ["separated(a, ',', { max: 2 ** 32 })", Parser.separated(firstParser, Token.literal(","), { max: 2 ** 32 })],
       [
         "fold(a, { max: 2 ** 40 })",
-        Parser.fold(a, { range: { max: 2 ** 40 }, init: () => 0, f: (n: number) => n + 1 })
+        Parser.fold(firstParser, { range: { max: 2 ** 40 }, init: () => 0, f: (count: number) => count + 1 })
       ],
       ["takeWhile(a, { min: 2 ** 32 })", Token.takeWhile("a", { min: 2 ** 32 })],
       ["takeWhile(a, { max: 2 ** 32 })", Token.takeWhile("a", { max: 2 ** 32 })],
       ["takeWhile(a, { min: 2, max: 2 ** 32 + 2 })", Token.takeWhile("a", { min: 2, max: 2 ** 32 + 2 })],
       ["Text.string.takeWhile(a, { max: 2 ** 32 })", Text.string.takeWhile("a", { max: 2 ** 32 })],
-      ["repeat(a, { max: 2 ** 32 - 1 })", Parser.repeat(a, { max: 2 ** 32 - 1 })],
-      ["repeat(a, { max: 2 ** 32 - 2 })", Parser.repeat(a, { max: 2 ** 32 - 2 })],
-      ["repeat(a, { min: 2 ** 32 - 1 })", Parser.repeat(a, { min: 2 ** 32 - 1 })],
-      ["repeat(a, { min: 2 ** 32 - 2 })", Parser.repeat(a, { min: 2 ** 32 - 2 })],
-      ["repeat(a, { min: 2, max: 2 ** 32 - 1 })", Parser.repeat(a, { min: 2, max: 2 ** 32 - 1 })],
+      ["repeat(a, { max: 2 ** 32 - 1 })", Parser.repeat(firstParser, { max: 2 ** 32 - 1 })],
+      ["repeat(a, { max: 2 ** 32 - 2 })", Parser.repeat(firstParser, { max: 2 ** 32 - 2 })],
+      ["repeat(a, { min: 2 ** 32 - 1 })", Parser.repeat(firstParser, { min: 2 ** 32 - 1 })],
+      ["repeat(a, { min: 2 ** 32 - 2 })", Parser.repeat(firstParser, { min: 2 ** 32 - 2 })],
+      ["repeat(a, { min: 2, max: 2 ** 32 - 1 })", Parser.repeat(firstParser, { min: 2, max: 2 ** 32 - 1 })],
       ["takeWhile(a, { max: 2 ** 32 - 1 })", Token.takeWhile("a", { max: 2 ** 32 - 1 })],
       ["takeWhile(a, { min: 2 ** 32 - 2 })", Token.takeWhile("a", { min: 2 ** 32 - 2 })],
       ["takeWhile(a, { min: 1, max: 2 ** 32 - 2 })", Token.takeWhile("a", { min: 1, max: 2 ** 32 - 2 })]
     ]
 
-    it.each(huge)("%s: a bound past 32 bits is not truncated", (_, p) => {
-      ;["", "a", "aa", "aaa", "a,a", "a,a,a", "aab"].forEach((input) => same(p, input))
+    it.each(huge)("%s: a bound past 32 bits is not truncated", (_, parser) => {
+      ;["", "a", "aa", "aaa", "a,a", "a,a,a", "aab"].forEach((input) => same(parser, input))
     })
   })
 
   it("parses again after a callback threw", () => {
     let calls = 0
-    const p = Compiler.wasm(
+    const parser = Compiler.wasm(
       Parser.separated(
         Ascii.decUint.pipe(
-          Parser.tap((n) => {
+          Parser.tap((count) => {
             calls++
-            if (n === 13) throw new RangeError("unlucky")
+            if (count === 13) throw new RangeError("unlucky")
           })
         ),
         Token.literal(",")
       )
     )
-    expect(() => Parser.parseSync(p, "1,13,2")).toThrow("unlucky")
-    expect(Parser.parseSync(p, "1,2,3")).toEqual([1, 2, 3])
-    expect(Registry.compiled(p, 0)?.backend).toBe("wasm")
+    expect(() => Parser.parseSync(parser, "1,13,2")).toThrow("unlucky")
+    expect(Parser.parseSync(parser, "1,2,3")).toEqual([1, 2, 3])
+    expect(Registry.compiled(parser, 0)?.backend).toBe("wasm")
     expect(calls).toBeGreaterThan(3)
   })
 
   it("returns the same strings from its string cache, across parses", () => {
     const doc = '[{"key": "value", "k\\u00e9y": "é"}, {"key": "value", "k\\u00e9y": "é"}, "aé", "a\\u00e9"]'
     const expected = [{ key: "value", ["kéy"]: "é" }, { key: "value", ["kéy"]: "é" }, "aé", "aé"]
-    const p = Compiler.wasm(Parser.named(JsonFast.json, "json"))
-    const q = Compiler.wasm(JsonFast.jsonGrammar(Text.utf8))
+    const parser = Compiler.wasm(Parser.named(JsonFast.json, "json"))
+    const wasmResult = Compiler.wasm(JsonFast.jsonGrammar(Text.utf8))
     const bytes = new TextEncoder().encode(doc)
-    Arr.makeBy(3, () => {
-      expect(Parser.parseSync(p, doc)).toEqual(expected)
-      expect(Parser.parseSync(q, bytes)).toEqual(expected)
+    Array.makeBy(3, () => {
+      expect(Parser.parseSync(parser, doc)).toEqual(expected)
+      expect(Parser.parseSync(wasmResult, bytes)).toEqual(expected)
     })
     // Slots shared by different strings of the same hash still give each its own text
-    const many = Arr.makeBy(5000, (i) => `s${i % 1500}`)
-    expect(Parser.parseSync(p, `[${many.map((s) => `"${s}"`).join(",")}]`)).toEqual(many)
+    const many = Array.makeBy(5000, (index) => `s${index % 1500}`)
+    expect(Parser.parseSync(parser, `[${many.map((text) => `"${text}"`).join(",")}]`)).toEqual(many)
   })
 
   it("converts floats exactly as Number does", () => {
     const random = rng(12)
-    const digits = () => Arr.makeBy(1 + Math.floor(random() * 21), () => Math.floor(random() * 10)).join("")
+    const digits = () => Array.makeBy(1 + Math.floor(random() * 21), () => Math.floor(random() * 10)).join("")
     const texts = [
       "9007199254740993",
       "1.00000000000000011102230246251565404236316680908203125",
       "2.2250738585072011e-308",
-      ...Arr.makeBy(20000, () => {
-        const d = digits()
-        return `${random() < 0.3 ? "-" : ""}${d}.${d.slice(0, 3)}e${Math.floor(random() * 50) - 25}`
+      ...Array.makeBy(20000, () => {
+        const digitsText = digits()
+        return `${random() < 0.3 ? "-" : ""}${digitsText}.${digitsText.slice(0, 3)}e${Math.floor(random() * 50) - 25}`
       })
     ]
     const string = Compiler.wasm(Parser.named(Ascii.float, "float"))
@@ -2667,20 +2857,24 @@ describe("the WebAssembly compiler", () => {
   })
 
   it("runs filter, tryMap and filterMap on values built from the trace", () => {
-    const even = Parser.filter(Ascii.decUint, (n) => n % 2 === 0)
-    const half = Parser.tryMap(Ascii.decUint, (n) => (n % 2 === 0 ? Result.succeed(n / 2) : Result.fail("odd")))
-    const third = Parser.filterMap(Ascii.decUint, (n) => (n % 3 === 0 ? Option.some(n / 3) : Option.none()))
-    const p = Parser.separated(
+    const even = Parser.filter(Ascii.decUint, (decUintEntry) => decUintEntry % 2 === 0)
+    const half = Parser.tryMap(Ascii.decUint, (count) =>
+      count % 2 === 0 ? Result.succeed(count / 2) : Result.fail("odd")
+    )
+    const third = Parser.filterMap(Ascii.decUint, (decUintEntry) =>
+      decUintEntry % 3 === 0 ? Option.some(decUintEntry / 3) : Option.none()
+    )
+    const parser = Parser.separated(
       Parser.alt(
-        Parser.map(even, (n) => ["even", n]),
+        Parser.map(even, (count) => ["even", count]),
         Parser.map(half, () => "never"),
-        Parser.map(third, (n) => ["third", n]),
-        Parser.map(Ascii.decUint, (n) => ["other", n])
+        Parser.map(third, (count) => ["third", count]),
+        Parser.map(Ascii.decUint, (decUintEntry) => ["other", decUintEntry])
       ),
       Token.literal(",")
     )
-    sameAsInterpreted(p, "4,9,7,12,15,1")
-    const fast = Compiler.wasm(Parser.named(p, "p"))
+    sameAsInterpreted(parser, "4,9,7,12,15,1")
+    const fast = Compiler.wasm(Parser.named(parser, "p"))
     Parser.parse(fast, "4")
     expect(Registry.compiled(fast, 0)?.fallbacks).toEqual([])
   })
@@ -2692,8 +2886,8 @@ describe("the WebAssembly compiler", () => {
     const codePoints = Parser.repeat(Text.string.any)
     const fastUnits = Compiler.wasm(Parser.named(units, "units"))
     const fastCodePoints = Compiler.wasm(Parser.named(codePoints, "codePoints"))
-    Arr.makeBy(2000, () =>
-      Arr.makeBy(Math.floor(random() * 50), () => pieces[Math.floor(random() * pieces.length)]).join("")
+    Array.makeBy(2000, () =>
+      Array.makeBy(Math.floor(random() * 50), () => pieces[Math.floor(random() * pieces.length)]).join("")
     ).forEach((input) => {
       expect(Parser.parse(fastUnits, input)).toEqual(Parser.parse(units, input))
       expect(Parser.parse(fastCodePoints, input)).toEqual(Parser.parse(codePoints, input))
@@ -2710,8 +2904,8 @@ describe("the WebAssembly compiler", () => {
   })
 
   it("copies the input of every parse that needs it", () => {
-    const word = <I extends string | Uint8Array>(T: Text.TextParsers<I>) =>
-      Parser.preceded(T.takeWhile(" "), T.takeWhile(Ascii.isAlpha, { min: 1 }))
+    const word = <I extends string | Uint8Array>(textParsers: Text.TextParsers<I>) =>
+      Parser.preceded(textParsers.takeWhile(" "), textParsers.takeWhile(Ascii.isAlpha, { min: 1 }))
     // Strings: the latest is kept in memory, and replaced by another
     const text = word(Text.string)
     const fastText = Compiler.wasm(word(Text.string))
@@ -2728,16 +2922,19 @@ describe("the WebAssembly compiler", () => {
   })
 
   it("lexes one token at a time, from strings and from large buffers", () => {
-    const token = <I extends string | Uint8Array>(T: Text.TextParsers<I>) =>
-      Parser.preceded(T.takeWhile(" "), Parser.alt(T.takeWhile(Ascii.isAlphanumeric, { min: 1 }), T.oneOf("{}();,")))
+    const token = <I extends string | Uint8Array>(textParsers: Text.TextParsers<I>) =>
+      Parser.preceded(
+        textParsers.takeWhile(" "),
+        Parser.alt(textParsers.takeWhile(Ascii.isAlphanumeric, { min: 1 }), textParsers.oneOf("{}();,"))
+      )
     /** The tokens of `input`, one `parsePeek` from each offset. */
-    const lex = <I extends string | Uint8Array>(p: Parser.Parser<string, never, never, I>, input: I) =>
-      Arr.unfold(0, (offset) => {
+    const lex = <I extends string | Uint8Array>(parser: Parser.Parser<string, never, never, I>, input: I) =>
+      Array.unfold(0, (offset) => {
         if (offset >= input.length) return Option.none()
-        const r = Parser.parsePeek(p, input, { offset })
-        return Result.isFailure(r)
+        const peek = Parser.parsePeek(parser, input, { offset })
+        return Result.isFailure(peek)
           ? Option.none()
-          : Option.some([r.success[1], input.length - r.success[0].length] as const)
+          : Option.some([peek.success[1], input.length - peek.success[0].length] as const)
       })
     // Longer than the rest that a parse from a later offset copies (beyond it, they run the JIT)
     const text = "foo bar 12 ( baz ; qux ) { 7 } ".repeat(400)
@@ -2752,8 +2949,8 @@ describe("the WebAssembly compiler", () => {
     onTestFinished(() => {
       vi.unstubAllGlobals()
     })
-    const p = Compiler.wasm(Parser.repeat(a))
-    expect(Parser.parse(p, "aa")).toEqual(Result.succeed(["a", "a"]))
-    expect(Registry.compiled(p, 0)?.backend).toBe("jit")
+    const parser = Compiler.wasm(Parser.repeat(firstParser))
+    expect(Parser.parse(parser, "aa")).toEqual(Result.succeed(["a", "a"]))
+    expect(Registry.compiled(parser, 0)?.backend).toBe("jit")
   })
 })

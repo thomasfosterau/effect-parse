@@ -12,7 +12,7 @@
  *
  * Run with `pnpm build && pnpm bench`.
  */
-import * as P from "effect/Predicate"
+import * as Predicate from "effect/Predicate"
 import * as Option from "effect/Option"
 import { Compiler, Encoding, Parser, Text } from "@thomasfosterau/effect-parse"
 import { json } from "../examples/json.ts"
@@ -30,11 +30,11 @@ const backends = ["interpreted", "closure", "jit", "wasm"] as const
 type Backend = (typeof backends)[number]
 
 /** A separate parser object per backend, since compilation is per parser. */
-const variant = <P extends Parser.Parser.Any>(p: P, backend: Backend): P => {
+const variant = <P extends Parser.Parser.Any>(value: P, backend: Backend): P => {
   // SAFETY: `named` returns a copy of `p` with the same step and description, so the same parser type
   const copy = Parser.named(
-    p,
-    Option.getOrElse(p.name, () => "json")
+    value,
+    Option.getOrElse(value.name, () => "json")
   ) as P
   // SAFETY: `Compiler.jit` and `Compiler.closure` return the parser they are given
   return backend === "interpreted" ? copy : (Compiler[backend](copy) as P)
@@ -61,15 +61,15 @@ const grammars = [
  * it copied into its memory, which the same string parsed again would reuse).
  */
 const twin = (input: string | Uint8Array): string | Uint8Array =>
-  P.isString(input) ? JSON.parse(JSON.stringify(input)) : input.slice()
+  Predicate.isString(input) ? JSON.parse(JSON.stringify(input)) : input.slice()
 let turn = 0
 
 for (const [group, grammar, input] of grammars) {
   for (const backend of backends) {
     // SAFETY: the grammars differ only in their input type, and each runs on its own input
-    const p = variant(grammar as Parser.Parser<unknown, never, never, any>, backend)
+    const parser = variant(grammar as Parser.Parser<unknown, never, never, any>, backend)
     const inputs = [input, twin(input)]
-    cases.push({ group, name: backend, run: () => Parser.parseSync(p, inputs[turn++ & 1]) })
+    cases.push({ group, name: backend, run: () => Parser.parseSync(parser, inputs[turn++ & 1]) })
   }
 }
 const jsonString = variant(jsonGrammar(Text.string), "jit")
@@ -83,8 +83,8 @@ cases.push({ group: "references", name: "JSON.parse", run: () => JSON.parse(doc)
 
 // The compiled parsers must agree with JSON.parse before they are timed
 const expected = JSON.stringify(JSON.parse(doc))
-for (const c of cases) {
-  if (JSON.stringify(c.run()) !== expected) throw new Error(`${c.group} / ${c.name}: wrong result`)
+for (const current of cases) {
+  if (JSON.stringify(current.run()) !== expected) throw new Error(`${current.group} / ${current.name}: wrong result`)
 }
 
 const best = bestOf(cases, 40)
@@ -93,16 +93,17 @@ console.log(`document: ${(doc.length / 1e6).toFixed(2)} M chars, ${(utf8.length 
 console.log("best of 40 interleaved runs\n")
 let group = ""
 let interpreted = 0
-for (const c of cases) {
-  if (c.group !== group) {
-    group = c.group
+for (const current of cases) {
+  if (current.group !== group) {
+    group = current.group
     console.log(group)
   }
-  const ms = best.get(c) ?? Infinity
-  if (c.name === "interpreted") interpreted = ms
-  const speedup = c.group !== "references" && c.name !== "interpreted" ? `  ${(interpreted / ms).toFixed(1)}x` : ""
+  const ms = best.get(current) ?? Infinity
+  if (current.name === "interpreted") interpreted = ms
+  const speedup =
+    current.group !== "references" && current.name !== "interpreted" ? `  ${(interpreted / ms).toFixed(1)}x` : ""
   const mchars = doc.length / 1e6 / (ms / 1000)
   console.log(
-    `  ${c.name.padEnd(32)} ${ms.toFixed(2).padStart(7)} ms  ${mchars.toFixed(1).padStart(6)} M chars/s${speedup}`
+    `  ${current.name.padEnd(32)} ${ms.toFixed(2).padStart(7)} ms  ${mchars.toFixed(1).padStart(6)} M chars/s${speedup}`
   )
 }

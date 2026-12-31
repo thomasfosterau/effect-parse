@@ -3,8 +3,8 @@ import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Formatter from "effect/Formatter"
 import * as Option from "effect/Option"
-import * as P from "effect/Predicate"
-import * as R from "effect/Record"
+import * as Predicate from "effect/Predicate"
+import * as Record from "effect/Record"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { describe, expect, it } from "@effect/vitest"
@@ -18,7 +18,7 @@ describe("the stack of a ParseError", () => {
   it("is captured only when the error is thrown, at the caller", () => {
     expect(expectFailure(Token.literal("a"), "b").stack).not.toContain("\n    at ")
     const parseIt = () => Parser.parseSync(Token.literal("a"), "b")
-    const thrown = Result.try({ try: parseIt, catch: (e) => (P.isError(e) ? e.stack : undefined) })
+    const thrown = Result.try({ try: parseIt, catch: (entry) => (Predicate.isError(entry) ? entry.stack : undefined) })
     const stack = Result.isFailure(thrown) ? (thrown.failure ?? "") : ""
     expect(stack.split("\n").find((line) => line.startsWith("    at "))).toContain("parseIt")
     expect(stack).toContain('expected "a"')
@@ -28,9 +28,9 @@ describe("the stack of a ParseError", () => {
 
 describe("ParseError does not serialise its input", () => {
   const secret = "hunter2-hunter2"
-  const p = Parser.terminated(Parser.repeat(Token.literal("a")), Token.literal(";"))
+  const parser = Parser.terminated(Parser.repeat(Token.literal("a")), Token.literal(";"))
   const input = `aaa!${secret}`
-  const error = expectFailure(p, input)
+  const error = expectFailure(parser, input)
   const bytes = new TextEncoder().encode(input)
   const byteError = expectFailure(
     Parser.terminated(Parser.repeat(Text.utf8.literal("a")), Text.utf8.literal(";")),
@@ -41,25 +41,25 @@ describe("ParseError does not serialise its input", () => {
     expect(error.input).toEqual(Option.some(input))
     expect(error.position).toEqual({ line: 1, column: 4 })
     expect(byteError.input).toEqual(Option.some(bytes))
-    expect(Option.map(byteError.encoding, (e) => e.name)).toEqual(Option.some("UTF-8"))
+    expect(Option.map(byteError.encoding, (encoding) => encoding.name)).toEqual(Option.some("UTF-8"))
     expect(byteError.position).toEqual({ line: 1, column: 4 })
     expect(ParseError.lineColumn(input, error.offset)).toEqual({ line: 1, column: 4 })
   })
 
   it("hides them from everything that walks the error's own properties", () => {
-    ;[error, byteError].forEach((e) => {
+    ;[error, byteError].forEach((entry) => {
       // Not own properties at all, enumerable or not
-      expect(Object.getOwnPropertyDescriptor(e, "input")).toBeUndefined()
-      expect(Object.getOwnPropertyDescriptor(e, "encoding")).toBeUndefined()
+      expect(Object.getOwnPropertyDescriptor(entry, "input")).toBeUndefined()
+      expect(Object.getOwnPropertyDescriptor(entry, "encoding")).toBeUndefined()
       // What object spread and `Object.keys` copy: the own enumerable properties
-      const copied = Object.assign({}, e)
+      const copied = Object.assign({}, entry)
       expect("input" in copied).toBe(false)
       expect("encoding" in copied).toBe(false)
       expect(copied).toMatchObject({ offset: 3, kind: "Literal", mode: "Backtrack", context: [] })
     })
     // Nothing reachable from the error's own keys (the stack and the arguments `Data.TaggedError` keeps
     // among them) holds input beyond the message's window
-    const far = expectFailure(p, `${"a".repeat(500)}!${"x".repeat(500)}${secret}`)
+    const far = expectFailure(parser, `${"a".repeat(500)}!${"x".repeat(500)}${secret}`)
     const own = Object.getOwnPropertyDescriptors(far)
     const reachable = Reflect.ownKeys(own).map((key) =>
       Formatter.format(Object.getOwnPropertyDescriptor(own, key)?.value)
@@ -77,7 +77,7 @@ describe("ParseError does not serialise its input", () => {
     expect(json).toContain('"position":{"line":1,"column":4}')
     expect(withoutMessage(json)).not.toContain(secret)
     expect(json).not.toContain('"input"')
-    expect(R.keys(error.toJSON())).toEqual([
+    expect(Record.keys(error.toJSON())).toEqual([
       "_tag",
       "offset",
       "position",
@@ -99,7 +99,7 @@ describe("ParseError does not serialise its input", () => {
   it.effect("is not written by Effect's Cause rendering or a failed Exit", () =>
     Effect.gen(function* () {
       const far = `${"a".repeat(500)}!${"x".repeat(500)}${secret}`
-      const exit = yield* Effect.exit(Parser.parseEffect(p, far))
+      const exit = yield* Effect.exit(Parser.parseEffect(parser, far))
       expect(Exit.isFailure(exit)).toBe(true)
       const rendered = Exit.isFailure(exit) ? Cause.pretty(exit.cause) : ""
       expect(rendered).toContain("Parse error at line 1, column 501")
@@ -112,10 +112,10 @@ describe("ParseError does not serialise its input", () => {
 })
 
 describe("ParseError.message shows a window around the failure", () => {
-  const a = Token.literal("a")
+  const parser = Token.literal("a")
 
   it("bounds a failure at the end of a long line", () => {
-    const error = expectFailure(Parser.repeat(a), `${"a".repeat(5e6)}!`)
+    const error = expectFailure(Parser.repeat(parser), `${"a".repeat(5e6)}!`)
     // Used to be 10 000 090 characters, built on every access
     expect(error.message.length).toBeLessThan(300)
     expect(error.message.split("\n")).toEqual([
@@ -129,10 +129,12 @@ describe("ParseError.message shows a window around the failure", () => {
 
   it("marks what it leaves out on either side, and keeps the caret under the failure", () => {
     const line = `${"a".repeat(100)}!${"b".repeat(100)}`
-    const lines = expectFailure(Parser.repeat(a), `first\n${line}\nlast`.replace("first\n", "")).message.split("\n")
+    const lines = expectFailure(Parser.repeat(parser), `first\n${line}\nlast`.replace("first\n", "")).message.split(
+      "\n"
+    )
     expect(lines[1]).toBe(`1 | …${"a".repeat(60)}!${"b".repeat(59)}…`)
     expect(arrayAt(lines, 2).indexOf("^")).toBe(arrayAt(lines, 1).indexOf("!"))
-    const second = expectFailure(Parser.seq(Token.literal("x\n"), Parser.repeat(a)), `x\n${line}\nlast`)
+    const second = expectFailure(Parser.seq(Token.literal("x\n"), Parser.repeat(parser)), `x\n${line}\nlast`)
     expect(second.message.split("\n").slice(0, 3)).toEqual([
       "Parse error at line 2, column 101:",
       `2 | …${"a".repeat(60)}!${"b".repeat(59)}…`,
@@ -141,13 +143,13 @@ describe("ParseError.message shows a window around the failure", () => {
   })
 
   it("leaves a short line whole", () => {
-    expect(expectFailure(Parser.repeat(a), "aa!bb\r\nnext").message.split("\n").slice(0, 3)).toEqual([
+    expect(expectFailure(Parser.repeat(parser), "aa!bb\r\nnext").message.split("\n").slice(0, 3)).toEqual([
       "Parse error at line 1, column 3:",
       "1 | aa!bb",
       "  |   ^"
     ])
     const exact = `${"a".repeat(60)}!${"b".repeat(59)}`
-    expect(expectFailure(Parser.repeat(a), exact).message.split("\n")[1]).toBe(`1 | ${exact}`)
+    expect(expectFailure(Parser.repeat(parser), exact).message.split("\n")[1]).toBe(`1 | ${exact}`)
   })
 
   it("never splits a surrogate pair at the edge of the window", () => {
@@ -160,16 +162,19 @@ describe("ParseError.message shows a window around the failure", () => {
   })
 
   it("bounds encoded bytes the same way", () => {
-    const T = Text.utf8
-    const encode = (s: string) => new TextEncoder().encode(s)
-    const long = expectFailure(Parser.repeat(T.literal("é")), encode(`${"é".repeat(2e6)}!${"é".repeat(100)}`))
+    const utf8 = Text.utf8
+    const encode = (text: string) => new TextEncoder().encode(text)
+    const long = expectFailure(Parser.repeat(utf8.literal("é")), encode(`${"é".repeat(2e6)}!${"é".repeat(100)}`))
     expect(long.message.length).toBeLessThan(300)
     expect(long.message.split("\n").slice(0, 3)).toEqual([
       "Parse error at line 1, column 2000001 (byte 4000000):",
       `1 | …${"é".repeat(60)}!${"é".repeat(59)}…`,
       `  | ${" ".repeat(61)}^`
     ])
-    const short = expectFailure(Parser.seq(T.literal("x\n"), Parser.repeat(T.literal("é"))), encode("x\néé!é\r\nnext"))
+    const short = expectFailure(
+      Parser.seq(utf8.literal("x\n"), Parser.repeat(utf8.literal("é"))),
+      encode("x\néé!é\r\nnext")
+    )
     expect(short.message.split("\n").slice(0, 3)).toEqual([
       "Parse error at line 2, column 3 (byte 6):",
       "2 | éé!é",

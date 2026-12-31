@@ -28,6 +28,7 @@ const doubleStar: Parser.Parser<Regex> = Parser.gen(function* () {
   yield* Token.literal("**")
   const sep = yield* Parser.optional(Token.literal("/"))
   const end = yield* Parser.optional(Parser.as(Parser.peek(Parser.eof), true))
+
   if (sep !== undefined) {
     // `**/` matches any number of leading directories, none included.
     return { _tag: "Repeat", sub: Ast.concat([anyRun, slash]), min: 0, max: 1, greedy: true } satisfies Regex
@@ -38,7 +39,7 @@ const doubleStar: Parser.Parser<Regex> = Parser.gen(function* () {
 const escapeChar: Parser.Parser<string> = Parser.preceded(Token.literal("\\"), Token.any)
 
 const classChar: Parser.Parser<number> = Parser.alt(escapeChar, Token.noneOf("]")).pipe(
-  Parser.map((c) => c.codePointAt(0) ?? 0)
+  Parser.map((character) => character.codePointAt(0) ?? 0)
 )
 
 const bracket: Parser.Parser<Regex> = Parser.gen(function* () {
@@ -55,6 +56,7 @@ const bracket: Parser.Parser<Regex> = Parser.gen(function* () {
     ranges.push([Math.min(from, to), Math.max(from, to)])
   }
   yield* Token.literal("]")
+
   const set = CharSet.normalize(ranges)
   return {
     _tag: "Class",
@@ -64,7 +66,7 @@ const bracket: Parser.Parser<Regex> = Parser.gen(function* () {
 
 const literalChar = (inBraces: boolean): Parser.Parser<Regex> =>
   Parser.alt(escapeChar, Token.noneOf(inBraces ? "*?[{},\\" : "*?[{\\")).pipe(
-    Parser.map((c): Regex => ({ _tag: "Literal", text: c }))
+    Parser.map((character): Regex => ({ _tag: "Literal", text: character }))
   )
 
 const sequence = (inBraces: boolean): Parser.Parser<Regex> =>
@@ -101,8 +103,9 @@ const fold = (regex: Regex): Regex => {
   switch (regex._tag) {
     case "Literal":
       return Ast.concat(
-        Array.from(regex.text, (c) => c).map(
-          (c) => ({ _tag: "Class", set: CharSet.caseFold(CharSet.of(c.codePointAt(0) ?? 0)) }) satisfies Regex
+        Array.from(regex.text, (character) => character).map(
+          (character) =>
+            ({ _tag: "Class", set: CharSet.caseFold(CharSet.of(character.codePointAt(0) ?? 0)) }) satisfies Regex
         )
       )
     case "Class":
@@ -126,11 +129,11 @@ const basename = /^\*\*\/([^*?[\]{}\\/]+)$/
 const endsWith = (path: Uint8Array, suffix: Uint8Array): boolean => {
   const offset = path.length - suffix.length
   if (offset < 0) return false
-  for (let i = 0; i < suffix.length; i++) if (path[offset + i] !== suffix[i]) return false
+  for (let index = 0; index < suffix.length; index++) if (path[offset + index] !== suffix[index]) return false
   return true
 }
 
-const equals = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && endsWith(a, b)
+const equals = (left: Uint8Array, right: Uint8Array): boolean => left.length === right.length && endsWith(left, right)
 
 /**
  * The common globs without the regex engine, as ripgrep's globset matches

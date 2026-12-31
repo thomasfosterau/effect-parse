@@ -19,8 +19,8 @@
  *
  * @since 0.1.0
  */
-import * as Arr from "effect/Array"
-import * as P from "effect/Predicate"
+import * as Array from "effect/Array"
+import * as Predicate from "effect/Predicate"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
@@ -329,7 +329,8 @@ export class ParseError<out E = never>
  * @since 0.1.0
  * @category guards
  */
-export const isParseError = (u: unknown): u is ParseError<unknown> => P.isObjectOrArray(u) && TypeId in u
+export const isParseError = (input: unknown): input is ParseError<unknown> =>
+  Predicate.isObjectOrArray(input) && TypeId in input
 
 /**
  * Runs `build` with stack capture off, as Effect does for its own
@@ -453,29 +454,29 @@ export const lineColumn = (input: Input, offset: number, encoding?: Encoding<any
     })
     return { line, column }
   }
-  if (!P.isString(input)) return { line: 1, column: offset + 1 }
+  if (!Predicate.isString(input)) return { line: 1, column: offset + 1 }
   let line = 1
   let lineStart = 0
-  for (let i = 0; i < offset && i < input.length; i++) {
-    if (input.charCodeAt(i) === 10) {
+  for (let index = 0; index < offset && index < input.length; index++) {
+    if (input.charCodeAt(index) === 10) {
       line++
-      lineStart = i + 1
+      lineStart = index + 1
     }
   }
   return { line, column: codePointCount(input, lineStart, Math.min(offset, input.length)) + 1 }
 }
 
-const codePointCount = (s: string, start: number, end: number): number => {
-  let n = 0
-  for (let i = start; i < end; i++) {
-    const c = s.charCodeAt(i)
-    if (c >= 0xd800 && c <= 0xdbff && i + 1 < end) {
-      const d = s.charCodeAt(i + 1)
-      if (d >= 0xdc00 && d <= 0xdfff) i++
+const codePointCount = (state: string, start: number, end: number): number => {
+  let count = 0
+  for (let index = start; index < end; index++) {
+    const code = state.charCodeAt(index)
+    if (code >= 0xd800 && code <= 0xdbff && index + 1 < end) {
+      const delta = state.charCodeAt(index + 1)
+      if (delta >= 0xdc00 && delta <= 0xdfff) index++
     }
-    n++
+    count++
   }
-  return n
+  return count
 }
 
 /**
@@ -485,13 +486,13 @@ const codePointCount = (s: string, start: number, end: number): number => {
  * @category utils
  */
 export const formatExpected = (expected: ReadonlyArray<string>): string => {
-  if (Arr.isReadonlyArrayEmpty(expected)) return ""
+  if (Array.isReadonlyArrayEmpty(expected)) return ""
   if (expected.length === 1) return arrayAt(expected, 0)
   return `${expected.slice(0, -1).join(", ")} or ${arrayAt(expected, expected.length - 1)}`
 }
 
 const hexBytes = (bytes: Uint8Array): string =>
-  Array.from(bytes, (b) => `0x${b.toString(16).padStart(2, "0")}`).join(" ")
+  globalThis.Array.from(bytes, (index) => `0x${index.toString(16).padStart(2, "0")}`).join(" ")
 
 const describeFound = (input: Input, offset: number, encoding: Encoding<any> | undefined): string => {
   if (offset >= input.length) return "end of input"
@@ -503,7 +504,7 @@ const describeFound = (input: Input, offset: number, encoding: Encoding<any> | u
       ? `incomplete ${encoding.name} sequence ${hexBytes(input.subarray(offset))}`
       : `invalid ${encoding.name} ${hexBytes(bad)}`
   }
-  if (P.isString(input)) {
+  if (Predicate.isString(input)) {
     const cp = input.codePointAt(offset) ?? Number.NaN
     return JSON.stringify(String.fromCodePoint(cp))
   }
@@ -514,25 +515,25 @@ const describeFound = (input: Input, offset: number, encoding: Encoding<any> | u
 }
 
 /** @internal */
-export const inspectToken = (u: unknown): string => {
-  if (P.isString(u)) return JSON.stringify(u)
-  if (P.isObjectOrArray(u)) {
+export const inspectToken = (input: unknown): string => {
+  if (Predicate.isString(input)) return JSON.stringify(input)
+  if (Predicate.isObjectOrArray(input)) {
     // `JSON.stringify` throws on cycles and `BigInt`s. Fall back to what
     // `String` gives an array (its elements joined) or an object's tag
     // (`[object Map]`), never a user `toString` that might throw in turn.
     return Result.getOrElse(
-      Result.try(() => JSON.stringify(u)),
-      () => (Array.isArray(u) ? u.join(",") : Object.prototype.toString.call(u))
+      Result.try(() => JSON.stringify(input)),
+      () => (globalThis.Array.isArray(input) ? input.join(",") : Object.prototype.toString.call(input))
     )
   }
-  return String(u)
+  return String(input)
 }
 
 const causeMessage = (cause: unknown): string | undefined => {
   if (cause === undefined) return undefined
-  if (P.isString(cause)) return cause
+  if (Predicate.isString(cause)) return cause
   // An `Error`'s message, or any other object's string `message`
-  if (P.isObjectOrArray(cause) && "message" in cause && P.isString(cause.message)) {
+  if (Predicate.isObjectOrArray(cause) && "message" in cause && Predicate.isString(cause.message)) {
     return cause.message
   }
   return inspectToken(cause)
@@ -559,8 +560,8 @@ const snippetLines = (line: number, window: string, before: number, cutStart: bo
   ]
 }
 
-const isHighSurrogate = (c: number): boolean => c >= 0xd800 && c <= 0xdbff
-const isLowSurrogate = (c: number): boolean => c >= 0xdc00 && c <= 0xdfff
+const isHighSurrogate = (code: number): boolean => code >= 0xd800 && code <= 0xdbff
+const isLowSurrogate = (code: number): boolean => code >= 0xdc00 && code <= 0xdfff
 
 const renderSnippet = (
   input: Input,
@@ -572,29 +573,29 @@ const renderSnippet = (
     // The window is found in one walk: where the last `SnippetWindow`
     // characters before the failure start (a ring of their offsets), and
     // where the line or the window ends after it
-    const ring = new Array<number>(SnippetWindow)
+    const ring = new globalThis.Array<number>(SnippetWindow)
     let before = 0
     let lineStart = 0
     let after = 0
     let end = input.length
     let cutEnd = false
-    text.walk(encoding, input, 0, input.length, (cp, i, w) => {
-      if (i < offset) {
+    text.walk(encoding, input, 0, input.length, (cp, index, weight) => {
+      if (index < offset) {
         if (cp === 10) {
           before = 0
-          lineStart = i + w
+          lineStart = index + weight
         } else {
-          ring[before % SnippetWindow] = i
+          ring[before % SnippetWindow] = index
           before++
         }
         return
       }
       if (cp === 10) {
-        end = i
+        end = index
         return false
       }
       if (after === SnippetWindow) {
-        end = i
+        end = index
         cutEnd = true
         return false
       }
@@ -605,7 +606,7 @@ const renderSnippet = (
     const shown = Math.min(before, SnippetWindow)
     return snippetLines(line, text.lenientText(encoding, input, start, end), shown, cutStart, cutEnd)
   }
-  if (P.isString(input)) {
+  if (Predicate.isString(input)) {
     const at = Math.min(offset, input.length)
     let start = at
     let before = 0
@@ -631,7 +632,7 @@ const renderSnippet = (
     const start = Math.max(0, offset - 8)
     const end = Math.min(input.length, offset + 8)
     const bytes: Array<string> = []
-    for (let i = start; i < end; i++) bytes.push(byteAt(input, i).toString(16).padStart(2, "0"))
+    for (let index = start; index < end; index++) bytes.push(byteAt(input, index).toString(16).padStart(2, "0"))
     const caret = (offset - start) * 3
     return [`${start.toString(16).padStart(8, "0")} | ${bytes.join(" ")}`, `${" ".repeat(8)} | ${" ".repeat(caret)}^`]
   }
@@ -642,7 +643,7 @@ const renderSnippet = (
 const heading = (offset: number, position: LineColumn, source: Source | undefined): string => {
   const input = source?.input
   const { column, line } = position
-  if (P.isString(input)) return `Parse error at line ${line}, column ${column}:`
+  if (Predicate.isString(input)) return `Parse error at line ${line}, column ${column}:`
   if (input === undefined || source?.encoding !== undefined) {
     return `Parse error at line ${line}, column ${column} (${input === undefined ? "offset" : "byte"} ${offset}):`
   }
@@ -657,7 +658,7 @@ const outcome = (
 ): string | undefined => {
   if (error.mode === "Incomplete") return "unexpected end of input (incomplete)"
   const what = source === undefined ? undefined : describeFound(source.input, error.offset, source.encoding)
-  if (Arr.isReadonlyArrayNonEmpty(error.expected)) {
+  if (Array.isReadonlyArrayNonEmpty(error.expected)) {
     const expected = `expected ${formatExpected(error.expected)}`
     return what === undefined ? expected : `${expected}, found ${what}`
   }
@@ -668,7 +669,9 @@ const outcome = (
 /** The end of a message, after the snippet and the context: what went wrong. */
 const details = (error: ParseError<unknown>, source: Source | undefined): Array<string> => {
   const cause = causeMessage(Option.getOrUndefined(error.cause))
-  return [cause, Option.getOrUndefined(error.description), outcome(error, source, cause)].filter(P.isNotUndefined)
+  return [cause, Option.getOrUndefined(error.description), outcome(error, source, cause)].filter(
+    Predicate.isNotUndefined
+  )
 }
 
 /** The context labels as lines of a message, outermost first. */
@@ -823,7 +826,7 @@ export interface RenderOptions {
 export const renderReports = (input: Input, reports: ReadonlyArray<Report>, options?: RenderOptions): string => {
   const encoding =
     input instanceof Uint8Array
-      ? reports.map(({ error }) => sources.get(error)?.encoding).find(P.isNotUndefined)
+      ? reports.map(({ error }) => sources.get(error)?.encoding).find(Predicate.isNotUndefined)
       : undefined
   const source: Source = { input, encoding }
   const index = diagnostics.indexLines(input, encoding)
@@ -848,7 +851,7 @@ const renderReport = (
   const lines = [style("error", heading(offset, position, source))]
   const what = details(error, source)
   // The context has its own labels when it was asked for
-  const context = Arr.isReadonlyArrayEmpty(secondary) ? contextLines(error) : []
+  const context = Array.isReadonlyArrayEmpty(secondary) ? contextLines(error) : []
   if (index === undefined) {
     lines.push(
       ...renderSnippet(source.input, offset, undefined, 1),
@@ -1002,14 +1005,14 @@ const lspDiagnostic = (
   const rangeAt = (offset: number): LspRange =>
     index === undefined ? characterRange(0, offset) : diagnostics.rangeAt(index, offset)
   const { column, line } = error.position
-  const context = Arr.isReadonlyArrayEmpty(frames) ? contextLines(error) : []
+  const context = Array.isReadonlyArrayEmpty(frames) ? contextLines(error) : []
   const diagnostic: Types.Mutable<LspDiagnostic> = {
     range: index === undefined ? characterRange(line - 1, column - 1) : rangeAt(error.offset),
     severity: 1,
     message: [...context, ...details(error, sources.get(error))].join("\n")
   }
   if (options?.source !== undefined) diagnostic.source = options.source
-  if (uri !== undefined && Arr.isReadonlyArrayNonEmpty(frames)) {
+  if (uri !== undefined && Array.isReadonlyArrayNonEmpty(frames)) {
     diagnostic.relatedInformation = frames.map(({ label, start }) => ({
       location: { uri, range: rangeAt(start) },
       message: whileParsing(label)

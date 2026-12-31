@@ -6,7 +6,7 @@
  * @since 0.0.0
  */
 import type { Worker } from "node:worker_threads"
-import * as Arr from "effect/Array"
+import * as Array from "effect/Array"
 import type { FileOutcome, FileSearch } from "./main.ts"
 import type * as Printers from "./print/printer.ts"
 import type * as Walk from "./walk/walk.ts"
@@ -95,9 +95,9 @@ class Assembler {
   /** Takes a reply; returns how many files have been written so far. */
   add(reply: Reply): number {
     this.pending.set(reply.index, reply)
-    for (let r = this.pending.get(this.next); r !== undefined; r = this.pending.get(this.next)) {
+    for (let result = this.pending.get(this.next); result !== undefined; result = this.pending.get(this.next)) {
       this.pending.delete(this.next)
-      this.write(r)
+      this.write(result)
       this.next++
     }
     return this.next
@@ -141,16 +141,16 @@ export const searchInto = (search: FileSearch, job: Job, stderr: () => string): 
 }
 
 /**
- * Starts `n` workers, before the search knows whether it will use them, so
+ * Starts `count` workers, before the search knows whether it will use them, so
  * they load while this thread walks the tree: a worker takes tens of
  * milliseconds to start.
  *
  * @since 0.0.0
  */
-export const spawn = (url: URL, data: WorkerData, n: number): ReadonlyArray<Worker> => {
+export const spawn = (url: URL, data: WorkerData, count: number): ReadonlyArray<Worker> => {
   // Loaded on first use: most searches stay on one thread.
   const Threads = process.getBuiltinModule("node:worker_threads")
-  return Array.from({ length: n }, () => new Threads.Worker(url, { workerData: data }))
+  return globalThis.Array.from({ length: count }, () => new Threads.Worker(url, { workerData: data }))
 }
 
 /**
@@ -159,9 +159,9 @@ export const spawn = (url: URL, data: WorkerData, n: number): ReadonlyArray<Work
  * @since 0.0.0
  */
 export const stop = (workers: ReadonlyArray<Worker>): void => {
-  for (const w of workers) {
-    w.unref()
-    void w.terminate()
+  for (const worker of workers) {
+    worker.unref()
+    void worker.terminate()
   }
 }
 
@@ -205,7 +205,7 @@ export const run = (
     const feed = (worker: Worker) => {
       const jobs: Array<Job> = []
       for (let job = take(); job !== undefined; job = jobs.length < BATCH ? take() : undefined) jobs.push(job)
-      if (Arr.isReadonlyArrayNonEmpty(jobs)) worker.postMessage(jobs)
+      if (Array.isReadonlyArrayNonEmpty(jobs)) worker.postMessage(jobs)
     }
     for (const worker of workers) {
       worker.on("message", (message: FromWorker) => {

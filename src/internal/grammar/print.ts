@@ -1,7 +1,7 @@
 /** Tokens in writing, for the EBNF and the railroad diagrams. */
-import * as Arr from "effect/Array"
+import * as Array from "effect/Array"
 import * as Option from "effect/Option"
-import * as P from "effect/Predicate"
+import * as Predicate from "effect/Predicate"
 import type { Term, Token } from "../../Grammar.js"
 import type { Input } from "../../Input.js"
 import { describeLiteral } from "../tokens.js"
@@ -46,7 +46,7 @@ const rangesText = (ranges: Ranges): string => {
 /** `[a-z]`, or `[^a-z]` when what is left out is fewer ranges. `undefined` when it would be too long to read. */
 export const classText = (ranges: Ranges): string | undefined => {
   const others = complement(ranges)
-  const negate = ranges[ranges.length - 1]?.[1] === maxCodePoint && !Arr.isReadonlyArrayEmpty(others)
+  const negate = ranges[ranges.length - 1]?.[1] === maxCodePoint && !Array.isReadonlyArrayEmpty(others)
   const shown = negate ? others : ranges
   return shown.length > maxRanges ? undefined : `[${negate ? "^" : ""}${rangesText(shown)}]`
 }
@@ -58,14 +58,14 @@ export const onlyCode = (ranges: Ranges): number | undefined => {
 }
 
 /** How many codes `ranges` holds. */
-export const size = (ranges: Ranges): number => ranges.reduce((n, [from, to]) => n + to - from + 1, 0)
+export const size = (ranges: Ranges): number => ranges.reduce((total, [from, to]) => total + to - from + 1, 0)
 
 /** A literal's code points or bytes, or `undefined` for one made of other tokens. */
 export const codesOf = (value: Input): ReadonlyArray<number> | undefined =>
-  P.isString(value)
-    ? Array.from(value, (c) => c.codePointAt(0) ?? 0)
+  Predicate.isString(value)
+    ? globalThis.Array.from(value, (character) => character.codePointAt(0) ?? 0)
     : value instanceof Uint8Array
-      ? Array.from(value)
+      ? globalThis.Array.from(value)
       : undefined
 
 /** `text up to "a" or "b"`. */
@@ -93,7 +93,7 @@ export const timesText = (min: number, max: number): string =>
 /** What an opaque term says of itself. `write` writes the terms it is known to run. */
 export const opaqueText = (term: Extract<Term, { readonly _tag: "Opaque" }>, write: (t: Term) => string): string => {
   const what = Option.getOrElse(term.description, () => "not described")
-  return Arr.isReadonlyArrayEmpty(term.terms) ? what : `${what}, of: ${term.terms.map(write).join("; ")}`
+  return Array.isReadonlyArrayEmpty(term.terms) ? what : `${what}, of: ${term.terms.map(write).join("; ")}`
 }
 
 /** What a restricted term says of its restriction. */

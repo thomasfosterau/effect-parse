@@ -6,10 +6,10 @@
  * `Parser.fail` / `Parser.tryMap` and surface as the `cause` of the
  * `ParseError`, typed in the parser's `E` channel.
  */
-import * as Arr from "effect/Array"
+import * as Array from "effect/Array"
 import * as Match from "effect/Match"
 import * as Option from "effect/Option"
-import * as P from "effect/Predicate"
+import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
 import * as Result from "effect/Result"
 import { Ascii, Parser, Token } from "@thomasfosterau/effect-parse"
@@ -74,8 +74,9 @@ const ifExpr = sExp(
     const consequent = yield* exprRef
     yield* ws
     const alternative = yield* Parser.opt(exprRef)
-    const e: Expr = { _tag: "If", cond, consequent, alternative }
-    return e
+
+    const entry: Expr = { _tag: "If", cond, consequent, alternative }
+    return entry
   })
 )
 
@@ -93,29 +94,30 @@ const ok = (atom: Atom): Result.Result<Atom, EvalError> => Result.succeed(atom)
 
 /** Applies a built-in function to its evaluated arguments. */
 const apply = (op: BuiltIn, args: ReadonlyArray<number | boolean>): Result.Result<Atom, EvalError> => {
-  const nums = () => (args.every(P.isNumber) ? args : undefined)
+  const nums = () => (args.every(Predicate.isNumber) ? args : undefined)
   return Match.value(op).pipe(
     Match.when(Match.is("+", "*"), (op) => {
       const ns = nums()
       if (ns === undefined) return fail("arithmetic on non-numbers")
-      const value = op === "+" ? ns.reduce((a, b) => a + b, 0) : ns.reduce((a, b) => a * b, 1)
+      const value =
+        op === "+" ? ns.reduce((total, second) => total + second, 0) : ns.reduce((total, second) => total * second, 1)
       return ok({ _tag: "Num", value })
     }),
     Match.when(Match.is("-", "/"), (op) => {
       const ns = nums()
-      if (ns === undefined || !Arr.isReadonlyArrayNonEmpty(ns)) return fail("arithmetic on non-numbers")
+      if (ns === undefined || !Array.isReadonlyArrayNonEmpty(ns)) return fail("arithmetic on non-numbers")
       const [first, ...rest] = ns
       if (op === "/" && rest.includes(0)) return fail("division by zero")
-      const value = Arr.isArrayEmpty(rest)
+      const value = Array.isArrayEmpty(rest)
         ? op === "-"
           ? -first
           : 1 / first
-        : rest.reduce((a, b) => (op === "-" ? a - b : Math.trunc(a / b)), first)
+        : rest.reduce((total, second) => (op === "-" ? total - second : Math.trunc(total / second)), first)
       return ok({ _tag: "Num", value })
     }),
-    Match.when("=", () => ok({ _tag: "Bool", value: args.every((a) => a === args[0]) })),
+    Match.when("=", () => ok({ _tag: "Bool", value: args.every((arg) => arg === args[0]) })),
     Match.when("not", () =>
-      args.length === 1 && P.isBoolean(args[0])
+      args.length === 1 && Predicate.isBoolean(args[0])
         ? ok({ _tag: "Bool", value: !args[0] })
         : fail("`not` expects one boolean")
     ),
@@ -124,28 +126,28 @@ const apply = (op: BuiltIn, args: ReadonlyArray<number | boolean>): Result.Resul
 }
 
 /** Evaluates an expression to an atom. */
-export const evaluate = (e: Expr): Result.Result<Atom, EvalError> =>
-  Match.valueTags(e, {
-    Constant: (c) => ok(c.atom),
+export const evaluate = (entry: Expr): Result.Result<Atom, EvalError> =>
+  Match.valueTags(entry, {
+    Constant: (constant) => ok(constant.atom),
     Quote: () => fail("cannot evaluate a quoted list"),
-    If: (i) => {
-      const cond = evaluate(i.cond)
+    If: (item) => {
+      const cond = evaluate(item.cond)
       if (Result.isFailure(cond)) return cond
       if (cond.success._tag !== "Bool") return fail("`if` expects a boolean condition")
-      if (cond.success.value) return evaluate(i.consequent)
-      return Option.match(i.alternative, { onNone: () => fail("`if` without else"), onSome: evaluate })
+      if (cond.success.value) return evaluate(item.consequent)
+      return Option.match(item.alternative, { onNone: () => fail("`if` without else"), onSome: evaluate })
     },
-    Application: (a) => {
-      const head = evaluate(a.head)
+    Application: (value) => {
+      const head = evaluate(value.head)
       if (Result.isFailure(head)) return head
       if (head.success._tag !== "BuiltIn") return fail("only built-in functions can be applied")
       // Left to right, stopping at the first argument that fails or is not a value
-      const evaluated = a.args.reduce<Result.Result<Array<number | boolean>, EvalError>>((acc, arg) => {
+      const evaluated = value.args.reduce<Result.Result<Array<number | boolean>, EvalError>>((acc, arg) => {
         if (Result.isFailure(acc)) return acc
-        const r = evaluate(arg)
-        if (Result.isFailure(r)) return Result.fail(r.failure)
-        if (r.success._tag !== "Num" && r.success._tag !== "Bool") return fail("invalid argument")
-        acc.success.push(r.success.value)
+        const result = evaluate(arg)
+        if (Result.isFailure(result)) return Result.fail(result.failure)
+        if (result.success._tag !== "Num" && result.success._tag !== "Bool") return fail("invalid argument")
+        acc.success.push(result.success.value)
         return acc
       }, Result.succeed([]))
       if (Result.isFailure(evaluated)) return Result.fail(evaluated.failure)

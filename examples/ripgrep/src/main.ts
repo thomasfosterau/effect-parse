@@ -9,7 +9,7 @@ import * as Fs from "node:fs"
 import * as Os from "node:os"
 import * as Path from "node:path"
 import type { Worker } from "node:worker_threads"
-import * as P from "effect/Predicate"
+import * as Predicate from "effect/Predicate"
 import * as Result from "effect/Result"
 import * as Cli from "./cli/args.ts"
 import type { Args } from "./cli/args.ts"
@@ -29,7 +29,7 @@ import * as Searcher from "./search/searcher.ts"
 import * as Glob from "./walk/glob.ts"
 import * as Types from "./walk/types.ts"
 import * as Walk from "./walk/walk.ts"
-import * as Arr from "effect/Array"
+import * as Array from "effect/Array"
 
 /**
  * The process environment the program reads.
@@ -72,7 +72,7 @@ const parseArgs = (env: Environment): Args => {
   const cli = Cli.parseArgv(env.argv, Cli.defaults())
   if (cli.noConfig) return cli
   const fromConfig = configArgs(env)
-  return Arr.isReadonlyArrayEmpty(fromConfig) ? cli : Cli.parseArgv([...fromConfig, ...env.argv], Cli.defaults())
+  return Array.isReadonlyArrayEmpty(fromConfig) ? cli : Cli.parseArgv([...fromConfig, ...env.argv], Cli.defaults())
 }
 
 const readPatternFile = (file: string, env: Environment): ReadonlyArray<string> => {
@@ -86,8 +86,10 @@ const readPatternFile = (file: string, env: Environment): ReadonlyArray<string> 
 const hostname = (args: Args): string => {
   if (args.hostnameBin === undefined) return Os.hostname()
   // Loaded on first use: most runs never start a process.
-  const r = process.getBuiltinModule("node:child_process").spawnSync(args.hostnameBin, { encoding: "utf8" })
-  return r.status === 0 ? r.stdout.trim() : Os.hostname()
+  const spawnSyncResult = process
+    .getBuiltinModule("node:child_process")
+    .spawnSync(args.hostnameBin, { encoding: "utf8" })
+  return spawnSyncResult.status === 0 ? spawnSyncResult.stdout.trim() : Os.hostname()
 }
 
 /**
@@ -120,20 +122,20 @@ interface PrintContext {
   readonly separateFiles: boolean
 }
 
-const summaryPrinter = (c: PrintContext, mode: Summary.SummaryOptions["mode"], out: Output): Printer => {
-  const { args } = c
+const summaryPrinter = (printContext: PrintContext, mode: Summary.SummaryOptions["mode"], out: Output): Printer => {
+  const { args } = printContext
   return Summary.summaryPrinter(
     {
       mode,
-      withFilename: c.withFilename,
+      withFilename: printContext.withFilename,
       includeZero: args.includeZero,
       nullPath: args.nullPath,
       fieldMatchSeparator: args.fieldMatchSeparator,
-      colors: c.colors,
+      colors: printContext.colors,
       invert: args.invertMatch,
       quiet: args.quiet,
       stats: args.stats,
-      lineTerminator: String.fromCharCode(c.lineTerminator)
+      lineTerminator: String.fromCharCode(printContext.lineTerminator)
     },
     out
   )
@@ -148,18 +150,18 @@ const hyperlinkOf = (args: Args): { readonly format: string; readonly host: stri
   return { format: Color.hyperlinkAliases.get(args.hyperlinkFormat) ?? args.hyperlinkFormat, host: hostname(args) }
 }
 
-const standardOptions = (c: PrintContext): Standard.StandardOptions => {
-  const { args, env } = c
+const standardOptions = (printContext: PrintContext): Standard.StandardOptions => {
+  const { args, env } = printContext
   const column = args.column ?? args.vimgrep
   return {
-    withFilename: c.withFilename,
+    withFilename: printContext.withFilename,
     heading: !args.vimgrep && (args.heading ?? env.stdoutIsTty),
     lineNumber: args.vimgrep || (args.lineNumber ?? (env.stdoutIsTty || column)),
     column,
     byteOffset: args.byteOffset,
     onlyMatching: args.onlyMatching,
     vimgrep: args.vimgrep,
-    replace: args.replace === undefined ? undefined : Printers.parseTemplate(args.replace, c.names),
+    replace: args.replace === undefined ? undefined : Printers.parseTemplate(args.replace, printContext.names),
     trim: args.trim,
     maxColumns: args.maxColumns,
     maxColumnsPreview: args.maxColumnsPreview,
@@ -168,27 +170,27 @@ const standardOptions = (c: PrintContext): Standard.StandardOptions => {
     context: !args.passthru && hasContext(args),
     fieldMatchSeparator: args.fieldMatchSeparator,
     fieldContextSeparator: args.fieldContextSeparator,
-    colors: c.colors,
+    colors: printContext.colors,
     hyperlink: hyperlinkOf(args),
-    lineTerminator: c.lineTerminator,
+    lineTerminator: printContext.lineTerminator,
     invert: args.invertMatch,
     stats: args.stats,
     quiet: args.quiet,
-    separateFiles: c.separateFiles
+    separateFiles: printContext.separateFiles
   }
 }
 
 const noSeparator = () => ""
 
-const makePrinter = (c: Omit<PrintContext, "colors">): Result.Result<Plan, string> => {
-  const { args, env } = c
+const makePrinter = (current: Omit<PrintContext, "colors">): Result.Result<Plan, string> => {
+  const { args, env } = current
   // A worker (separateFiles off) keeps its output in memory for the main thread.
-  const fd = c.separateFiles ? env.stdout : -1
+  const fd = current.separateFiles ? env.stdout : -1
   const out = new Output(fd, args.blockBuffered === false || (args.blockBuffered === undefined && env.stdoutIsTty))
   // ripgrep checks --colors even when colours are off.
   const specs = Color.parseSpecs(args.colors)
-  if (P.isString(specs)) return Result.fail(`error parsing flag --colors: ${specs}`)
-  const context = { ...c, colors: usesColor(args, env) ? specs : undefined }
+  if (Predicate.isString(specs)) return Result.fail(`error parsing flag --colors: ${specs}`)
+  const context = { ...current, colors: usesColor(args, env) ? specs : undefined }
   const mode = args.onlyMatching && args.mode === "count" ? "countMatches" : args.mode
   if (mode === "json") {
     const printer = Json.jsonPrinter({ lineNumber: args.lineNumber !== false, quiet: args.quiet }, out)
@@ -254,11 +256,13 @@ const readEntry = (
 ): Result.Result<Uint8Array, string> => {
   if (entry.stdin) return Result.succeed(Input.decode(env.stdin.read(), args.encoding))
   const name = encoder.encode(Path.basename(entry.path))
-  const pre = Arr.isReadonlyArrayEmpty(preGlobs) || preGlobs.some((g) => g.matches(name)) ? args.pre : undefined
+  const pre =
+    Array.isReadonlyArrayEmpty(preGlobs) || preGlobs.some((preGlob) => preGlob.matches(name)) ? args.pre : undefined
   const raw =
     pre === undefined ? Result.succeed(Input.readFile(entry.absolute)) : Input.preprocess(pre, entry.absolute, env.cwd)
-  const bytes = args.searchZip && pre === undefined ? Result.flatMap(raw, (b) => Input.decompress(entry.path, b)) : raw
-  return Result.map(bytes, (b) => Input.decode(b, args.encoding))
+  const bytes =
+    args.searchZip && pre === undefined ? Result.flatMap(raw, (right) => Input.decompress(entry.path, right)) : raw
+  return Result.map(bytes, (right) => Input.decode(right, args.encoding))
 }
 
 /** `-h`, `--help`, `-V`, `--pcre2-version`, `--generate` and `--type-list`: their exit status, or `undefined` to search. */
@@ -317,19 +321,19 @@ const inputs = (args: Args, env: Environment): Result.Result<Inputs, string> => 
   const positional = [...args.positional]
   const sources = [...args.patterns]
   try {
-    for (const f of args.patternFiles) sources.push(...readPatternFile(f, env))
+    for (const patternFile of args.patternFiles) sources.push(...readPatternFile(patternFile, env))
   } catch (error) {
     return Result.fail(Walk.describeError(error))
   }
   const filesMode = args.special === "files"
-  if (!filesMode && Arr.isReadonlyArrayEmpty(args.patterns) && Arr.isReadonlyArrayEmpty(args.patternFiles)) {
+  if (!filesMode && Array.isReadonlyArrayEmpty(args.patterns) && Array.isReadonlyArrayEmpty(args.patternFiles)) {
     const first = positional.shift()
     if (first === undefined) return Result.fail("ripgrep requires at least one pattern to execute a search")
     sources.push(first)
   }
   // With no path, ripgrep searches standard input if it is a file or pipe,
   // and the current directory ("", printed without "./") otherwise.
-  if (Arr.isReadonlyArrayNonEmpty(positional)) return Result.succeed({ sources, roots: positional })
+  if (Array.isReadonlyArrayNonEmpty(positional)) return Result.succeed({ sources, roots: positional })
   return Result.succeed({ sources, roots: !filesMode && env.stdin.readable ? ["-"] : [""] })
 }
 
@@ -360,12 +364,12 @@ const defaultWithFilename = (args: Args, env: Environment, roots: ReadonlyArray<
   args.withFilename ??
   (args.vimgrep ||
     roots.length > 1 ||
-    roots.some((r) => r === "" || (r !== "-" && Walk.isDirectoryPath(Path.resolve(env.cwd, r)))))
+    roots.some((root) => root === "" || (root !== "-" && Walk.isDirectoryPath(Path.resolve(env.cwd, root)))))
 
 const compileGlobs = (globs: ReadonlyArray<string>): Result.Result<ReadonlyArray<Glob.Glob>, string> => {
   const compiled: Array<Glob.Glob> = []
-  for (const g of globs) {
-    const glob = Glob.compileGlob(g, false)
+  for (const text of globs) {
+    const glob = Glob.compileGlob(text, false)
     if (Result.isFailure(glob)) return Result.fail(glob.failure)
     compiled.push(glob.success)
   }
@@ -489,14 +493,14 @@ export class FileSearch {
 }
 
 /** Adds one file's outcome to the totals. */
-const count = (t: Printers.Totals, o: FileOutcome): void => {
-  t.filesSearched++
-  t.bytesSearched += o.bytesSearched
-  t.searchNanos += o.nanos
-  t.matches += o.matches
-  t.matchedLines += o.matchedLines
-  t.printed += o.end.printed
-  if (o.matchedLines > 0) t.filesWithMatches++
+const count = (totals: Printers.Totals, fileOutcome: FileOutcome): void => {
+  totals.filesSearched++
+  totals.bytesSearched += fileOutcome.bytesSearched
+  totals.searchNanos += fileOutcome.nanos
+  totals.matches += fileOutcome.matches
+  totals.matchedLines += fileOutcome.matchedLines
+  totals.printed += fileOutcome.end.printed
+  if (fileOutcome.matchedLines > 0) totals.filesWithMatches++
 }
 
 /** The checked command line: what the main thread and every worker start from. */
@@ -638,11 +642,11 @@ const search = (setup: Setup): number | Promise<number> => {
     spawned = Parallel.spawn(workerUrl, data, maxWorkers(setup.args))
   })
   // Standard input is read here, once: such a search stays on this thread.
-  const n = entries.some((e) => e.stdin) ? 0 : workerCount(setup.args, entries.length, bytes, cost)
-  Parallel.stop(spawned.slice(n))
-  if (n === 0) return sequential(built.success, (visit) => entries.forEach(visit))
+  const total = entries.some((entry) => entry.stdin) ? 0 : workerCount(setup.args, entries.length, bytes, cost)
+  Parallel.stop(spawned.slice(total))
+  if (total === 0) return sequential(built.success, (visit) => entries.forEach(visit))
   // None have started when the input came to exactly the threshold.
-  const pool = Arr.isReadonlyArrayNonEmpty(spawned) ? spawned.slice(0, n) : Parallel.spawn(workerUrl, data, n)
+  const pool = Array.isReadonlyArrayNonEmpty(spawned) ? spawned.slice(0, total) : Parallel.spawn(workerUrl, data, total)
   // This thread's own share prints into memory, like a worker's.
   const local = fileSearch(setup, false)
   if (Result.isFailure(local)) {

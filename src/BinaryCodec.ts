@@ -21,12 +21,12 @@
  *
  * @since 0.9.0
  */
-import * as Arr from "effect/Array"
+import * as Array from "effect/Array"
 import * as Effect from "effect/Effect"
 import { dual, identity } from "effect/Function"
 import * as Pipeable from "effect/Pipeable"
-import * as P from "effect/Predicate"
-import * as R from "effect/Record"
+import * as Predicate from "effect/Predicate"
+import * as Record from "effect/Record"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import * as SchemaIssue from "effect/SchemaIssue"
@@ -174,15 +174,15 @@ const make = <A>(definition: Definition<A>): BinaryCodec<A> => {
 // SAFETY: `make` is the only constructor of a `BinaryCodec`, and it returns a `Codec`
 const impl = <A>(self: BinaryCodec<A>): Codec<A> => self as Codec<A>
 
-const isBytes = (u: unknown): u is Uint8Array => u instanceof Uint8Array
+const isBytes = (input: unknown): input is Uint8Array => input instanceof Uint8Array
 
 /** How a rejected value reads in an error: never its own text. */
-const describe = (u: unknown): string => {
-  if (P.isString(u)) return "a string"
-  if (P.isBigInt(u)) return `${u}n`
-  if (isBytes(u)) return `${u.length} byte${u.length === 1 ? "" : "s"}`
-  if (Arr.isArray(u)) return `an array of ${u.length}`
-  return P.isObject(u) || P.isFunction(u) ? "an object" : String(u)
+const describe = (input: unknown): string => {
+  if (Predicate.isString(input)) return "a string"
+  if (Predicate.isBigInt(input)) return `${input}n`
+  if (isBytes(input)) return `${input.length} byte${input.length === 1 ? "" : "s"}`
+  if (Array.isArray(input)) return `an array of ${input.length}`
+  return Predicate.isObject(input) || Predicate.isFunction(input) ? "an object" : String(input)
 }
 
 const fixedSize = <A>(
@@ -197,11 +197,11 @@ const fixedSize = <A>(
     fixed: size,
     open: false,
     size: () => size,
-    write: (w, value) => {
-      if (!is(value)) return w.fail(`expected ${expected}, got ${describe(value)}`)
-      if (!w.reserve(size)) return false
-      put(w, w.pos, value)
-      w.pos += size
+    write: (writer, value) => {
+      if (!is(value)) return writer.fail(`expected ${expected}, got ${describe(value)}`)
+      if (!writer.reserve(size)) return false
+      put(writer, writer.pos, value)
+      writer.pos += size
       return true
     }
   })
@@ -220,8 +220,8 @@ const integer = (
     bits / 8,
     decoder,
     `an integer from ${min} to ${max}`,
-    (n) => Number.isInteger(n) && n >= min && n <= max,
-    (w, offset, n) => put(w.view, offset, n)
+    (count) => Number.isInteger(count) && count >= min && count <= max,
+    (writer, offset, count) => put(writer.view, offset, count)
   )
 }
 
@@ -237,25 +237,25 @@ const bigint = (
     bits / 8,
     decoder,
     `a bigint from ${min} to ${max}`,
-    (n) => P.isBigInt(n) && n >= min && n <= max,
-    (w, offset, n) => put(w.view, offset, n)
+    (count) => Predicate.isBigInt(count) && count >= min && count <= max,
+    (writer, offset, count) => put(writer.view, offset, count)
   )
 }
 
 const put24 =
   (little: boolean): Put<number> =>
-  (view, o, n) => {
-    view.setUint8(o + 1, (n >> 8) & 255)
-    view.setUint8(little ? o : o + 2, n & 255)
-    view.setUint8(little ? o + 2 : o, (n >> 16) & 255)
+  (view, offset, count) => {
+    view.setUint8(offset + 1, (count >> 8) & 255)
+    view.setUint8(little ? offset : offset + 2, count & 255)
+    view.setUint8(little ? offset + 2 : offset, (count >> 16) & 255)
   }
 
 const put128 =
   (little: boolean): Put<bigint> =>
-  (view, o, n) => {
+  (view, offset, count) => {
     // `setBigUint64` keeps the low 64 bits, so a negative value is written in two's complement
-    view.setBigUint64(little ? o : o + 8, n, little)
-    view.setBigUint64(little ? o + 8 : o, n >> 64n, little)
+    view.setBigUint64(little ? offset : offset + 8, count, little)
+    view.setBigUint64(little ? offset + 8 : offset, count >> 64n, little)
   }
 
 // -----------------------------------------------------------------------------
@@ -269,25 +269,29 @@ const put128 =
  * @since 0.9.0
  * @category integers
  */
-export const u8: BinaryCodec<number> = /*#__PURE__*/ integer(8, false, Binary.u8, (v, o, n) => v.setUint8(o, n))
+export const u8: BinaryCodec<number> = /*#__PURE__*/ integer(8, false, Binary.u8, (dataView, offset, count) =>
+  dataView.setUint8(offset, count)
+)
 
 /** @since 0.9.0 @category integers */
-export const i8: BinaryCodec<number> = /*#__PURE__*/ integer(8, true, Binary.i8, (v, o, n) => v.setInt8(o, n))
-/** @since 0.9.0 @category integers */
-export const beU16: BinaryCodec<number> = /*#__PURE__*/ integer(16, false, Binary.beU16, (v, o, n) =>
-  v.setUint16(o, n, false)
+export const i8: BinaryCodec<number> = /*#__PURE__*/ integer(8, true, Binary.i8, (dataView, offset, count) =>
+  dataView.setInt8(offset, count)
 )
 /** @since 0.9.0 @category integers */
-export const leU16: BinaryCodec<number> = /*#__PURE__*/ integer(16, false, Binary.leU16, (v, o, n) =>
-  v.setUint16(o, n, true)
+export const beU16: BinaryCodec<number> = /*#__PURE__*/ integer(16, false, Binary.beU16, (dataView, offset, count) =>
+  dataView.setUint16(offset, count, false)
 )
 /** @since 0.9.0 @category integers */
-export const beI16: BinaryCodec<number> = /*#__PURE__*/ integer(16, true, Binary.beI16, (v, o, n) =>
-  v.setInt16(o, n, false)
+export const leU16: BinaryCodec<number> = /*#__PURE__*/ integer(16, false, Binary.leU16, (dataView, offset, count) =>
+  dataView.setUint16(offset, count, true)
 )
 /** @since 0.9.0 @category integers */
-export const leI16: BinaryCodec<number> = /*#__PURE__*/ integer(16, true, Binary.leI16, (v, o, n) =>
-  v.setInt16(o, n, true)
+export const beI16: BinaryCodec<number> = /*#__PURE__*/ integer(16, true, Binary.beI16, (dataView, offset, count) =>
+  dataView.setInt16(offset, count, false)
+)
+/** @since 0.9.0 @category integers */
+export const leI16: BinaryCodec<number> = /*#__PURE__*/ integer(16, true, Binary.leI16, (dataView, offset, count) =>
+  dataView.setInt16(offset, count, true)
 )
 /** @since 0.9.0 @category integers */
 export const beU24: BinaryCodec<number> = /*#__PURE__*/ integer(24, false, Binary.beU24, /*#__PURE__*/ put24(false))
@@ -298,36 +302,36 @@ export const beI24: BinaryCodec<number> = /*#__PURE__*/ integer(24, true, Binary
 /** @since 0.9.0 @category integers */
 export const leI24: BinaryCodec<number> = /*#__PURE__*/ integer(24, true, Binary.leI24, /*#__PURE__*/ put24(true))
 /** @since 0.9.0 @category integers */
-export const beU32: BinaryCodec<number> = /*#__PURE__*/ integer(32, false, Binary.beU32, (v, o, n) =>
-  v.setUint32(o, n, false)
+export const beU32: BinaryCodec<number> = /*#__PURE__*/ integer(32, false, Binary.beU32, (dataView, offset, count) =>
+  dataView.setUint32(offset, count, false)
 )
 /** @since 0.9.0 @category integers */
-export const leU32: BinaryCodec<number> = /*#__PURE__*/ integer(32, false, Binary.leU32, (v, o, n) =>
-  v.setUint32(o, n, true)
+export const leU32: BinaryCodec<number> = /*#__PURE__*/ integer(32, false, Binary.leU32, (dataView, offset, count) =>
+  dataView.setUint32(offset, count, true)
 )
 /** @since 0.9.0 @category integers */
-export const beI32: BinaryCodec<number> = /*#__PURE__*/ integer(32, true, Binary.beI32, (v, o, n) =>
-  v.setInt32(o, n, false)
+export const beI32: BinaryCodec<number> = /*#__PURE__*/ integer(32, true, Binary.beI32, (dataView, offset, count) =>
+  dataView.setInt32(offset, count, false)
 )
 /** @since 0.9.0 @category integers */
-export const leI32: BinaryCodec<number> = /*#__PURE__*/ integer(32, true, Binary.leI32, (v, o, n) =>
-  v.setInt32(o, n, true)
+export const leI32: BinaryCodec<number> = /*#__PURE__*/ integer(32, true, Binary.leI32, (dataView, offset, count) =>
+  dataView.setInt32(offset, count, true)
 )
 /** @since 0.9.0 @category integers */
-export const beU64: BinaryCodec<bigint> = /*#__PURE__*/ bigint(64, false, Binary.beU64, (v, o, n) =>
-  v.setBigUint64(o, n, false)
+export const beU64: BinaryCodec<bigint> = /*#__PURE__*/ bigint(64, false, Binary.beU64, (dataView, offset, count) =>
+  dataView.setBigUint64(offset, count, false)
 )
 /** @since 0.9.0 @category integers */
-export const leU64: BinaryCodec<bigint> = /*#__PURE__*/ bigint(64, false, Binary.leU64, (v, o, n) =>
-  v.setBigUint64(o, n, true)
+export const leU64: BinaryCodec<bigint> = /*#__PURE__*/ bigint(64, false, Binary.leU64, (dataView, offset, count) =>
+  dataView.setBigUint64(offset, count, true)
 )
 /** @since 0.9.0 @category integers */
-export const beI64: BinaryCodec<bigint> = /*#__PURE__*/ bigint(64, true, Binary.beI64, (v, o, n) =>
-  v.setBigInt64(o, n, false)
+export const beI64: BinaryCodec<bigint> = /*#__PURE__*/ bigint(64, true, Binary.beI64, (dataView, offset, count) =>
+  dataView.setBigInt64(offset, count, false)
 )
 /** @since 0.9.0 @category integers */
-export const leI64: BinaryCodec<bigint> = /*#__PURE__*/ bigint(64, true, Binary.leI64, (v, o, n) =>
-  v.setBigInt64(o, n, true)
+export const leI64: BinaryCodec<bigint> = /*#__PURE__*/ bigint(64, true, Binary.leI64, (dataView, offset, count) =>
+  dataView.setBigInt64(offset, count, true)
 )
 /** @since 0.9.0 @category integers */
 export const beU128: BinaryCodec<bigint> = /*#__PURE__*/ bigint(128, false, Binary.beU128, /*#__PURE__*/ put128(false))
@@ -352,8 +356,8 @@ const float = (
     size,
     decoder,
     size === 4 ? "a number in the range of an f32" : "a number",
-    (n) => P.isNumber(n) && (size === 8 || !Number.isFinite(n) || Math.abs(n) < f32Limit),
-    (w, offset, n) => put(w.view, offset, n)
+    (count) => Predicate.isNumber(count) && (size === 8 || !Number.isFinite(count) || Math.abs(count) < f32Limit),
+    (writer, offset, count) => put(writer.view, offset, count)
   )
 
 /**
@@ -363,13 +367,21 @@ const float = (
  * @since 0.9.0
  * @category floats
  */
-export const beF32: BinaryCodec<number> = /*#__PURE__*/ float(4, Binary.beF32, (v, o, n) => v.setFloat32(o, n, false))
+export const beF32: BinaryCodec<number> = /*#__PURE__*/ float(4, Binary.beF32, (dataView, offset, count) =>
+  dataView.setFloat32(offset, count, false)
+)
 /** @since 0.9.0 @category floats */
-export const leF32: BinaryCodec<number> = /*#__PURE__*/ float(4, Binary.leF32, (v, o, n) => v.setFloat32(o, n, true))
+export const leF32: BinaryCodec<number> = /*#__PURE__*/ float(4, Binary.leF32, (dataView, offset, count) =>
+  dataView.setFloat32(offset, count, true)
+)
 /** @since 0.9.0 @category floats */
-export const beF64: BinaryCodec<number> = /*#__PURE__*/ float(8, Binary.beF64, (v, o, n) => v.setFloat64(o, n, false))
+export const beF64: BinaryCodec<number> = /*#__PURE__*/ float(8, Binary.beF64, (dataView, offset, count) =>
+  dataView.setFloat64(offset, count, false)
+)
 /** @since 0.9.0 @category floats */
-export const leF64: BinaryCodec<number> = /*#__PURE__*/ float(8, Binary.leF64, (v, o, n) => v.setFloat64(o, n, true))
+export const leF64: BinaryCodec<number> = /*#__PURE__*/ float(8, Binary.leF64, (dataView, offset, count) =>
+  dataView.setFloat64(offset, count, true)
+)
 
 type ByteOrdered<A> = (endian: Binary.Endianness) => BinaryCodec<A>
 
@@ -429,7 +441,7 @@ export const bytes = (count: number): BinaryCodec<Uint8Array> =>
     Token.take<Uint8Array>(count),
     `${count} byte${count === 1 ? "" : "s"}`,
     (value) => isBytes(value) && value.length === count,
-    (w, offset, value) => w.bytes.set(value, offset)
+    (writer, offset, value) => writer.bytes.set(value, offset)
   )
 
 /**
@@ -444,16 +456,17 @@ export const rest: BinaryCodec<Uint8Array> = /*#__PURE__*/ make<Uint8Array>({
   fixed: undefined,
   open: true,
   size: (value) => value.length,
-  write: (w, value) => (isBytes(value) ? w.append(value) : w.fail(`expected bytes, got ${describe(value)}`))
+  write: (writer, value) =>
+    isBytes(value) ? writer.append(value) : writer.fail(`expected bytes, got ${describe(value)}`)
 })
 
 const loneSurrogate = /\p{Surrogate}/u
 
 const utf8Size = (text: string): number => {
   let size = 0
-  for (let i = 0; i < text.length; i++) {
-    const code = text.codePointAt(i) ?? 0
-    if (code > 0xffff) i++
+  for (let index = 0; index < text.length; index++) {
+    const code = text.codePointAt(index) ?? 0
+    if (code > 0xffff) index++
     size += utf8Encoding.width(code)
   }
   return size
@@ -473,12 +486,12 @@ export const utf8: BinaryCodec<string> = /*#__PURE__*/ make<string>({
   fixed: undefined,
   open: true,
   size: utf8Size,
-  write: (w, value) =>
-    !P.isString(value)
-      ? w.fail(`expected a string, got ${describe(value)}`)
+  write: (writer, value) =>
+    !Predicate.isString(value)
+      ? writer.fail(`expected a string, got ${describe(value)}`)
       : loneSurrogate.test(value)
-        ? w.fail("expected well-formed text, got a string with an unpaired surrogate")
-        : w.append(utf8Encoding.encode(value))
+        ? writer.fail("expected well-formed text, got a string with an unpaired surrogate")
+        : writer.append(utf8Encoding.encode(value))
 })
 
 /**
@@ -503,8 +516,9 @@ export const literal = (literal: Uint8Array): BinaryCodec<Uint8Array> =>
     literal.length,
     Token.literal(literal),
     describeLiteral(literal),
-    (value) => isBytes(value) && value.length === literal.length && value.every((b, i) => b === literal[i]),
-    (w, offset) => w.bytes.set(literal, offset)
+    (value) =>
+      isBytes(value) && value.length === literal.length && value.every((bound, index) => bound === literal[index]),
+    (writer, offset) => writer.bytes.set(literal, offset)
   )
 
 // -----------------------------------------------------------------------------
@@ -528,12 +542,12 @@ const sequence = <A>(
   decoder: Parser.Parser<A, never, never, Uint8Array>
 ): BinaryCodec<A> => {
   const last = codecs.length - 1
-  codecs.forEach((codec, i) => {
-    if (i < last) requireClosed(codec, combinator)
+  codecs.forEach((codec, index) => {
+    if (index < last) requireClosed(codec, combinator)
   })
-  const item = (value: A, i: number): any =>
+  const item = (value: A, index: number): any =>
     // SAFETY: `keys` are the keys of `A`: a struct's fields or a tuple's indices
-    value[arrayAt(keys, i) as keyof A]
+    value[arrayAt(keys, index) as keyof A]
   const fixed = codecs.reduce<number | undefined>(
     (sum, codec) => (sum === undefined || codec.fixed === undefined ? undefined : sum + codec.fixed),
     0
@@ -542,12 +556,12 @@ const sequence = <A>(
     decoder,
     fixed,
     open: last >= 0 && arrayAt(codecs, last).open,
-    size: (value) => fixed ?? codecs.reduce((sum, codec, i) => sum + codec.size(item(value, i)), 0),
-    write: (w, value) => {
+    size: (value) => fixed ?? codecs.reduce((sum, codec, index) => sum + codec.size(item(value, index)), 0),
+    write: (writer, value) => {
       const expected = mismatch(value)
-      if (expected !== undefined) return w.fail(`expected ${expected}, got ${describe(value)}`)
-      for (let i = 0; i <= last; i++) {
-        if (!arrayAt(codecs, i).write(w, item(value, i))) return w.failAt(arrayAt(keys, i))
+      if (expected !== undefined) return writer.fail(`expected ${expected}, got ${describe(value)}`)
+      for (let index = 0; index <= last; index++) {
+        if (!arrayAt(codecs, index).write(writer, item(value, index))) return writer.failAt(arrayAt(keys, index))
       }
       return true
     }
@@ -577,13 +591,13 @@ export const struct = <const Fields extends Readonly<Record<string, BinaryCodec.
   fields: Fields
 ): BinaryCodec<Simplify<{ readonly [K in keyof Fields]: BinaryCodec.Type<Fields[K]> }>> => {
   type Out = Simplify<{ readonly [K in keyof Fields]: BinaryCodec.Type<Fields[K]> }>
-  const keys = R.keys(fields)
-  const decoders = R.map(fields, (field) => impl(field).decoder)
+  const keys = Record.keys(fields)
+  const decoders = Record.map(fields, (field) => impl(field).decoder)
   return sequence<Out>(
     keys.map((key) => impl(recordAt(fields, key))),
     keys,
     "struct",
-    (value) => (P.isObject(value) ? undefined : "an object"),
+    (value) => (Predicate.isObject(value) ? undefined : "an object"),
     // SAFETY: the parser of each key of `fields` returns that field's value
     Parser.struct(decoders) as Parser.Parser<Out, never, never, Uint8Array>
   )
@@ -611,9 +625,9 @@ export const tuple = <const Codecs extends ReadonlyArray<BinaryCodec.Any>>(
   type Out = { readonly [K in keyof Codecs]: BinaryCodec.Type<Codecs[K]> }
   return sequence<Out>(
     codecs.map(impl),
-    codecs.map((_, i) => i),
+    codecs.map((_, index) => index),
     "tuple",
-    (value) => (Arr.isArray(value) && value.length === codecs.length ? undefined : `an array of ${codecs.length}`),
+    (value) => (Array.isArray(value) && value.length === codecs.length ? undefined : `an array of ${codecs.length}`),
     // SAFETY: the parser at each index of `codecs` returns that element's value
     Parser.seq(...codecs.map((codec) => impl(codec).decoder)) as Parser.Parser<Out, never, never, Uint8Array>
   )
@@ -642,12 +656,12 @@ export const array = <A>(count: number | BinaryCodec<number>, item: BinaryCodec<
   requireClosed(element, "array")
   // `Parser.repeat` fails on an item that consumes nothing
   if (element.fixed === 0) throw new RangeError("BinaryCodec.array: the item has no size")
-  const prefix = P.isNumber(count) ? undefined : impl(count)
-  const exact = P.isNumber(count) ? checkCount(count) : undefined
+  const prefix = Predicate.isNumber(count) ? undefined : impl(count)
+  const exact = Predicate.isNumber(count) ? checkCount(count) : undefined
   if (prefix !== undefined) requireClosed(prefix, "array")
   const { fixed } = element
   const itemsSize = (value: ReadonlyArray<A>): number =>
-    fixed === undefined ? value.reduce((sum, a) => sum + element.size(a), 0) : fixed * value.length
+    fixed === undefined ? value.reduce((sum, innerValue) => sum + element.size(innerValue), 0) : fixed * value.length
   return make<ReadonlyArray<A>>({
     decoder:
       prefix === undefined
@@ -656,14 +670,15 @@ export const array = <A>(count: number | BinaryCodec<number>, item: BinaryCodec<
     fixed: exact === undefined || fixed === undefined ? undefined : fixed * exact,
     open: false,
     size: (value) => (prefix === undefined ? 0 : prefix.size(value.length)) + itemsSize(value),
-    write: (w, value) => {
-      if (!Arr.isArray(value) || (exact !== undefined && value.length !== exact)) {
-        return w.fail(`expected an array${exact === undefined ? "" : ` of ${exact}`}, got ${describe(value)}`)
+    write: (writer, value) => {
+      if (!Array.isArray(value) || (exact !== undefined && value.length !== exact)) {
+        return writer.fail(`expected an array${exact === undefined ? "" : ` of ${exact}`}, got ${describe(value)}`)
       }
-      if (prefix !== undefined && !prefix.write(w, value.length)) return prefixFailed(w, "count", value.length)
-      for (let i = 0; i < value.length; i++) {
+      if (prefix !== undefined && !prefix.write(writer, value.length))
+        return prefixFailed(writer, "count", value.length)
+      for (let index = 0; index < value.length; index++) {
         // SAFETY: `i` is below the array's length
-        if (!element.write(w, value[i] as A)) return w.failAt(i)
+        if (!element.write(writer, value[index] as A)) return writer.failAt(index)
       }
       return true
     }
@@ -671,10 +686,10 @@ export const array = <A>(count: number | BinaryCodec<number>, item: BinaryCodec<
 }
 
 /** Says that it was a count or length, not a value the caller gave, that its codec refused. */
-const prefixFailed = (w: Writer, what: string, n: number): false => {
+const prefixFailed = (writer: Writer, what: string, count: number): false => {
   // Not a path in the caller's value
-  w.path.length = 0
-  return w.fail(`cannot write the ${what} ${n}: ${w.message}`)
+  writer.path.length = 0
+  return writer.fail(`cannot write the ${what} ${count}: ${writer.message}`)
 }
 
 /**
@@ -712,27 +727,27 @@ export const lengthPrefixed = <A>(count: BinaryCodec<number>, data: BinaryCodec<
       const size = payload.size(value)
       return prefix.size(size) + size
     },
-    write: (w, value) => {
+    write: (writer, value) => {
       if (fixed === undefined) {
         const inner = new Writer(new Uint8Array(InitialCapacity), true)
         if (!payload.write(inner, value)) {
-          w.path.push(...inner.path)
-          return w.fail(inner.message)
+          writer.path.push(...inner.path)
+          return writer.fail(inner.message)
         }
-        return prefix.write(w, inner.pos)
-          ? w.append(inner.bytes.subarray(0, inner.pos))
-          : prefixFailed(w, "length", inner.pos)
+        return prefix.write(writer, inner.pos)
+          ? writer.append(inner.bytes.subarray(0, inner.pos))
+          : prefixFailed(writer, "length", inner.pos)
       }
       // Leaves room for the length, and writes it once it is known
-      if (!w.reserve(fixed)) return false
-      const start = w.pos
-      w.pos += fixed
-      if (!payload.write(w, value)) return false
-      const end = w.pos
+      if (!writer.reserve(fixed)) return false
+      const start = writer.pos
+      writer.pos += fixed
+      if (!payload.write(writer, value)) return false
+      const end = writer.pos
       const length = end - start - fixed
-      w.pos = start
-      if (!prefix.write(w, length)) return prefixFailed(w, "length", length)
-      w.pos = end
+      writer.pos = start
+      if (!prefix.write(writer, length)) return prefixFailed(writer, "length", length)
+      writer.pos = end
       return true
     }
   })
@@ -759,12 +774,12 @@ const putBits = (bytes: Uint8Array, at: number, width: number, value: number): v
   let pos = at
   while (left > 0) {
     const avail = 8 - (pos & 7)
-    const n = left < avail ? left : avail
-    left -= n
+    const currentLeft = left < avail ? left : avail
+    left -= currentLeft
     // Dividing, not shifting: the value can have up to 53 bits
-    const chunk = Math.floor(value / 2 ** left) % (1 << n)
-    bytes[pos >>> 3] = byteAt(bytes, pos >>> 3) | (chunk << (avail - n))
-    pos += n
+    const chunk = Math.floor(value / 2 ** left) % (1 << currentLeft)
+    bytes[pos >>> 3] = byteAt(bytes, pos >>> 3) | (chunk << (avail - currentLeft))
+    pos += currentLeft
   }
 }
 
@@ -791,11 +806,11 @@ export const bits = <const Fields extends Readonly<Record<string, BitField>>>(
   fields: Fields
 ): BinaryCodec<Simplify<{ readonly [K in keyof Fields]: Fields[K] extends "bool" ? boolean : number }>> => {
   type Out = Simplify<{ readonly [K in keyof Fields]: Fields[K] extends "bool" ? boolean : number }>
-  const plan = R.keys(fields).map((key): BitFieldPlan => {
+  const plan = Record.keys(fields).map((key): BitFieldPlan => {
     const field: BitField = recordAt(fields, key)
     return field === "bool" ? { key, width: 1, bool: true } : { key, width: field, bool: false }
   })
-  const parsers = R.map(fields, (field: BitField): Parser.Parser<number | boolean, never, never, Bits.BitInput> =>
+  const parsers = Record.map(fields, (field: BitField): Parser.Parser<number | boolean, never, never, Bits.BitInput> =>
     field === "bool" ? Bits.bool : Bits.take(field)
   )
   const size = Math.ceil(plan.reduce((sum, { width }) => sum + width, 0) / 8)
@@ -805,22 +820,28 @@ export const bits = <const Fields extends Readonly<Record<string, BitField>>>(
     fixed: size,
     open: false,
     size: () => size,
-    write: (w, value) => {
-      if (!P.isObject(value)) return w.fail(`expected an object, got ${describe(value)}`)
-      if (!w.reserve(size)) return false
-      w.bytes.fill(0, w.pos, w.pos + size)
-      let at = w.pos * 8
+    write: (writer, value) => {
+      if (!Predicate.isObject(value)) return writer.fail(`expected an object, got ${describe(value)}`)
+      if (!writer.reserve(size)) return false
+      writer.bytes.fill(0, writer.pos, writer.pos + size)
+      let at = writer.pos * 8
       for (const { bool, key, width } of plan) {
         // SAFETY: `key` is a key of `fields`, so of `Out`
         const field: unknown = value[key as keyof Out]
-        if (bool ? !P.isBoolean(field) : !Number.isInteger(field) || Number(field) < 0 || Number(field) >= 2 ** width) {
-          w.fail(`expected ${bool ? "a boolean" : `an integer from 0 to ${2 ** width - 1}`}, got ${describe(field)}`)
-          return w.failAt(key)
+        if (
+          bool
+            ? !Predicate.isBoolean(field)
+            : !Number.isInteger(field) || Number(field) < 0 || Number(field) >= 2 ** width
+        ) {
+          writer.fail(
+            `expected ${bool ? "a boolean" : `an integer from 0 to ${2 ** width - 1}`}, got ${describe(field)}`
+          )
+          return writer.failAt(key)
         }
-        putBits(w.bytes, at, width, Number(field))
+        putBits(writer.bytes, at, width, Number(field))
         at += width
       }
-      w.pos += size
+      writer.pos += size
       return true
     }
   })
@@ -863,7 +884,7 @@ export const transform: {
       fixed: inner.fixed,
       open: inner.open,
       size: (value) => inner.fixed ?? inner.size(encode(value)),
-      write: (w, value) => inner.write(w, encode(value))
+      write: (writer, value) => inner.write(writer, encode(value))
     })
   }
 )
@@ -908,14 +929,16 @@ export const size = <A>(self: BinaryCodec<A>, value: A): number => impl(self).si
 /** The first buffer for a value whose size is not fixed; it doubles as needed. */
 const InitialCapacity = 64
 
-const encodeError = (w: Writer): EncodeError => {
-  const path = Arr.reverse(w.path)
-  const where = path.map((key, i) => (P.isNumber(key) ? `[${key}]` : i === 0 ? key : `.${key}`)).join("")
-  return new EncodeError({ path, message: where === "" ? w.message : `${where}: ${w.message}` })
+const encodeError = (writer: Writer): EncodeError => {
+  const path = Array.reverse(writer.path)
+  const where = path
+    .map((key, index) => (Predicate.isNumber(key) ? `[${key}]` : index === 0 ? key : `.${key}`))
+    .join("")
+  return new EncodeError({ path, message: where === "" ? writer.message : `${where}: ${writer.message}` })
 }
 
-const run = <A>(self: Codec<A>, value: A, w: Writer): Result.Result<Writer, EncodeError> =>
-  self.write(w, value) ? Result.succeed(w) : Result.fail(encodeError(w))
+const run = <A>(self: Codec<A>, value: A, writer: Writer): Result.Result<Writer, EncodeError> =>
+  self.write(writer, value) ? Result.succeed(writer) : Result.fail(encodeError(writer))
 
 /**
  * Writes a value as bytes.
@@ -935,8 +958,10 @@ const run = <A>(self: Codec<A>, value: A, w: Writer): Result.Result<Writer, Enco
 export const encode = <A>(self: BinaryCodec<A>, value: A): Result.Result<Uint8Array<ArrayBuffer>, EncodeError> => {
   const codec = impl(self)
   const buffer = new Uint8Array(codec.fixed ?? InitialCapacity)
-  return Result.map(run(codec, value, new Writer(buffer, true)), (w) =>
-    w.bytes === buffer && w.pos === buffer.length ? buffer : new Uint8Array(w.bytes.subarray(0, w.pos))
+  return Result.map(run(codec, value, new Writer(buffer, true)), (writer) =>
+    writer.bytes === buffer && writer.pos === buffer.length
+      ? buffer
+      : new Uint8Array(writer.bytes.subarray(0, writer.pos))
   )
 }
 
@@ -966,7 +991,7 @@ export const encodeInto = <A>(
   options?: { readonly offset?: number }
 ): Result.Result<number, EncodeError> => {
   const offset = checkCount(options?.offset ?? 0, "offset")
-  return Result.map(run(impl(self), value, new Writer(target, false, offset)), (w) => w.pos - offset)
+  return Result.map(run(impl(self), value, new Writer(target, false, offset)), (writer) => writer.pos - offset)
 }
 
 /**

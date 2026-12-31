@@ -24,14 +24,14 @@ import { execFileSync } from "node:child_process"
 import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
-import * as Arr from "effect/Array"
+import * as Array from "effect/Array"
 import * as Option from "effect/Option"
 import { compare, slower, type Pair } from "./compare.ts"
 
 const args = process.argv.slice(2)
 const option = (name: string, otherwise: () => string): string =>
   Option.match(
-    Arr.findFirst(args, (arg) => arg.startsWith(`--${name}=`)),
+    Array.findFirst(args, (arg) => arg.startsWith(`--${name}=`)),
     { onNone: otherwise, onSome: (arg) => arg.slice(name.length + 3) }
   )
 const positive = (name: string, otherwise: string): number => {
@@ -90,10 +90,10 @@ const time = (dir: string, ...flags: ReadonlyArray<string>): Record<string, numb
   ) as Record<string, number>
 
 const runBatch = (baseDir: string, copyDir: string): ReadonlyArray<Pair> =>
-  Array.from({ length: batch }, (_, i) => {
-    console.log(`pair ${i + 1} of ${batch}`)
+  globalThis.Array.from({ length: batch }, (_, index) => {
+    console.log(`pair ${index + 1} of ${batch}`)
     const onBase = () => time(baseDir, "--skip-failing")
-    if (i % 2 === 0) return { base: onBase(), head: time(copyDir) }
+    if (index % 2 === 0) return { base: onBase(), head: time(copyDir) }
     const head = time(copyDir)
     return { base: onBase(), head }
   })
@@ -113,7 +113,7 @@ const measure = (): Measured => {
     prepareHead(copyDir)
     const first = runBatch(baseDir, copyDir)
     const suspects = slower(first, threshold)
-    if (Arr.isReadonlyArrayEmpty(suspects)) return { pairs: first, regressed: [] }
+    if (Array.isReadonlyArrayEmpty(suspects)) return { pairs: first, regressed: [] }
     console.log(`checking again: ${suspects.join("; ")}`)
     const second = runBatch(baseDir, copyDir)
     const again = slower(second, threshold)
@@ -126,12 +126,12 @@ const measure = (): Measured => {
 
 const { pairs, regressed } = measure()
 const rows = compare(pairs)
-if (Arr.isReadonlyArrayEmpty(rows)) throw new Error("no tracked benchmark ran on both commits")
+if (Array.isReadonlyArrayEmpty(rows)) throw new Error("no tracked benchmark ran on both commits")
 const uncompared = Object.keys(pairs[0]?.head ?? {}).filter((name) => !rows.some((row) => row.name === name))
 
 const percent = (ratio: number) => `${ratio >= 1 ? "+" : ""}${((ratio - 1) * 100).toFixed(1)}%`
 const limit = `${(threshold * 100).toFixed(0)}%`
-const verdict = Arr.match(regressed, {
+const verdict = Array.match(regressed, {
   onEmpty: () => `No tracked benchmark is more than ${limit} slower than \`${base.slice(0, 7)}\`.`,
   onNonEmpty: () =>
     `${regressed.length} of ${rows.length} tracked benchmarks are more than ${limit} slower than \`${base.slice(0, 7)}\`${accept ? " (accepted)" : ""}.`
@@ -149,7 +149,7 @@ const report = [
   ),
   "",
   `Medians over ${pairs.length} pairs of processes, each the best of 30 runs.`,
-  ...Arr.match(uncompared, {
+  ...Array.match(uncompared, {
     onEmpty: () => [],
     onNonEmpty: (names) => ["", `Didn't run on the base commit: ${names.join("; ")}.`]
   }),
@@ -158,4 +158,4 @@ const report = [
 
 console.log(report)
 if (process.env.GITHUB_STEP_SUMMARY !== undefined) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, report)
-if (Arr.isReadonlyArrayNonEmpty(regressed) && !accept) process.exitCode = 2
+if (Array.isReadonlyArrayNonEmpty(regressed) && !accept) process.exitCode = 2

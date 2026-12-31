@@ -113,90 +113,92 @@ export interface Matcher {
 // ---------------------------------------------------------------------------
 
 /** How many continuation bytes follow a UTF-8 lead byte, or -1 for a byte that cannot start a character. */
-const continuationCount = (x: number): number =>
-  x < 0x80 ? 0 : x < 0xc2 ? -1 : x < 0xe0 ? 1 : x < 0xf0 ? 2 : x < 0xf8 ? 3 : -1
+const continuationCount = (xValue: number): number =>
+  xValue < 0x80 ? 0 : xValue < 0xc2 ? -1 : xValue < 0xe0 ? 1 : xValue < 0xf0 ? 2 : xValue < 0xf8 ? 3 : -1
 
 /** The payload bits of a lead byte, by continuation count. */
 const leadMask = [0x7f, 0x1f, 0x0f, 0x07]
 
 /** The code point starting at `i`, or -1 for the end of input or invalid UTF-8. */
-const decodeAt = (b: Bytes, i: number): number => {
-  const need = i < b.length ? continuationCount(byteAt(b, i)) : -1
-  if (need < 0 || i + need >= b.length) return -1
-  let c = byteAt(b, i) & (leadMask[need] ?? 0)
-  for (let k = 1; k <= need; k++) {
-    const y = byteAt(b, i + k)
-    if ((y & 0xc0) !== 0x80) return -1
-    c = (c << 6) | (y & 0x3f)
+const decodeAt = (bytes: Bytes, index: number): number => {
+  const need = index < bytes.length ? continuationCount(byteAt(bytes, index)) : -1
+  if (need < 0 || index + need >= bytes.length) return -1
+  let masked = byteAt(bytes, index) & (leadMask[need] ?? 0)
+  for (let position = 1; position <= need; position++) {
+    const yValue = byteAt(bytes, index + position)
+    if ((yValue & 0xc0) !== 0x80) return -1
+    masked = (masked << 6) | (yValue & 0x3f)
   }
-  return c
+  return masked
 }
 
-/** The code point ending at `i` (exclusive), or -1 at the start or for invalid UTF-8. */
-const decodeBefore = (b: Bytes, i: number): number => {
-  if (i <= 0) return -1
-  let start = i - 1
-  while (start > 0 && i - start < 4 && (byteAt(b, start) & 0xc0) === 0x80) start--
-  const c = decodeAt(b, start)
-  if (c < 0) return -1
-  const width = c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4
-  return start + width === i ? c : -1
+/** The code point ending at `index` (exclusive), or -1 at the start or for invalid UTF-8. */
+const decodeBefore = (bytes: Bytes, index: number): number => {
+  if (index <= 0) return -1
+  let start = index - 1
+  while (start > 0 && index - start < 4 && (byteAt(bytes, start) & 0xc0) === 0x80) start--
+  const at = decodeAt(bytes, start)
+  if (at < 0) return -1
+  const width = at < 0x80 ? 1 : at < 0x800 ? 2 : at < 0x10000 ? 3 : 4
+  return start + width === index ? at : -1
 }
 
 const unicodeWordTest = (): ((c: number) => boolean) => {
   const word = CharSet.unicodeWord()
-  return (c) => c >= 0 && (c < 128 ? isAsciiWord(c) : CharSet.has(word, c))
+  return (code) => code >= 0 && (code < 128 ? isAsciiWord(code) : CharSet.has(word, code))
 }
 
-const isAsciiWord = (c: number): boolean =>
-  (c >= 0x30 && c <= 0x39) || (c >= 0x41 && c <= 0x5a) || c === 0x5f || (c >= 0x61 && c <= 0x7a)
+const isAsciiWord = (code: number): boolean =>
+  (code >= 0x30 && code <= 0x39) || (code >= 0x41 && code <= 0x5a) || code === 0x5f || (code >= 0x61 && code <= 0x7a)
 
 const lookTest = (look: Look, lineTerminator: number): ((b: Bytes, i: number) => boolean) => {
-  const asciiWordAt = (c: number) => c >= 0 && isAsciiWord(c)
+  const asciiWordAt = (code: number) => code >= 0 && isAsciiWord(code)
   // The Unicode word table is only built for a word assertion that needs it.
   let word: ((c: number) => boolean) | undefined
-  const isWord = (c: number) => (word ??= look.endsWith("Ascii") ? asciiWordAt : unicodeWordTest())(c)
-  const before = (b: Bytes, i: number) => isWord(decodeBefore(b, i))
-  const after = (b: Bytes, i: number) => isWord(decodeAt(b, i))
+  const isWord = (code: number) => (word ??= look.endsWith("Ascii") ? asciiWordAt : unicodeWordTest())(code)
+  const before = (bytes: Bytes, index: number) => isWord(decodeBefore(bytes, index))
+  const after = (bytes: Bytes, index: number) => isWord(decodeAt(bytes, index))
   switch (look) {
     case "StartText":
-      return (_b, i) => i === 0
+      return (_b, index) => index === 0
     case "EndText":
-      return (b, i) => i === b.length
+      return (bytes, index) => index === bytes.length
     case "StartLine":
-      return (b, i) => i === 0 || b[i - 1] === lineTerminator
+      return (bytes, index) => index === 0 || bytes[index - 1] === lineTerminator
     case "EndLine":
-      return (b, i) => i === b.length || b[i] === lineTerminator
+      return (bytes, index) => index === bytes.length || bytes[index] === lineTerminator
     case "StartLineCrlf":
-      return (b, i) => i === 0 || b[i - 1] === 0x0a || (b[i - 1] === 0x0d && b[i] !== 0x0a)
+      return (bytes, index) =>
+        index === 0 || bytes[index - 1] === 0x0a || (bytes[index - 1] === 0x0d && bytes[index] !== 0x0a)
     case "EndLineCrlf":
-      return (b, i) => i === b.length || b[i] === 0x0d || (b[i] === 0x0a && b[i - 1] !== 0x0d)
+      return (bytes, index) =>
+        index === bytes.length || bytes[index] === 0x0d || (bytes[index] === 0x0a && bytes[index - 1] !== 0x0d)
     case "WordBoundary":
     case "WordBoundaryAscii":
-      return (b, i) => before(b, i) !== after(b, i)
+      return (bytes, index) => before(bytes, index) !== after(bytes, index)
     case "NotWordBoundary":
     case "NotWordBoundaryAscii":
-      return (b, i) => before(b, i) === after(b, i)
+      return (bytes, index) => before(bytes, index) === after(bytes, index)
     case "WordStart":
     case "WordStartAscii":
-      return (b, i) => !before(b, i) && after(b, i)
+      return (bytes, index) => !before(bytes, index) && after(bytes, index)
     case "WordEnd":
     case "WordEndAscii":
-      return (b, i) => before(b, i) && !after(b, i)
+      return (bytes, index) => before(bytes, index) && !after(bytes, index)
     case "WordStartHalf":
     case "WordStartHalfAscii":
-      return (b, i) => !before(b, i)
+      return (bytes, index) => !before(bytes, index)
     case "WordEndHalf":
     case "WordEndHalfAscii":
-      return (b, i) => !after(b, i)
+      return (bytes, index) => !after(bytes, index)
   }
 }
 
-/** The start of the code point before `i` (all bytes before `i` matched as valid UTF-8). */
-const previousBoundary = (b: Bytes, i: number): number => {
-  let j = i - 1
-  while (j > 0 && (byteAt(b, j) & 0xc0) === 0x80) j--
-  return j
+/** The start of the code point before `index` (all bytes before `index` matched as valid UTF-8). */
+const previousBoundary = (bytes: Bytes, index: number): number => {
+  let difference = index - 1
+  while (difference > 0 && (byteAt(bytes, difference) & 0xc0) === 0x80) difference--
+  return difference
 }
 
 // ---------------------------------------------------------------------------
@@ -217,20 +219,20 @@ interface ClassTest {
 
 const classTest = (set: Ranges): ClassTest => {
   const ascii = new Uint8Array(128)
-  for (const [a, b] of set) if (a < 128) ascii.fill(1, a, Math.min(b, 127) + 1)
+  for (const [first, second] of set) if (first < 128) ascii.fill(1, first, Math.min(second, 127) + 1)
   return { ascii, set, asciiOnly: CharSet.isAscii(set) }
 }
 
-const utf8Width = (c: number): number => (c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4)
+const utf8Width = (code: number): number => (code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4)
 
 /** The end of the character at `pos` if the class holds it, or -1. */
-const stepClass = (t: ClassTest, b: Bytes, pos: number): number => {
-  if (pos >= b.length) return -1
-  const x = byteAt(b, pos)
-  if (x < 0x80) return t.ascii[x] === 1 ? pos + 1 : -1
-  if (t.asciiOnly) return -1
-  const c = decodeAt(b, pos)
-  return c >= 0 && CharSet.has(t.set, c) ? pos + utf8Width(c) : -1
+const stepClass = (target: ClassTest, bytes: Bytes, pos: number): number => {
+  if (pos >= bytes.length) return -1
+  const xValue = byteAt(bytes, pos)
+  if (xValue < 0x80) return target.ascii[xValue] === 1 ? pos + 1 : -1
+  if (target.asciiOnly) return -1
+  const at = decodeAt(bytes, pos)
+  return at >= 0 && CharSet.has(target.set, at) ? pos + utf8Width(at) : -1
 }
 
 /**
@@ -245,36 +247,36 @@ const reject = (state: Input.State<Bytes>): Input.Fail => {
 
 type StepFn = (state: Input.State<Bytes>) => void | Input.Fail
 
-/** One character of a class, then `k`. */
-const classThen = (set: Ranges, k: Step): Step => {
-  const t = classTest(set)
-  return Parser.combinator([k], ([kStep]) => (state) => {
-    const p = stepClass(t, state.input, state.pos)
-    if (p < 0) return reject(state)
-    state.pos = p
+/** One character of a class, then `step`. */
+const classThen = (set: Ranges, step: Step): Step => {
+  const classTestResult = classTest(set)
+  return Parser.combinator([step], ([kStep]) => (state) => {
+    const stepClassValue = stepClass(classTestResult, state.input, state.pos)
+    if (stepClassValue < 0) return reject(state)
+    state.pos = stepClassValue
     return kStep(state)
   })
 }
 
 /** How far a greedy repetition of `t` reaches from `start`: the end and the count. */
-const takeClass = (t: ClassTest, b: Bytes, start: number, max: number): readonly [number, number] => {
-  const ascii = t.ascii
-  const length = b.length
-  let p = start
-  let n = 0
-  while (n < max && p < length) {
-    const x = byteAt(b, p)
-    if (x < 0x80) {
-      if (ascii[x] === 0) break
-      p++
+const takeClass = (target: ClassTest, bytes: Bytes, start: number, max: number): readonly [number, number] => {
+  const ascii = target.ascii
+  const length = bytes.length
+  let currentStart = start
+  let count = 0
+  while (count < max && currentStart < length) {
+    const xValue = byteAt(bytes, currentStart)
+    if (xValue < 0x80) {
+      if (ascii[xValue] === 0) break
+      currentStart++
     } else {
-      const q = stepClass(t, b, p)
-      if (q < 0) break
-      p = q
+      const stepClassValue = stepClass(target, bytes, currentStart)
+      if (stepClassValue < 0) break
+      currentStart = stepClassValue
     }
-    n++
+    count++
   }
-  return [p, n]
+  return [currentStart, count]
 }
 
 /**
@@ -284,65 +286,65 @@ const takeClass = (t: ClassTest, b: Bytes, start: number, max: number): readonly
  * back by assignment rather than `rewind`.)
  */
 const greedyRepeat = (
-  t: ClassTest,
+  target: ClassTest,
   kStep: StepFn,
   follow: Follow,
   state: Input.State<Bytes>,
   min: number,
   max: number
 ): void | Input.Fail => {
-  const b = state.input
+  const input = state.input
   const start = state.pos
-  let [p, n] = takeClass(t, b, start, max)
-  if (n < min) return reject(state)
-  for (; ; n--) {
-    if (follows(follow, b, p)) {
-      state.pos = p
-      const r = kStep(state)
-      if (r !== Input.Fail || state.mode !== "Backtrack") return r
+  let [point, count] = takeClass(target, input, start, max)
+  if (count < min) return reject(state)
+  for (; ; count--) {
+    if (follows(follow, input, point)) {
+      state.pos = point
+      const kStepSymbol = kStep(state)
+      if (kStepSymbol !== Input.Fail || state.mode !== "Backtrack") return kStepSymbol
     }
-    if (n === min) {
+    if (count === min) {
       state.pos = start
       return reject(state)
     }
-    p = t.asciiOnly ? p - 1 : previousBoundary(b, p)
+    point = target.asciiOnly ? point - 1 : previousBoundary(input, point)
   }
 }
 
 /** Lazy: takes the fewest characters allowed, then one more after each failure of `k`. */
 const lazyRepeat = (
-  t: ClassTest,
+  target: ClassTest,
   kStep: StepFn,
   follow: Follow,
   state: Input.State<Bytes>,
   min: number,
   max: number
 ): void | Input.Fail => {
-  const b = state.input
+  const input = state.input
   const start = state.pos
-  let p = start
-  for (let n = 0; ; n++) {
-    if (n >= min && follows(follow, b, p)) {
-      state.pos = p
-      const r = kStep(state)
-      if (r !== Input.Fail || state.mode !== "Backtrack") return r
+  let currentStart = start
+  for (let count = 0; ; count++) {
+    if (count >= min && follows(follow, input, currentStart)) {
+      state.pos = currentStart
+      const kStepSymbol = kStep(state)
+      if (kStepSymbol !== Input.Fail || state.mode !== "Backtrack") return kStepSymbol
     }
-    const q = n < max ? stepClass(t, b, p) : -1
-    if (q < 0) {
+    const stepClassValue = count < max ? stepClass(target, input, currentStart) : -1
+    if (stepClassValue < 0) {
       state.pos = start
       return reject(state)
     }
-    p = q
+    currentStart = stepClassValue
   }
 }
 
-/** A class repeated between `min` and `max` times, then `k`, backtracking one character at a time. */
-const repeatChar = (set: Ranges, k: Step, follow: Follow, min: number, max: number, greedy: boolean): Step => {
-  const t = classTest(set)
-  return Parser.combinator([k], ([kStep]) =>
+/** A class repeated between `min` and `max` times, then `step`, backtracking one character at a time. */
+const repeatChar = (set: Ranges, step: Step, follow: Follow, min: number, max: number, greedy: boolean): Step => {
+  const classTestResult = classTest(set)
+  return Parser.combinator([step], ([kStep]) =>
     greedy
-      ? (state) => greedyRepeat(t, kStep, follow, state, min, max)
-      : (state) => lazyRepeat(t, kStep, follow, state, min, max)
+      ? (state) => greedyRepeat(classTestResult, kStep, follow, state, min, max)
+      : (state) => lazyRepeat(classTestResult, kStep, follow, state, min, max)
   )
 }
 
@@ -355,15 +357,15 @@ const repeatChar = (set: Ranges, k: Step, follow: Follow, min: number, max: numb
 type Follow = Uint8Array | undefined
 
 /** Whether the rest of the pattern can start at `p`. */
-const follows = (follow: Follow, b: Bytes, p: number): boolean =>
-  follow === undefined || (p < b.length && follow[byteAt(b, p)] === 1)
+const follows = (follow: Follow, bytes: Bytes, point: number): boolean =>
+  follow === undefined || (point < bytes.length && follow[byteAt(bytes, point)] === 1)
 
 /** The follow set before `regex`, given the follow set after it. */
 const followBefore = (regex: Regex, after: Follow): Follow => {
   const { nullable, table } = Prefilter.firstBytes(regex)
   if (!nullable) return table
   if (after === undefined) return undefined
-  for (let i = 0; i < 256; i++) table[i] = byteAt(table, i) | byteAt(after, i)
+  for (let index = 0; index < 256; index++) table[index] = byteAt(table, index) | byteAt(after, index)
   return table
 }
 
@@ -374,41 +376,41 @@ interface Context {
   readonly lineTerminator: number
 }
 
-const assertion = (test: (b: Bytes, i: number) => boolean, k: Step): Step =>
+const assertion = (test: (b: Bytes, i: number) => boolean, step: Step): Step =>
   Parser.combinator(
-    [k],
+    [step],
     ([kStep]) =>
       (state) =>
         test(state.input, state.pos) ? kStep(state) : reject(state)
   )
 
-const setSlot = (ctx: Context, slot: number, k: Step): Step =>
-  Parser.combinator([k], ([kStep]) => (state) => {
+const setSlot = (ctx: Context, slot: number, step: Step): Step =>
+  Parser.combinator([step], ([kStep]) => (state) => {
     const old = numberAt(ctx.slots, slot)
     ctx.slots[slot] = state.pos
-    const r = kStep(state)
-    if (r === Input.Fail) ctx.slots[slot] = old
-    return r
+    const kStepSymbol = kStep(state)
+    if (kStepSymbol === Input.Fail) ctx.slots[slot] = old
+    return kStepSymbol
   })
 
 /** The single character a repetition repeats, if it repeats one. */
 const singleChar = (regex: Regex): Ranges | undefined => {
   if (regex._tag === "Class") return regex.set
   if (regex._tag === "Literal") {
-    const c = regex.text.codePointAt(0) ?? 0
-    return String.fromCodePoint(c).length === regex.text.length ? CharSet.of(c) : undefined
+    const codePoint = regex.text.codePointAt(0) ?? 0
+    return String.fromCodePoint(codePoint).length === regex.text.length ? CharSet.of(codePoint) : undefined
   }
   return undefined
 }
 
 /** An unbounded repetition of a complex sub-pattern. */
-const loop = (ctx: Context, sub: Regex, greedy: boolean, k: Step): Step => {
+const loop = (ctx: Context, sub: Regex, greedy: boolean, step: Step): Step => {
   // Tied below: the loop's body continues with the loop itself.
   let core: Step = Parser.void_
   const again: Step = Parser.suspend(() => core)
   if (Ast.minLength(sub) > 0) {
     const body = compileNode(ctx, sub, again, undefined)
-    core = greedy ? Parser.alt(body, k) : Parser.alt(k, body)
+    core = greedy ? Parser.alt(body, step) : Parser.alt(step, body)
     return core
   }
   // The sub-pattern can match the empty string: an iteration that consumed
@@ -421,65 +423,67 @@ const loop = (ctx: Context, sub: Regex, greedy: boolean, k: Step): Step => {
     const began = numberAt(frame, top)
     if (state.pos === began) return reject(state)
     frame[top] = state.pos
-    const r = coreStep(state)
-    if (r === Input.Fail) frame[top] = began
-    return r
+    const coreStepSymbol = coreStep(state)
+    if (coreStepSymbol === Input.Fail) frame[top] = began
+    return coreStepSymbol
   })
   const body = compileNode(ctx, sub, iterate, undefined)
-  core = greedy ? Parser.alt(body, k) : Parser.alt(k, body)
+  core = greedy ? Parser.alt(body, step) : Parser.alt(step, body)
   return Parser.combinator([core], ([coreStep]) => (state) => {
     frame.push(state.pos)
-    const r = coreStep(state)
+    const coreStepSymbol = coreStep(state)
     frame.pop()
-    return r
+    return coreStepSymbol
   })
 }
 
-const repeat = (ctx: Context, regex: Extract<Regex, { _tag: "Repeat" }>, k: Step, follow: Follow): Step => {
+const repeat = (ctx: Context, regex: Extract<Regex, { _tag: "Repeat" }>, step: Step, follow: Follow): Step => {
   const { greedy, max, min, sub } = regex
   const char = singleChar(sub)
-  if (char !== undefined) return repeatChar(char, k, follow, min, max, greedy)
+  if (char !== undefined) return repeatChar(char, step, follow, min, max, greedy)
   let tail: Step
   if (max === Infinity) {
-    tail = loop(ctx, sub, greedy, k)
+    tail = loop(ctx, sub, greedy, step)
   } else {
-    tail = k
-    for (let j = 0; j < max - min; j++) {
+    tail = step
+    for (let innerIndex = 0; innerIndex < max - min; innerIndex++) {
       const more = compileNode(ctx, sub, tail, undefined)
-      tail = greedy ? Parser.alt(more, k) : Parser.alt(k, more)
+      tail = greedy ? Parser.alt(more, step) : Parser.alt(step, more)
     }
   }
-  for (let i = 0; i < min; i++) tail = compileNode(ctx, sub, tail, undefined)
+  for (let index = 0; index < min; index++) tail = compileNode(ctx, sub, tail, undefined)
   return tail
 }
 
-/** Compiles `regex` followed by `k`; `follow` is the bytes `k` can start with. */
-const compileNode = (ctx: Context, regex: Regex, k: Step, follow: Follow): Step => {
+/** Compiles `regex` followed by `step`; `follow` is the bytes `step` can start with. */
+const compileNode = (ctx: Context, regex: Regex, step: Step, follow: Follow): Step => {
   switch (regex._tag) {
     case "Empty":
-      return k
+      return step
     case "Literal":
-      return Parser.preceded(Token.literal(encoder.encode(regex.text)), k)
+      return Parser.preceded(Token.literal(encoder.encode(regex.text)), step)
     case "Class":
-      return CharSet.isEmpty(regex.set) ? Parser.backtrack(Parser.failMessage("empty class")) : classThen(regex.set, k)
+      return CharSet.isEmpty(regex.set)
+        ? Parser.backtrack(Parser.failMessage("empty class"))
+        : classThen(regex.set, step)
     case "Look":
-      return assertion(lookTest(regex.look, ctx.lineTerminator), k)
+      return assertion(lookTest(regex.look, ctx.lineTerminator), step)
     case "Repeat":
-      return repeat(ctx, regex, k, follow)
+      return repeat(ctx, regex, step, follow)
     case "Capture":
-      if (!ctx.captures) return compileNode(ctx, regex.sub, k, follow)
-      return setSlot(ctx, 2 * regex.index, compileNode(ctx, regex.sub, setSlot(ctx, 2 * regex.index + 1, k), follow))
+      if (!ctx.captures) return compileNode(ctx, regex.sub, step, follow)
+      return setSlot(ctx, 2 * regex.index, compileNode(ctx, regex.sub, setSlot(ctx, 2 * regex.index + 1, step), follow))
     case "Concat": {
-      let next = k
+      let next = step
       let after = follow
-      for (let i = regex.subs.length - 1; i >= 0; i--) {
-        next = compileNode(ctx, arrayAt(regex.subs, i), next, after)
-        after = followBefore(arrayAt(regex.subs, i), after)
+      for (let index = regex.subs.length - 1; index >= 0; index--) {
+        next = compileNode(ctx, arrayAt(regex.subs, index), next, after)
+        after = followBefore(arrayAt(regex.subs, index), after)
       }
       return next
     }
     case "Alternate":
-      return Parser.alt(...regex.subs.map((sub) => compileNode(ctx, sub, k, follow)))
+      return Parser.alt(...regex.subs.map((sub) => compileNode(ctx, sub, step, follow)))
   }
 }
 
@@ -487,7 +491,7 @@ const backends: Record<Backend, (p: Step) => Step> = {
   jit: Compiler.jit,
   closure: Compiler.closure,
   wasm: Compiler.wasm,
-  none: (p) => p
+  none: (step) => step
 }
 
 const noDiagnostics: Parser.RunOptions = { diagnostics: false }
@@ -497,23 +501,23 @@ const noDiagnostics: Parser.RunOptions = { diagnostics: false }
  * start: one whose byte is in the first-byte table, or, without a table, a
  * character boundary (past `from`, which is tried as it is). -1 if none.
  */
-const nextStart = (input: Bytes, s: number, from: number, to: number, table: Uint8Array | undefined): number => {
-  if (s > to) return -1
+const nextStart = (input: Bytes, start: number, from: number, to: number, table: Uint8Array | undefined): number => {
+  if (start > to) return -1
   if (table === undefined) {
-    let p = s
-    if (p > from) while (p < input.length && (byteAt(input, p) & 0xc0) === 0x80) p++
-    return p > to ? -1 : p
+    let value = start
+    if (value > from) while (value < input.length && (byteAt(input, value) & 0xc0) === 0x80) value++
+    return value > to ? -1 : value
   }
-  let p = s
-  while (p < to && table[byteAt(input, p)] === 0) p++
-  return p < input.length && table[byteAt(input, p)] === 1 ? p : -1
+  let point = start
+  while (point < to && table[byteAt(input, point)] === 0) point++
+  return point < input.length && table[byteAt(input, point)] === 1 ? point : -1
 }
 
-/** Past a failed start `s`, the last position of the run of the leading class (see {@link leadingRun}). */
-const skipRun = (skip: Uint8Array | undefined, input: Bytes, s: number, to: number): number => {
-  let p = s
-  if (skip !== undefined) while (p + 1 < to && skip[byteAt(input, p + 1)] === 1) p++
-  return p
+/** Past a failed start `start`, the last position of the run of the leading class (see {@link leadingRun}). */
+const skipRun = (skip: Uint8Array | undefined, input: Bytes, start: number, to: number): number => {
+  let point = start
+  if (skip !== undefined) while (point + 1 < to && skip[byteAt(input, point + 1)] === 1) point++
+  return point
 }
 
 /**
@@ -533,7 +537,7 @@ const leadingRun = (regex: Regex): Uint8Array | undefined => {
   const set = first.sub.set
   if (!CharSet.isAscii(set)) return undefined
   const table = new Uint8Array(256)
-  for (const [a, b] of set) table.fill(1, a, b + 1)
+  for (const [value, second] of set) table.fill(1, value, second + 1)
   return table
 }
 
@@ -563,7 +567,7 @@ type Find = (state: Input.State<Bytes>, from: number) => Match | undefined
  */
 
 const shortest = (set: ReadonlyArray<Uint8Array> | undefined): number =>
-  set === undefined ? 0 : Math.min(...set.map((l) => l.length))
+  set === undefined ? 0 : Math.min(...set.map((bytes) => bytes.length))
 
 /**
  * A byte-set sequence beats a literal set when the set is case variants (more
@@ -591,22 +595,23 @@ const prefixStrategy = (
     bySequence || options.captures || !Prefilter.isLiteralSet(regex) ? undefined : new LiteralFinder(prefixes)
   return (state, from) => {
     const input = state.input
-    for (let p = from; ; p++) {
-      p = finder.find(input, p)
-      if (p < 0) return undefined
-      if (literals !== undefined) return found(p, p + (literals.literalAt(input, p)?.length ?? 0))
-      const e = attempt(state, p)
-      if (e >= 0) return found(p, e)
+    for (let point = from; ; point++) {
+      point = finder.find(input, point)
+      if (point < 0) return undefined
+      if (literals !== undefined) return found(point, point + (literals.literalAt(input, point)?.length ?? 0))
+      const attemptValue = attempt(state, point)
+      if (attemptValue >= 0) return found(point, attemptValue)
     }
   }
 }
 
 type Scan = (state: Input.State<Bytes>, from: number, to: number) => Match | undefined
 
-const lineStartOf = (input: Bytes, t: number, o: number): number => (o === 0 ? 0 : input.lastIndexOf(t, o - 1) + 1)
+const lineStartOf = (input: Bytes, time: number, offset: number): number =>
+  offset === 0 ? 0 : input.lastIndexOf(time, offset - 1) + 1
 
-const lineEndOf = (input: Bytes, t: number, o: number): number => {
-  const nl = input.indexOf(t, o)
+const lineEndOf = (input: Bytes, time: number, offset: number): number => {
+  const nl = input.indexOf(time, offset)
   return nl < 0 ? input.length : nl
 }
 
@@ -616,19 +621,19 @@ const lineEndOf = (input: Bytes, t: number, o: number): number => {
  * the matcher.
  */
 const lineStrategy =
-  (finder: Finder, dfa: LineDfa | undefined, t: number, confirm: Confirm): Find =>
+  (finder: Finder, dfa: LineDfa | undefined, time: number, confirm: Confirm): Find =>
   (state, from) => {
     const input = state.input
-    for (let p = from; ;) {
-      const o = finder.find(input, p)
-      if (o < 0) return undefined
-      const start = Math.max(p, lineStartOf(input, t, o))
-      const end = lineEndOf(input, t, o)
+    for (let point = from; ;) {
+      const findValue = finder.find(input, point)
+      if (findValue < 0) return undefined
+      const start = Math.max(point, lineStartOf(input, time, findValue))
+      const end = lineEndOf(input, time, findValue)
       const unconfirmed = dfa === undefined || dfa.exhausted
       const hit = unconfirmed ? start : dfa.find(input, start, end)
-      const m = hit === -1 ? undefined : confirm(state, start, end, unconfirmed || hit < 0 ? -1 : hit)
-      if (m !== undefined) return m
-      p = end + 1
+      const currentUndefined = hit === -1 ? undefined : confirm(state, start, end, unconfirmed || hit < 0 ? -1 : hit)
+      if (currentUndefined !== undefined) return currentUndefined
+      point = end + 1
     }
   }
 
@@ -652,24 +657,24 @@ const confirmLine =
 
 /** Every line the DFA finds a match in, searched by the matcher. */
 const dfaStrategy =
-  (dfa: LineDfa, t: number, scan: Scan, confirm: Confirm): Find =>
+  (dfa: LineDfa, time: number, scan: Scan, confirm: Confirm): Find =>
   (state, from) => {
     const input = state.input
-    for (let p = from; p <= input.length;) {
+    for (let point = from; point <= input.length;) {
       // Mid-line (after a match), the rest of that line alone; then line by line.
-      const lineStart = p === 0 || input[p - 1] === t
-      const hit = lineStart ? dfa.findLine(input, p) : dfa.find(input, p, lineEndOf(input, t, p))
+      const lineStart = point === 0 || input[point - 1] === time
+      const hit = lineStart ? dfa.findLine(input, point) : dfa.find(input, point, lineEndOf(input, time, point))
       if (hit === -1 && !lineStart) {
-        p = lineEndOf(input, t, p) + 1
+        point = lineEndOf(input, time, point) + 1
         continue
       }
       // Out of states: the matcher searches the rest by itself.
-      if (hit === -2) return scan(state, p, input.length)
+      if (hit === -2) return scan(state, point, input.length)
       if (hit < 0) return undefined
-      const end = lineEndOf(input, t, hit)
-      const m = confirm(state, Math.max(p, lineStartOf(input, t, hit)), end, hit)
-      if (m !== undefined) return m
-      p = end + 1
+      const end = lineEndOf(input, time, hit)
+      const match = confirm(state, Math.max(point, lineStartOf(input, time, hit)), end, hit)
+      if (match !== undefined) return match
+      point = end + 1
     }
     return undefined
   }
@@ -715,23 +720,26 @@ const lineStrategies = (
   dfa: LineDfa | undefined,
   pre: Prefilter.Prefilter,
   requiredLength: number,
-  t: number,
+  time: number,
   scan: Scan,
   inLine: Scan
 ): Strategies | undefined => {
   // A literal shorter than three bytes is in most lines: one DFA pass over
   // the input beats a search for it and a DFA run on each line it is in.
   if (dfa !== undefined && requiredLength < 3) {
-    return { find: dfaStrategy(dfa, t, scan, searchLine(inLine)), line: dfaStrategy(dfa, t, scan, confirmLine(inLine)) }
+    return {
+      find: dfaStrategy(dfa, time, scan, searchLine(inLine)),
+      line: dfaStrategy(dfa, time, scan, confirmLine(inLine))
+    }
   }
   if (requiredLength === 0) return undefined
   const finder: Finder = preferSequence(pre.required, pre.sequence)
     ? sequenceFinder(pre.sequence?.sets ?? [])
     : literalFinder(pre.required ?? [])
-  const line = dfa === undefined ? undefined : lineStrategy(finder, dfa, t, confirmLine(inLine))
+  const line = dfa === undefined ? undefined : lineStrategy(finder, dfa, time, confirmLine(inLine))
   // A line searched from the reversed regex's starts needs no forward DFA first: no start, no match
   const confirmed = inLine === scan ? dfa : undefined
-  return { find: lineStrategy(finder, confirmed, t, searchLine(inLine)), line }
+  return { find: lineStrategy(finder, confirmed, time, searchLine(inLine)), line }
 }
 
 /**
@@ -745,7 +753,7 @@ const lineStrategies = (
  */
 const reverseScan = (
   make: () => LineDfa | undefined,
-  t: number,
+  time: number,
   attempt: (state: Input.State<Bytes>, s: number) => number,
   found: (s: number, e: number) => Match,
   scan: Scan
@@ -766,15 +774,15 @@ const reverseScan = (
       input = state.input
       lineEnd = to
       starts.length = 0
-      ok = reverse.matchStarts(input, lineStartOf(input, t, from), to, starts)
+      ok = reverse.matchStarts(input, lineStartOf(input, time, from), to, starts)
     }
     if (!ok) return scan(state, from, to)
     // `starts` runs from the line's last start to its first.
-    for (let i = starts.length - 1; i >= 0; i--) {
-      const s = starts[i] ?? 0
-      if (s < from) continue
-      const e = attempt(state, s)
-      if (e >= 0) return found(s, e)
+    for (let index = starts.length - 1; index >= 0; index--) {
+      const start = starts[index] ?? 0
+      if (start < from) continue
+      const attemptValue = attempt(state, start)
+      if (attemptValue >= 0) return found(start, attemptValue)
     }
     return undefined
   }
@@ -798,19 +806,19 @@ export interface LineCounts {
  * vectorised run). A last line without a terminator and without a literal
  * is the rest of the input.
  */
-const lineCounter = (literals: ReadonlyArray<Uint8Array>, t: number): ((input: Bytes) => LineCounts | undefined) => {
-  const end = Uint8Array.of(t)
+const lineCounter = (literals: ReadonlyArray<Uint8Array>, time: number): ((input: Bytes) => LineCounts | undefined) => {
+  const end = Uint8Array.of(time)
   const plain = Parser.as(Token.literal(end), 0)
-  const matching = Parser.as(Parser.seq(Token.takeTill<Uint8Array>([t]), Parser.opt(Token.literal(end))), 1)
+  const matching = Parser.as(Parser.seq(Token.takeTill<Uint8Array>([time]), Parser.opt(Token.literal(end))), 1)
   const line = Parser.alt(
     Parser.preceded(Token.takeUntilAny([...literals, end]), Parser.alt(plain, matching)),
     Parser.as(Token.takeWhile<Uint8Array>([Token.range(0, 255)], { min: 1 }), 0)
   )
   const counted = Parser.fold(line, {
     init: () => ({ lines: 0, matched: 0 }),
-    f: (acc: { lines: number; matched: number }, x: number) => {
+    f: (acc: { lines: number; matched: number }, xValue: number) => {
       acc.lines++
-      acc.matched += x
+      acc.matched += xValue
       return acc
     }
   })
@@ -818,8 +826,8 @@ const lineCounter = (literals: ReadonlyArray<Uint8Array>, t: number): ((input: B
   let run: ((state: Input.State<Bytes>) => LineCounts | Input.Fail) | undefined
   return (input) => {
     run ??= Compiler.runner(Compiler.wasm(counted), noDiagnostics)
-    const r = run(new Input.State(input))
-    return r === Input.Fail ? undefined : r
+    const result = run(new Input.State(input))
+    return result === Input.Fail ? undefined : result
   }
 }
 
@@ -863,29 +871,29 @@ export const compile = (regex: Regex, groups: number, lineTerminator: number, op
   const skip = leadingRun(regex)
   /** One attempt at `s`: the end of the match, or -1. */
   let overflow: number | undefined
-  const attempt = (state: Input.State<Bytes>, s: number): number => {
+  const attempt = (state: Input.State<Bytes>, start: number): number => {
     if (overflow !== undefined) return -1
-    for (const f of frames) f.length = 0
+    for (const frame of frames) frame.length = 0
     if (captures) slots.fill(-1)
-    if (run(state.reset(s)) !== Input.Fail) return state.pos
-    if (state.mode !== "Backtrack") overflow = s
+    if (run(state.reset(start)) !== Input.Fail) return state.pos
+    if (state.mode !== "Backtrack") overflow = start
     return -1
   }
-  const found = (s: number, e: number): Match => {
-    if (!captures) return { start: s, end: e, groups: undefined }
-    slots[0] = s
-    slots[1] = e
-    return { start: s, end: e, groups: slots.slice() }
+  const found = (start: number, end: number): Match => {
+    if (!captures) return { start, end, groups: undefined }
+    slots[0] = start
+    slots[1] = end
+    return { start, end, groups: slots.slice() }
   }
   const first = Prefilter.analyze(regex)
   const table = first.firstBytes
   /** The leftmost match starting in `[from, to]`, trying only starts a match can begin with. */
   const scan = (state: Input.State<Bytes>, from: number, to: number): Match | undefined => {
     const input = state.input
-    for (let s = nextStart(input, from, from, to, table); s >= 0;) {
-      const e = attempt(state, s)
-      if (e >= 0) return found(s, e)
-      s = nextStart(input, skipRun(skip, input, s, to) + 1, from, to, table)
+    for (let step = nextStart(input, from, from, to, table); step >= 0;) {
+      const attemptValue = attempt(state, step)
+      if (attemptValue >= 0) return found(step, attemptValue)
+      step = nextStart(input, skipRun(skip, input, step, to) + 1, from, to, table)
     }
     return undefined
   }

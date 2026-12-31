@@ -6,7 +6,7 @@
  */
 import type { Category, Flag } from "./args.ts"
 import { flags } from "./args.ts"
-import * as Arr from "effect/Array"
+import * as Array from "effect/Array"
 
 /**
  * The version this tool reports, and the ripgrep release whose interface
@@ -60,7 +60,7 @@ export const shortHelp = (): string => {
   ]
   for (const [category, title] of categories) {
     lines.push(`${title}:`)
-    for (const flag of flags.filter((f) => f.category === category)) {
+    for (const flag of flags.filter((candidate) => candidate.category === category)) {
       lines.push(`  ${usage(flag).padEnd(32)}${flag.doc}`)
     }
     lines.push("")
@@ -78,9 +78,9 @@ export const longHelp = (): string => {
   for (const flag of flags) {
     const extra = [
       ...(flag.negated === undefined ? [] : [`--${flag.negated}`]),
-      ...(flag.aliases ?? []).map((a) => `--${a}`)
+      ...(flag.aliases ?? []).map((line) => `--${line}`)
     ]
-    if (Arr.isReadonlyArrayNonEmpty(extra)) lines.push(`  --${flag.long.padEnd(30)}${extra.join(", ")}`)
+    if (Array.isReadonlyArrayNonEmpty(extra)) lines.push(`  --${flag.long.padEnd(30)}${extra.join(", ")}`)
   }
   lines.push(
     "",
@@ -101,11 +101,11 @@ export const versionText = (): string =>
   `${version}\n\nfeatures:-simd-accel,-pcre2\n\nPCRE2 is not available in this build of ripgrep.\n`
 
 const allNames = (): ReadonlyArray<string> =>
-  flags.flatMap((f) => [
-    `--${f.long}`,
-    ...(f.short === undefined ? [] : [`-${f.short}`]),
-    ...(f.negated === undefined ? [] : [`--${f.negated}`]),
-    ...(f.aliases ?? []).map((a) => `--${a}`)
+  flags.flatMap((flag) => [
+    `--${flag.long}`,
+    ...(flag.short === undefined ? [] : [`-${flag.short}`]),
+    ...(flag.negated === undefined ? [] : [`--${flag.negated}`]),
+    ...(flag.aliases ?? []).map((line) => `--${line}`)
   ])
 
 /**
@@ -124,22 +124,22 @@ export const generate = (kind: string): string => {
         ".SH SYNOPSIS",
         "\\fBerg\\fP [OPTIONS] PATTERN [PATH...]",
         ".SH OPTIONS",
-        ...flags.flatMap((f) => [".TP", `\\fB${usage(f).replaceAll("-", "\\-")}\\fP`, f.doc]),
+        ...flags.flatMap((flag) => [".TP", `\\fB${usage(flag).replaceAll("-", "\\-")}\\fP`, flag.doc]),
         ""
       ].join("\n")
     case "complete-bash":
       return `complete -W "${names.join(" ")}" -o default erg\n`
     case "complete-zsh":
-      return `#compdef erg\n_arguments -s ${flags.map((f) => `'--${f.long}[${f.doc.replaceAll("'", "")}]'`).join(" ")} '*:file:_files'\n`
+      return `#compdef erg\n_arguments -s ${flags.map((flag) => `'--${flag.long}[${flag.doc.replaceAll("'", "")}]'`).join(" ")} '*:file:_files'\n`
     case "complete-fish":
       return flags
         .map(
-          (f) =>
-            `complete -c erg -l ${f.long}${f.short === undefined ? "" : ` -s ${f.short}`} -d '${f.doc.replaceAll("'", "\\'")}'`
+          (flag) =>
+            `complete -c erg -l ${flag.long}${flag.short === undefined ? "" : ` -s ${flag.short}`} -d '${flag.doc.replaceAll("'", "\\'")}'`
         )
         .join("\n")
         .concat("\n")
     default:
-      return `Register-ArgumentCompleter -Native -CommandName erg -ScriptBlock {\n  param($word)\n  @(${names.map((n) => `'${n}'`).join(", ")}) | Where-Object { $_ -like "$word*" }\n}\n`
+      return `Register-ArgumentCompleter -Native -CommandName erg -ScriptBlock {\n  param($word)\n  @(${names.map((name) => `'${name}'`).join(", ")}) | Where-Object { $_ -like "$word*" }\n}\n`
   }
 }

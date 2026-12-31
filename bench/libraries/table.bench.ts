@@ -10,7 +10,7 @@
 import { execFileSync } from "node:child_process"
 import * as fs from "node:fs"
 import * as os from "node:os"
-import * as Arr from "effect/Array"
+import * as Array from "effect/Array"
 import * as Order from "effect/Order"
 import { median } from "../compare.ts"
 
@@ -34,8 +34,8 @@ const root = new URL("../../", import.meta.url)
 type Times = Readonly<Record<ParserName, Readonly<Partial<Record<DocumentSize, number>>>>>
 
 const processes = 3
-const runs = Array.from({ length: processes }, (_, i): Times => {
-  console.error(`process ${i + 1} of ${processes}`)
+const runs = globalThis.Array.from({ length: processes }, (_, index): Times => {
+  console.error(`process ${index + 1} of ${processes}`)
   const output = execFileSync(
     process.execPath,
     ["--experimental-strip-types", new URL("measure.bench.ts", import.meta.url).pathname],
@@ -80,7 +80,7 @@ const table = [
   "",
   `| Parser | ${sizes.join(" | ")} |`,
   `| --- |${" --- |".repeat(sizes.length)}`,
-  ...Arr.sort(
+  ...Array.sort(
     rows,
     Order.mapInput(Order.Number, (row: (typeof rows)[number]) => time(row.name, "1 KB"))
   ).map(({ label, name }) => `| ${label} | ${sizes.map((size) => cell(name, size)).join(" | ")} |`)

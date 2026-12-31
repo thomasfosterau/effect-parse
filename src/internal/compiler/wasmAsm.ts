@@ -83,28 +83,28 @@ export const Op = {
 } as const
 
 /** Unsigned LEB128. */
-export const uleb = (n: number, out: Array<number> = []): Array<number> => {
-  let v = n >>> 0
+export const uleb = (count: number, out: Array<number> = []): Array<number> => {
+  let shifted = count >>> 0
   do {
-    let b = v & 0x7f
-    v >>>= 7
-    if (v !== 0) b |= 0x80
-    out.push(b)
-  } while (v !== 0)
+    let masked = shifted & 0x7f
+    shifted >>>= 7
+    if (shifted !== 0) masked |= 0x80
+    out.push(masked)
+  } while (shifted !== 0)
   return out
 }
 
 /** Signed LEB128 of a 32-bit integer. */
-export const sleb = (n: number, out: Array<number> = []): Array<number> => {
-  let v = n | 0
+export const sleb = (count: number, out: Array<number> = []): Array<number> => {
+  let combined = count | 0
   for (;;) {
-    const b = v & 0x7f
-    v >>= 7
-    if ((v === 0 && (b & 0x40) === 0) || (v === -1 && (b & 0x40) !== 0)) {
-      out.push(b)
+    const masked = combined & 0x7f
+    combined >>= 7
+    if ((combined === 0 && (masked & 0x40) === 0) || (combined === -1 && (masked & 0x40) !== 0)) {
+      out.push(masked)
       return out
     }
-    out.push(b | 0x80)
+    out.push(masked | 0x80)
   }
 }
 
@@ -130,16 +130,16 @@ export const Simd = {
 } as const
 
 /** Signed LEB128 of a 64-bit integer. */
-const sleb64 = (n: bigint, out: Array<number>): Array<number> => {
-  let v = BigInt.asIntN(64, n)
+const sleb64 = (count: bigint, out: Array<number>): Array<number> => {
+  let intN = BigInt.asIntN(64, count)
   for (;;) {
-    const b = Number(v & 0x7fn)
-    v >>= 7n
-    if ((v === 0n && (b & 0x40) === 0) || (v === -1n && (b & 0x40) !== 0)) {
-      out.push(b)
+    const numberValue = Number(intN & 0x7fn)
+    intN >>= 7n
+    if ((intN === 0n && (numberValue & 0x40) === 0) || (intN === -1n && (numberValue & 0x40) !== 0)) {
+      out.push(numberValue)
       return out
     }
-    out.push(b | 0x80)
+    out.push(numberValue | 0x80)
   }
 }
 
@@ -202,70 +202,70 @@ export class Body {
       else groups.push([1, type])
     }
     const out = uleb(groups.length)
-    for (const [n, type] of groups) {
-      uleb(n, out)
+    for (const [count, type] of groups) {
+      uleb(count, out)
       out.push(type)
     }
     return out
   }
 
   op(...bytes: ReadonlyArray<number>): this {
-    for (const b of bytes) this.code.push(b)
+    for (const byte of bytes) this.code.push(byte)
     return this
   }
 
-  i32(n: number): this {
+  i32(count: number): this {
     this.code.push(Op.i32Const)
-    sleb(n, this.code)
+    sleb(count, this.code)
     return this
   }
 
-  i64(n: bigint): this {
+  i64(count: bigint): this {
     this.code.push(Op.i64Const)
-    sleb64(n, this.code)
+    sleb64(count, this.code)
     return this
   }
 
-  f64(x: number): this {
+  f64(xValue: number): this {
     this.code.push(Op.f64Const)
-    const bytes = new Uint8Array(new Float64Array([x]).buffer)
-    for (const b of bytes) this.code.push(b)
+    const bytes = new Uint8Array(new Float64Array([xValue]).buffer)
+    for (const byte of bytes) this.code.push(byte)
     return this
   }
 
-  get(l: number): this {
+  get(length: number): this {
     this.code.push(Op.localGet)
-    uleb(l, this.code)
+    uleb(length, this.code)
     return this
   }
 
-  set(l: number): this {
+  set(length: number): this {
     this.code.push(Op.localSet)
-    uleb(l, this.code)
+    uleb(length, this.code)
     return this
   }
 
-  tee(l: number): this {
+  tee(length: number): this {
     this.code.push(Op.localTee)
-    uleb(l, this.code)
+    uleb(length, this.code)
     return this
   }
 
-  gget(g: number): this {
+  gget(group: number): this {
     this.code.push(Op.globalGet)
-    uleb(g, this.code)
+    uleb(group, this.code)
     return this
   }
 
-  gset(g: number): this {
+  gset(group: number): this {
     this.code.push(Op.globalSet)
-    uleb(g, this.code)
+    uleb(group, this.code)
     return this
   }
 
-  call(f: number): this {
+  call(value: number): this {
     this.code.push(Op.call)
-    uleb(f, this.code)
+    uleb(value, this.code)
     return this
   }
 
@@ -273,7 +273,7 @@ export class Body {
   v128(bytes: ArrayLike<number>): this {
     this.code.push(0xfd)
     uleb(Simd.v128Const, this.code)
-    for (let i = 0; i < 16; i++) this.code.push((bytes[i] ?? 0) & 0xff)
+    for (let index = 0; index < 16; index++) this.code.push((bytes[index] ?? 0) & 0xff)
     return this
   }
 
@@ -349,9 +349,9 @@ export class Body {
   invalid = false
 
   private depth(label: Label): number {
-    const i = this.labels.lastIndexOf(label)
-    if (i < 0) this.invalid = true
-    return this.labels.length - 1 - i
+    const index = this.labels.lastIndexOf(label)
+    if (index < 0) this.invalid = true
+    return this.labels.length - 1 - index
   }
 
   br(label: Label): this {
@@ -370,7 +370,7 @@ export class Body {
   brTable(targets: ReadonlyArray<Label>, otherwise: Label): this {
     this.code.push(Op.brTable)
     uleb(targets.length, this.code)
-    for (const t of targets) uleb(this.depth(t), this.code)
+    for (const target of targets) uleb(this.depth(target), this.code)
     uleb(this.depth(otherwise), this.code)
     return this
   }
@@ -408,12 +408,12 @@ const utf8Encoder = /*#__PURE__*/ new TextEncoder()
 
 /** Appends `bytes` to `out`. */
 const append = (out: Array<number>, bytes: ArrayLike<number>): void => {
-  for (let i = 0; i < bytes.length; i++) out.push(numberAt(bytes, i))
+  for (let index = 0; index < bytes.length; index++) out.push(numberAt(bytes, index))
 }
 
 /** Appends a name: its length and its UTF-8 bytes. */
-const name = (out: Array<number>, s: string): void => {
-  const bytes = utf8Encoder.encode(s)
+const name = (out: Array<number>, text: string): void => {
+  const bytes = utf8Encoder.encode(text)
   uleb(bytes.length, out)
   append(out, bytes)
 }
@@ -432,40 +432,40 @@ const section = <A>(
   append(out, body)
 }
 
-const f64Bytes = (x: number): Uint8Array => new Uint8Array(new Float64Array([x]).buffer)
+const f64Bytes = (xValue: number): Uint8Array => new Uint8Array(new Float64Array([xValue]).buffer)
 
 /** The binary module. */
 export const encodeModule = (spec: ModuleSpec): Uint8Array<ArrayBuffer> => {
   const out = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]
-  section(out, 1, spec.types, (body, t) => {
+  section(out, 1, spec.types, (body, funcType) => {
     body.push(0x60)
-    uleb(t.params.length, body)
-    append(body, t.params)
-    uleb(t.results.length, body)
-    append(body, t.results)
+    uleb(funcType.params.length, body)
+    append(body, funcType.params)
+    uleb(funcType.results.length, body)
+    append(body, funcType.results)
   })
   const memory: readonly [string, string, number] = ["env", "mem", -1]
-  section(out, 2, [...spec.imports, memory], (body, [m, n, t]) => {
-    name(body, m)
-    name(body, n)
-    if (t < 0) body.push(0x02, 0x00, ...uleb(spec.memoryPages))
-    else body.push(0x00, ...uleb(t))
+  section(out, 2, [...spec.imports, memory], (body, [message, text, target]) => {
+    name(body, message)
+    name(body, text)
+    if (target < 0) body.push(0x02, 0x00, ...uleb(spec.memoryPages))
+    else body.push(0x00, ...uleb(target))
   })
-  section(out, 3, spec.functions, (body, [t]) => uleb(t, body))
-  section(out, 6, spec.globals, (body, g) => {
-    if (g.type === F64) {
+  section(out, 3, spec.functions, (body, [target]) => uleb(target, body))
+  section(out, 6, spec.globals, (body, global) => {
+    if (global.type === F64) {
       body.push(F64, 0x01, Op.f64Const)
-      append(body, f64Bytes(g.init))
+      append(body, f64Bytes(global.init))
     } else {
       body.push(I32, 0x01, Op.i32Const)
-      sleb(g.init, body)
+      sleb(global.init, body)
     }
     body.push(Op.end)
   })
-  section(out, 7, spec.exports, (body, [n, kind, i]) => {
-    name(body, n)
+  section(out, 7, spec.exports, (body, [text, kind, index]) => {
+    name(body, text)
     body.push(kind)
-    uleb(i, body)
+    uleb(index, body)
   })
   section(out, 10, spec.functions, (body, [, fn]) => {
     const locals = fn.locals()

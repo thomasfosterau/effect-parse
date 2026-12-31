@@ -21,7 +21,7 @@
  *
  * @since 0.1.0
  */
-import * as P from "effect/Predicate"
+import * as Predicate from "effect/Predicate"
 import type { Encoding } from "./Encoding.js"
 import type { Input, Slice, State } from "./Input.js"
 import { Fail } from "./Input.js"
@@ -39,7 +39,7 @@ import * as Token from "./Token.js"
 // Character predicates
 // -----------------------------------------------------------------------------
 
-const code = (c: string | number): number => (P.isNumber(c) ? c : c.charCodeAt(0))
+const code = (current: string | number): number => (Predicate.isNumber(current) ? current : current.charCodeAt(0))
 
 /**
  * `[a-zA-Z]`
@@ -49,9 +49,9 @@ const code = (c: string | number): number => (P.isNumber(c) ? c : c.charCodeAt(0
  */
 export const isAlpha: (c: string | number) => boolean = /*#__PURE__*/ codePointPredicate(
   "isAlpha",
-  (c: string | number): boolean => {
-    const x = code(c)
-    return (x >= 65 && x <= 90) || (x >= 97 && x <= 122)
+  (current: string | number): boolean => {
+    const xValue = code(current)
+    return (xValue >= 65 && xValue <= 90) || (xValue >= 97 && xValue <= 122)
   },
   [
     [65, 90],
@@ -67,9 +67,9 @@ export const isAlpha: (c: string | number) => boolean = /*#__PURE__*/ codePointP
  */
 export const isDigit: (c: string | number) => boolean = /*#__PURE__*/ codePointPredicate(
   "isDigit",
-  (c: string | number): boolean => {
-    const x = code(c)
-    return x >= 48 && x <= 57
+  (current: string | number): boolean => {
+    const xValue = code(current)
+    return xValue >= 48 && xValue <= 57
   },
   [[48, 57]]
 )
@@ -82,9 +82,9 @@ export const isDigit: (c: string | number) => boolean = /*#__PURE__*/ codePointP
  */
 export const isHexDigit: (c: string | number) => boolean = /*#__PURE__*/ codePointPredicate(
   "isHexDigit",
-  (c: string | number): boolean => {
-    const x = code(c)
-    return (x >= 48 && x <= 57) || (x >= 65 && x <= 70) || (x >= 97 && x <= 102)
+  (current: string | number): boolean => {
+    const xValue = code(current)
+    return (xValue >= 48 && xValue <= 57) || (xValue >= 65 && xValue <= 70) || (xValue >= 97 && xValue <= 102)
   },
   [
     [48, 57],
@@ -101,9 +101,9 @@ export const isHexDigit: (c: string | number) => boolean = /*#__PURE__*/ codePoi
  */
 export const isOctDigit: (c: string | number) => boolean = /*#__PURE__*/ codePointPredicate(
   "isOctDigit",
-  (c: string | number): boolean => {
-    const x = code(c)
-    return x >= 48 && x <= 55
+  (current: string | number): boolean => {
+    const xValue = code(current)
+    return xValue >= 48 && xValue <= 55
   },
   [[48, 55]]
 )
@@ -116,7 +116,7 @@ export const isOctDigit: (c: string | number) => boolean = /*#__PURE__*/ codePoi
  */
 export const isAlphanumeric: (c: string | number) => boolean = /*#__PURE__*/ codePointPredicate(
   "isAlphanumeric",
-  (c: string | number): boolean => isAlpha(c) || isDigit(c),
+  (current: string | number): boolean => isAlpha(current) || isDigit(current),
   [
     [48, 57],
     [65, 90],
@@ -132,9 +132,9 @@ export const isAlphanumeric: (c: string | number) => boolean = /*#__PURE__*/ cod
  */
 export const isSpace: (c: string | number) => boolean = /*#__PURE__*/ codePointPredicate(
   "isSpace",
-  (c: string | number): boolean => {
-    const x = code(c)
-    return x === 32 || x === 9
+  (current: string | number): boolean => {
+    const xValue = code(current)
+    return xValue === 32 || xValue === 9
   },
   [
     [9, 9],
@@ -150,9 +150,9 @@ export const isSpace: (c: string | number) => boolean = /*#__PURE__*/ codePointP
  */
 export const isMultispace: (c: string | number) => boolean = /*#__PURE__*/ codePointPredicate(
   "isMultispace",
-  (c: string | number): boolean => {
-    const x = code(c)
-    return x === 32 || x === 9 || x === 10 || x === 13
+  (current: string | number): boolean => {
+    const xValue = code(current)
+    return xValue === 32 || xValue === 9 || xValue === 10 || xValue === 13
   },
   [
     [9, 10],
@@ -169,7 +169,7 @@ export const isMultispace: (c: string | number) => boolean = /*#__PURE__*/ codeP
  */
 export const isNewline: (c: string | number) => boolean = /*#__PURE__*/ codePointPredicate(
   "isNewline",
-  (c: string | number): boolean => code(c) === 10,
+  (current: string | number): boolean => code(current) === 10,
   [[10, 10]]
 )
 
@@ -376,29 +376,33 @@ export const tillLineEnding: Parser.Parser<string> = /*#__PURE__*/ Parser.descri
       return Resume.restore(state, checkpoint) as string
     }
     const resumed = checkpoint !== undefined
-    let i = checkpoint ?? start
-    while (i < state.end) {
+    let currentCheckpoint = checkpoint ?? start
+    while (currentCheckpoint < state.end) {
       // SAFETY: `Ascii` parsers run on strings or `Uint8Array`s, and `isString` is `inputKind === 0`, set only for a string
-      const c = isString ? (input as string).charCodeAt(i) : (input as Uint8Array)[i]
-      if (c === 10) break
-      if (c === 13) {
+      const inputEntry = isString
+        ? (input as string).charCodeAt(currentCheckpoint)
+        : (input as Uint8Array)[currentCheckpoint]
+      if (inputEntry === 10) break
+      if (inputEntry === 13) {
         // The line feed after it is read, not consumed
-        state.syntax?.read(i + 2)
-        if (i + 1 >= state.end) {
-          if (state.partial) return suspendLine(state, start, i)
-          return state.backtrack("LineEnding", expectedLineEnding, i)
+        state.syntax?.read(currentCheckpoint + 2)
+        if (currentCheckpoint + 1 >= state.end) {
+          if (state.partial) return suspendLine(state, start, currentCheckpoint)
+          return state.backtrack("LineEnding", expectedLineEnding, currentCheckpoint)
         }
         // SAFETY: `Ascii` parsers run on strings or `Uint8Array`s, and `isString` is `inputKind === 0`, set only for a string
-        const d = isString ? (input as string).charCodeAt(i + 1) : (input as Uint8Array)[i + 1]
-        if (d === 10) break
-        return state.backtrack("LineEnding", expectedLineEnding, i)
+        const delta = isString
+          ? (input as string).charCodeAt(currentCheckpoint + 1)
+          : (input as Uint8Array)[currentCheckpoint + 1]
+        if (delta === 10) break
+        return state.backtrack("LineEnding", expectedLineEnding, currentCheckpoint)
       }
-      i++
+      currentCheckpoint++
     }
-    if (i >= state.end && state.partial) return suspendLine(state, start, i)
-    state.pos = i
+    if (currentCheckpoint >= state.end && state.partial) return suspendLine(state, start, currentCheckpoint)
+    state.pos = currentCheckpoint
     // SAFETY: on string input, the input type of a `Parser<string>`, the slice is a string (`bytes` retypes it for bytes)
-    return Resume.done(state, lineKey, start, resumed, state.slice(start, i) as string)
+    return Resume.done(state, lineKey, start, resumed, state.slice(start, currentCheckpoint) as string)
   },
   "tillLineEnding",
   { _tag: "TillLineEnding", encoding: undefined }
@@ -422,7 +426,7 @@ export const overflow = (): string => "integer overflow"
  * @category numbers
  */
 export const decUint: Parser.Parser<number, string> = /*#__PURE__*/ digit1.pipe(
-  /*#__PURE__*/ Parser.mapOrFail((s) => safeInteger(Number(numbers.toText(s))), overflow),
+  /*#__PURE__*/ Parser.mapOrFail((text) => safeInteger(Number(numbers.toText(text))), overflow),
   /*#__PURE__*/ Parser.named("decUint")
 )
 
@@ -437,7 +441,7 @@ export const decUint: Parser.Parser<number, string> = /*#__PURE__*/ digit1.pipe(
 export const decInt: Parser.Parser<number, string> = /*#__PURE__*/ Parser.taken(
   /*#__PURE__*/ Parser.seq(/*#__PURE__*/ Parser.opt(/*#__PURE__*/ Token.oneOf("+-")), digit1)
 ).pipe(
-  /*#__PURE__*/ Parser.mapOrFail((s) => safeInteger(Number(numbers.toText(s))), overflow),
+  /*#__PURE__*/ Parser.mapOrFail((text) => safeInteger(Number(numbers.toText(text))), overflow),
   /*#__PURE__*/ Parser.named("decInt")
 )
 
@@ -448,7 +452,7 @@ export const decInt: Parser.Parser<number, string> = /*#__PURE__*/ Parser.taken(
  * @category numbers
  */
 export const decBigUint: Parser.Parser<bigint> = /*#__PURE__*/ digit1.pipe(
-  /*#__PURE__*/ Parser.map((s) => BigInt(numbers.toText(s)))
+  /*#__PURE__*/ Parser.map((text) => BigInt(numbers.toText(text)))
 )
 
 /**
@@ -460,9 +464,9 @@ export const decBigUint: Parser.Parser<bigint> = /*#__PURE__*/ digit1.pipe(
 export const decBigInt: Parser.Parser<bigint> = /*#__PURE__*/ Parser.taken(
   /*#__PURE__*/ Parser.seq(/*#__PURE__*/ Parser.opt(/*#__PURE__*/ Token.oneOf("+-")), digit1)
 ).pipe(
-  /*#__PURE__*/ Parser.map((s) => {
-    const t = numbers.toText(s)
-    return BigInt(t.startsWith("+") ? t.slice(1) : t)
+  /*#__PURE__*/ Parser.map((text) => {
+    const target = numbers.toText(text)
+    return BigInt(target.startsWith("+") ? target.slice(1) : target)
   })
 )
 
@@ -474,7 +478,7 @@ export const decBigInt: Parser.Parser<bigint> = /*#__PURE__*/ Parser.taken(
  * @category numbers
  */
 export const hexUint: Parser.Parser<number, string> = /*#__PURE__*/ hexDigit1.pipe(
-  /*#__PURE__*/ Parser.mapOrFail((s) => safeInteger(parseInt(numbers.toText(s), 16)), overflow),
+  /*#__PURE__*/ Parser.mapOrFail((text) => safeInteger(parseInt(numbers.toText(text), 16)), overflow),
   /*#__PURE__*/ Parser.named("hexUint")
 )
 
@@ -552,14 +556,14 @@ export const caseless: CaselessFn = (lit: string | Uint8Array): any => literalIm
 // -----------------------------------------------------------------------------
 
 /** The first UTF-16 unit of a control character: what `atControl` compares with a string's units. */
-const firstUnit = (s: string): number => s.charCodeAt(0)
+const firstUnit = (text: string): number => text.charCodeAt(0)
 
 const atControl = (state: State<Input>, control: number): boolean => {
   if (state.pos >= state.end) return false
   const input = state.input
   // SAFETY: escapes are read from strings or `Uint8Array`s, and `inputKind` 0 is set only for a string
-  const c = state.inputKind === 0 ? (input as string).charCodeAt(state.pos) : (input as Uint8Array)[state.pos]
-  return c === control
+  const inputEntry = state.inputKind === 0 ? (input as string).charCodeAt(state.pos) : (input as Uint8Array)[state.pos]
+  return inputEntry === control
 }
 
 /**
@@ -644,8 +648,8 @@ export const takeEscapedImpl = <A, E, R, I extends Input, B, E2, R2, I2 extends 
       }
       while (state.pos < state.end) {
         const before = state.pos
-        const a = normalStep(state)
-        if (a !== Fail) {
+        const normalStepResult = normalStep(state)
+        if (normalStepResult !== Fail) {
           if (state.pos === before)
             return state.failMessage("Cut", "Assert", "`takeEscaped` parsers must always consume")
           continue
@@ -755,10 +759,10 @@ export const escapedImpl = <E, R, I extends Input, E2, R2, I2 extends Input>(
       }
       while (state.pos < state.end) {
         const before = state.pos
-        const a = normalStep(state)
-        if (a !== Fail) {
+        const normalStepResult = normalStep(state)
+        if (normalStepResult !== Fail) {
           if (state.pos !== before) {
-            out += a
+            out += normalStepResult
             continue
           }
           // `normal` matched nothing: fall through to the control character
@@ -768,9 +772,10 @@ export const escapedImpl = <E, R, I extends Input, E2, R2, I2 extends Input>(
           state.rewind(before)
         }
         if (matchControl(state)) {
-          const b = escStep(state)
-          if (b === Fail) return isIncomplete(state) ? suspendAt(state, key, start, { out, pos: before }) : Fail
-          out += b
+          const escStepResult = escStep(state)
+          if (escStepResult === Fail)
+            return isIncomplete(state) ? suspendAt(state, key, start, { out, pos: before }) : Fail
+          out += escStepResult
         } else {
           return Resume.done(state, key, start, resumed, out)
         }
@@ -849,7 +854,7 @@ export const bytes: {
   readonly hexUint: Parser.Parser<number, string, never, Uint8Array>
   readonly float: Parser.Parser<number, never, never, Uint8Array>
 } = /*#__PURE__*/ (() => {
-  const lit = (s: string) => Token.literal(new TextEncoder().encode(s))
+  const lit = (text: string) => Token.literal(new TextEncoder().encode(text))
   const crlfB = lit("\r\n")
   const newlineB = lit("\n")
   const views = {

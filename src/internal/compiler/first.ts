@@ -15,8 +15,8 @@
  * Skipping a parser that is certain to fail also skips the callbacks it
  * would have run before failing, which is why callbacks must be pure.
  */
-import * as Arr from "effect/Array"
-import * as P from "effect/Predicate"
+import * as Array from "effect/Array"
+import * as Predicate from "effect/Predicate"
 import type { Encoding } from "../../Encoding.js"
 import type { Node, ParserLike } from "../node.js"
 import { nodeOf } from "../node.js"
@@ -43,22 +43,23 @@ const emptyOptional: First = { mode: Optional, units: none, high: false }
 const failing: First = { mode: Strict, units: none, high: false }
 const anyUnit: First = { mode: Strict, units: all, high: true }
 
-const union = (a: First, b: First, mode: 0 | 1 | 2): First => {
+const union = (first: First, second: First, mode: 0 | 1 | 2): First => {
   const units = new Uint8Array(TableSize)
-  for (let i = 0; i < TableSize; i++) units[i] = byteAt(a.units, i) | byteAt(b.units, i)
-  return { mode, units, high: a.high || b.high }
+  for (let index = 0; index < TableSize; index++)
+    units[index] = byteAt(first.units, index) | byteAt(second.units, index)
+  return { mode, units, high: first.high || second.high }
 }
 
-const withMode = (f: First, mode: 0 | 1 | 2): First => (f.mode === mode ? f : { ...f, mode })
+const withMode = (first: First, mode: 0 | 1 | 2): First => (first.mode === mode ? first : { ...first, mode })
 
-const lowerAscii = (c: number): number => (c >= 65 && c <= 90 ? c + 32 : c)
-const upperAscii = (c: number): number => (c >= 97 && c <= 122 ? c - 32 : c)
+const lowerAscii = (code: number): number => (code >= 65 && code <= 90 ? code + 32 : code)
+const upperAscii = (code: number): number => (code >= 97 && code <= 122 ? code - 32 : code)
 
 const ofUnits = (codes: ReadonlyArray<number>, mode: 0 | 1 | 2 = Strict): First => {
   const units = new Uint8Array(TableSize)
   let high = false
-  for (const c of codes) {
-    if (c < TableSize) units[c] = 1
+  for (const code of codes) {
+    if (code < TableSize) units[code] = 1
     else high = true
   }
   return { mode, units, high }
@@ -68,13 +69,13 @@ export class FirstSets {
   private readonly memo = new Map<ParserLike, First | undefined>()
   constructor(readonly kind: 0 | 1 | 2) {}
 
-  of(p: ParserLike): First {
+  of(parserLike: ParserLike): First {
     if (this.kind === 2) return unknown
-    if (this.memo.has(p)) return this.memo.get(p) ?? unknown // in progress: a cycle
-    this.memo.set(p, undefined)
-    const f = this.compute(nodeOf(p))
-    this.memo.set(p, f)
-    return f
+    if (this.memo.has(parserLike)) return this.memo.get(parserLike) ?? unknown // in progress: a cycle
+    this.memo.set(parserLike, undefined)
+    const first = this.compute(nodeOf(parserLike))
+    this.memo.set(parserLike, first)
+    return first
   }
 
   /** Units of the code points of a set, as an encoding (or `Token`) reads them. */
@@ -116,11 +117,11 @@ export class FirstSets {
           // SAFETY: a `Literal` with an encoding is a `Text` literal, which records the string it encodes
           const encoded = node.encoding.encode(lit as string)
           if (isEmptyUnits(encoded)) return emptyOptional
-          return ofUnits([P.isString(encoded) ? encoded.charCodeAt(0) : numberAt(encoded, 0)])
+          return ofUnits([Predicate.isString(encoded) ? encoded.charCodeAt(0) : numberAt(encoded, 0)])
         }
         if (isEmptyUnits(lit)) return emptyOptional
         let first: number
-        if (P.isString(lit)) {
+        if (Predicate.isString(lit)) {
           first = kind === 0 ? lit.charCodeAt(0) : byteAt(new TextEncoder().encode(lit), 0)
         } else if (lit instanceof Uint8Array && kind === 1) {
           first = byteAt(lit, 0)
@@ -132,8 +133,8 @@ export class FirstSets {
       case "OneOf":
       case "TakeWhile": {
         if (node.encoding !== undefined && kindOfEncoding(node.encoding) !== kind) return unknown
-        const min = P.isTagged(node, "OneOf") ? 1 : node.min
-        if (P.isTagged(node, "TakeWhile") && node.max === 0) return emptyOptional
+        const min = Predicate.isTagged(node, "OneOf") ? 1 : node.min
+        if (Predicate.isTagged(node, "TakeWhile") && node.max === 0) return emptyOptional
         const mode = min > 0 ? Strict : Optional
         if (node.negate) return mode === Strict ? anyUnit : withMode(anyUnit, Optional)
         const set = node.encoding === undefined ? tokenSet(node.set, kind) : textSet(node.set)
@@ -167,12 +168,12 @@ export class FirstSets {
       case "FlatMap":
       case "SeparatedFold":
       case "Dispatch": {
-        const f = this.of(P.isTagged(node, "Dispatch") ? node.selector : node.self)
-        return f.mode === Strict ? f : unknown
+        const first = this.of(Predicate.isTagged(node, "Dispatch") ? node.selector : node.self)
+        return first.mode === Strict ? first : unknown
       }
       case "Mode": {
-        const f = this.of(node.self)
-        return node.from === "Backtrack" ? (f.mode === Unknown ? f : unknown) : f
+        const first = this.of(node.self)
+        return node.from === "Backtrack" ? (first.mode === Unknown ? first : unknown) : first
       }
       // `not(p)` consumes nothing. Where `p`'s first set rules a unit out, `p`
       // backtracks there, so `not(p)` succeeds without consuming: Optional
@@ -182,8 +183,8 @@ export class FirstSets {
       case "Not":
       case "Opt":
       case "OrElseSucceed": {
-        const f = this.of(node.self)
-        return f.mode === Unknown ? f : withMode(f, Optional)
+        const first = this.of(node.self)
+        return first.mode === Unknown ? first : withMode(first, Optional)
       }
       case "Seq":
       case "Struct":
@@ -192,14 +193,14 @@ export class FirstSets {
       case "ZipWith":
         return this.sequence([node.self, node.that])
       case "Alt": {
-        if (Arr.isReadonlyArrayEmpty(node.parsers)) return failing
+        if (Array.isReadonlyArrayEmpty(node.parsers)) return failing
         let acc: First | undefined
         let mode: 0 | 1 | 2 = Strict
-        for (const p of node.parsers) {
-          const f = this.of(p)
-          if (f.mode === Unknown) return unknown
-          if (f.mode === Optional) mode = Optional
-          acc = acc === undefined ? f : union(acc, f, mode)
+        for (const parser of node.parsers) {
+          const first = this.of(parser)
+          if (first.mode === Unknown) return unknown
+          if (first.mode === Optional) mode = Optional
+          acc = acc === undefined ? first : union(acc, first, mode)
         }
         return acc === undefined ? failing : withMode(acc, mode)
       }
@@ -207,9 +208,9 @@ export class FirstSets {
       case "Fold":
       case "Separated": {
         if (node.max === 0) return emptyOptional
-        const f = this.of(node.self)
-        if (f.mode !== Strict) return unknown
-        return node.min === 0 ? withMode(f, Optional) : f
+        const first = this.of(node.self)
+        if (first.mode !== Strict) return unknown
+        return node.min === 0 ? withMode(first, Optional) : first
       }
       case "Suspend":
         return this.of(node.resolve())
@@ -222,11 +223,11 @@ export class FirstSets {
 
   private sequence(parsers: ReadonlyArray<ParserLike>): First {
     let acc: First | undefined
-    for (const p of parsers) {
-      const f = this.of(p)
-      if (f.mode === Unknown) return unknown
-      acc = acc === undefined ? f : union(acc, f, f.mode)
-      if (f.mode === Strict) return acc
+    for (const parser of parsers) {
+      const first = this.of(parser)
+      if (first.mode === Unknown) return unknown
+      acc = acc === undefined ? first : union(acc, first, first.mode)
+      if (first.mode === Strict) return acc
     }
     return acc ?? emptyOptional
   }
@@ -246,27 +247,28 @@ export interface AltPlan {
 }
 
 export const planAlt = (firsts: ReadonlyArray<First>): AltPlan | undefined => {
-  const n = firsts.length
-  if (n < 2 || n > 64) return undefined
+  const count = firsts.length
+  if (count < 2 || count > 64) return undefined
   const lists: Array<ReadonlyArray<number>> = []
   const index = new Map<string, number>()
   const listOf = (keep: (f: First) => boolean): number => {
     const list: Array<number> = []
-    for (let i = 0; i < n; i++) if (keep(arrayAt(firsts, i))) list.push(i)
+    for (let itemIndex = 0; itemIndex < count; itemIndex++) if (keep(arrayAt(firsts, itemIndex))) list.push(itemIndex)
     const key = list.join(",")
-    let k = index.get(key)
-    if (k === undefined) {
-      k = lists.length
+    let position = index.get(key)
+    if (position === undefined) {
+      position = lists.length
       lists.push(list)
-      index.set(key, k)
+      index.set(key, position)
     }
-    return k
+    return position
   }
   const byUnit = new Uint8Array(TableSize)
-  for (let u = 0; u < TableSize; u++) byUnit[u] = listOf((f) => f.mode !== Strict || f.units[u] === 1)
-  const high = listOf((f) => f.mode !== Strict || f.high)
-  const end = listOf((f) => f.mode !== Strict)
-  if (lists.length === 1 && arrayAt(lists, 0).length === n) return undefined
+  for (let unit = 0; unit < TableSize; unit++)
+    byUnit[unit] = listOf((first) => first.mode !== Strict || first.units[unit] === 1)
+  const high = listOf((first) => first.mode !== Strict || first.high)
+  const end = listOf((first) => first.mode !== Strict)
+  if (lists.length === 1 && arrayAt(lists, 0).length === count) return undefined
   if (lists.length > 255) return undefined
   return { byUnit, high, end, lists }
 }

@@ -44,32 +44,32 @@ export class LiteralFinder {
   find(haystack: Uint8Array, pos: number): number {
     this.use(haystack)
     let best = Infinity
-    for (let i = 0; i < this.literals.length; i++) {
-      if (!(numberAt(this.from, i) <= pos && pos <= numberAt(this.next, i))) {
-        const at = this.search(i, pos)
-        this.next[i] = at < 0 ? Infinity : at
-        this.from[i] = pos
+    for (let index = 0; index < this.literals.length; index++) {
+      if (!(numberAt(this.from, index) <= pos && pos <= numberAt(this.next, index))) {
+        const at = this.search(index, pos)
+        this.next[index] = at < 0 ? Infinity : at
+        this.from[index] = pos
       }
-      if (numberAt(this.next, i) < best) best = numberAt(this.next, i)
+      if (numberAt(this.next, index) < best) best = numberAt(this.next, index)
     }
     return best === Infinity ? -1 : best
   }
 
-  /** The first occurrence of literal `i` at or after `pos`, or -1. */
-  private search(i: number, pos: number): number {
-    const lit = this.literals[i] ?? new Uint8Array()
-    const a = this.anchors[i] ?? -1
+  /** The first occurrence of literal `index` at or after `pos`, or -1. */
+  private search(index: number, pos: number): number {
+    const lit = this.literals[index] ?? new Uint8Array()
+    const anchor = this.anchors[index] ?? -1
     const view = this.view
     // A one-byte needle as a number: Buffer#indexOf's memchr path.
-    if (a < 0) return lit.length === 1 ? view.indexOf(lit[0] ?? 0, pos) : view.indexOf(lit, pos)
-    const n = lit.length
-    const byte = byteAt(lit, a)
-    for (let c = view.indexOf(byte, pos + a); c >= 0; c = view.indexOf(byte, c + 1)) {
-      const start = c - a
-      if (start + n > view.length) return -1
-      let k = 0
-      while (k < n && view[start + k] === lit[k]) k++
-      if (k === n) return start
+    if (anchor < 0) return lit.length === 1 ? view.indexOf(lit[0] ?? 0, pos) : view.indexOf(lit, pos)
+    const count = lit.length
+    const byte = byteAt(lit, anchor)
+    for (let found = view.indexOf(byte, pos + anchor); found >= 0; found = view.indexOf(byte, found + 1)) {
+      const start = found - anchor
+      if (start + count > view.length) return -1
+      let position = 0
+      while (position < count && view[start + position] === lit[position]) position++
+      if (position === count) return start
     }
     return -1
   }
@@ -78,7 +78,8 @@ export class LiteralFinder {
   literalAt(haystack: Uint8Array, pos: number): Uint8Array | undefined {
     outer: for (const lit of this.literals) {
       if (pos + lit.length > haystack.length) continue
-      for (let k = 0; k < lit.length; k++) if (haystack[pos + k] !== lit[k]) continue outer
+      for (let position = 0; position < lit.length; position++)
+        if (haystack[pos + position] !== lit[position]) continue outer
       return lit
     }
     return undefined
@@ -90,13 +91,13 @@ export class LiteralFinder {
  * for more common: lowercase letters by English frequency, then space and
  * newline, uppercase letters and digits, punctuation, and the rest.
  */
-const frequency = (b: number): number => {
+const frequency = (bound: number): number => {
   const english = "etaoinshrdlcumwfgypbvkjxqz"
-  if (b >= 0x61 && b <= 0x7a) return 100 - english.indexOf(String.fromCharCode(b)) * 3
-  if (b === 0x20 || b === 0x0a) return 120
-  if (b >= 0x41 && b <= 0x5a) return 30 - english.indexOf(String.fromCharCode(b + 32))
-  if (b >= 0x30 && b <= 0x39) return 25
-  return b < 0x80 ? 15 : 5
+  if (bound >= 0x61 && bound <= 0x7a) return 100 - english.indexOf(String.fromCharCode(bound)) * 3
+  if (bound === 0x20 || bound === 0x0a) return 120
+  if (bound >= 0x41 && bound <= 0x5a) return 30 - english.indexOf(String.fromCharCode(bound + 32))
+  if (bound >= 0x30 && bound <= 0x39) return 25
+  return bound < 0x80 ? 15 : 5
 }
 
 /**
@@ -115,32 +116,33 @@ class SequenceFinder {
   constructor(sets: ReadonlyArray<Uint8Array>) {
     this.sets = sets
     this.tables = sets.map((set) => {
-      const t = new Uint8Array(256)
-      for (const b of set) t[b] = 1
-      return t
+      const bytes = new Uint8Array(256)
+      for (const bound of set) bytes[bound] = 1
+      return bytes
     })
-    const cost = (set: Uint8Array) => set.reduce((n, b) => n + frequency(b), 0)
+    const cost = (set: Uint8Array) => set.reduce((total, bound) => total + frequency(bound), 0)
     let anchor = 0
-    sets.forEach((set, i) => {
-      if (cost(set) < cost(sets[anchor] ?? set)) anchor = i
+    sets.forEach((set, index) => {
+      if (cost(set) < cost(sets[anchor] ?? set)) anchor = index
     })
     this.anchor = anchor
-    this.bytes = new LiteralFinder(Array.from(sets[anchor] ?? [], (b) => Uint8Array.of(b)))
+    this.bytes = new LiteralFinder(Array.from(sets[anchor] ?? [], (index) => Uint8Array.of(index)))
   }
 
   /** The start of the first occurrence of the sequence at or after `pos`, or -1. */
   find(haystack: Uint8Array, pos: number): number {
-    const n = this.sets.length
-    for (let p = pos + this.anchor; ; p++) {
-      p = this.bytes.find(haystack, p)
-      if (p < 0) return -1
-      const start = p - this.anchor
-      if (start + n <= haystack.length && this.at(haystack, start)) return start
+    const count = this.sets.length
+    for (let position = pos + this.anchor; ; position++) {
+      position = this.bytes.find(haystack, position)
+      if (position < 0) return -1
+      const start = position - this.anchor
+      if (start + count <= haystack.length && this.at(haystack, start)) return start
     }
   }
 
   private at(haystack: Uint8Array, start: number): boolean {
-    for (let i = 0; i < this.tables.length; i++) if (this.tables[i]?.[byteAt(haystack, start + i)] !== 1) return false
+    for (let index = 0; index < this.tables.length; index++)
+      if (this.tables[index]?.[byteAt(haystack, start + index)] !== 1) return false
     return true
   }
 }
@@ -152,7 +154,8 @@ const RARE = 40
 const rareAnchor = (lit: Uint8Array): number => {
   if (lit.length < 2) return -1
   let best = 0
-  for (let k = 1; k < lit.length; k++) if (frequency(lit[k] ?? 0) < frequency(lit[best] ?? 0)) best = k
+  for (let position = 1; position < lit.length; position++)
+    if (frequency(lit[position] ?? 0) < frequency(lit[best] ?? 0)) best = position
   return frequency(lit[best] ?? 0) <= RARE ? best : -1
 }
 
@@ -219,10 +222,10 @@ class CompiledSequenceFinder implements Finder {
   }
 
   find(haystack: Uint8Array, pos: number): number {
-    for (let c = this.starts.find(haystack, pos + this.window); c >= 0;) {
-      const start = c - this.window
+    for (let code = this.starts.find(haystack, pos + this.window); code >= 0;) {
+      const start = code - this.window
       if (setsAt(haystack, start, this.sets)) return start
-      c = this.starts.find(haystack, c + 1)
+      code = this.starts.find(haystack, code + 1)
     }
     return -1
   }
@@ -238,14 +241,15 @@ const WINDOW = 3
 
 const setsAt = (haystack: Uint8Array, start: number, sets: ReadonlyArray<Uint8Array>): boolean => {
   if (start + sets.length > haystack.length) return false
-  for (let i = 0; i < sets.length; i++) if (sets[i]?.includes(haystack[start + i] ?? -1) !== true) return false
+  for (let index = 0; index < sets.length; index++)
+    if (sets[index]?.includes(haystack[start + index] ?? -1) !== true) return false
   return true
 }
 
 /** How common a set's bytes are together (see {@link frequency}). */
 const setCost = (set: ArrayLike<number>): number => {
   let cost = 0
-  for (let i = 0; i < set.length; i++) cost += frequency(set[i] ?? 0)
+  for (let index = 0; index < set.length; index++) cost += frequency(set[index] ?? 0)
   return cost
 }
 
@@ -271,13 +275,13 @@ export const literalFinder = (literals: ReadonlyArray<Uint8Array>): Finder => {
  * @since 0.0.0
  */
 export const sequenceFinder = (sets: ReadonlyArray<Uint8Array>): Finder => {
-  const m = Math.min(WINDOW, sets.length)
+  const smallest = Math.min(WINDOW, sets.length)
   let window = 0
-  const cost = (at: number) => sets.slice(at, at + m).reduce((c, set) => c + setCost(set), 0)
-  for (let w = 1; w + m <= sets.length; w++) if (cost(w) < cost(window)) window = w
-  const spelt = spell(sets.slice(window, window + m))
+  const cost = (at: number) => sets.slice(at, at + smallest).reduce((total, set) => total + setCost(set), 0)
+  for (let weight = 1; weight + smallest <= sets.length; weight++) if (cost(weight) < cost(window)) window = weight
+  const spelt = spell(sets.slice(window, window + smallest))
   const rare = Math.min(...sets.map(setCost)) <= RARE
-  if (rare || m === 0 || spelt.length > MAX_COMPILED) return new SequenceFinder(sets)
+  if (rare || smallest === 0 || spelt.length > MAX_COMPILED) return new SequenceFinder(sets)
   return new CompiledSequenceFinder(window, sets, spelt)
 }
 
@@ -287,6 +291,6 @@ const spell = (sets: ReadonlyArray<Uint8Array>): ReadonlyArray<Uint8Array> =>
     (prefixes, set) =>
       prefixes.length > MAX_COMPILED
         ? prefixes
-        : prefixes.flatMap((p) => Array.from(set, (b) => Uint8Array.of(...p, b))),
+        : prefixes.flatMap((prefix) => Array.from(set, (index) => Uint8Array.of(...prefix, index))),
     [new Uint8Array()]
   )

@@ -19,7 +19,7 @@ import * as Fs from "node:fs"
 import * as Os from "node:os"
 import * as Path from "node:path"
 import { parseArgs } from "node:util"
-import * as Arr from "effect/Array"
+import * as Array from "effect/Array"
 import * as Order from "effect/Order"
 import * as Corpus from "./corpus.ts"
 import * as Differential from "./differential.ts"
@@ -152,39 +152,42 @@ interface Tool {
   readonly env?: Record<string, string>
 }
 
-const backends = options.backends.split(",").filter((b) => b !== "")
-const ripgrep: Tool = { name: "rg", command: "rg", args: (c) => c.rg }
+const backends = options.backends.split(",").filter((part) => part !== "")
+const ripgrep: Tool = { name: "rg", command: "rg", args: (current) => current.rg }
 const tools: Array<Tool> = [ripgrep]
 for (const backend of backends) {
   tools.push({
     name: `erg (${backend})`,
     command: process.execPath,
-    args: (c) => [Differential.ergBin, ...c.rg],
+    args: (current) => [Differential.ergBin, ...current.rg],
     env: { ERG_COMPILER: backend }
   })
 }
-if (which("grep")) tools.push({ name: "grep", command: "grep", args: (c) => c.grep })
+if (which("grep")) tools.push({ name: "grep", command: "grep", args: (current) => current.grep })
 if (which("ugrep"))
   tools.push({
     name: "ugrep",
     command: "ugrep",
-    args: (c) => (c.ugrep === undefined ? undefined : ["--ignore-files", ...c.ugrep])
+    args: (current) => (current.ugrep === undefined ? undefined : ["--ignore-files", ...current.ugrep])
   })
-if (which("ag")) tools.push({ name: "ag", command: "ag", args: (c) => c.ag })
+if (which("ag")) tools.push({ name: "ag", command: "ag", args: (current) => current.ag })
 if (which("git") && Fs.existsSync(Path.join(root, ".git", "HEAD"))) {
   tools.push({
     name: "git grep",
     command: "git",
-    args: (c) => (c.grep === undefined ? undefined : ["grep", ...c.grep.map((a) => a.replace(/^-r/, "-"))])
+    args: (current) =>
+      current.grep === undefined ? undefined : ["grep", ...current.grep.map((line) => line.replace(/^-r/, "-"))]
   })
 }
 
 const selectedTools =
   options.tools === undefined
     ? tools
-    : tools.filter((t) => (options.tools ?? "").split(",").some((n) => t.name.startsWith(n)))
+    : tools.filter((tool) => (options.tools ?? "").split(",").some((part) => tool.name.startsWith(part)))
 const selectedCases =
-  options.cases === undefined ? cases : cases.filter((c) => (options.cases ?? "").split(",").includes(c.name))
+  options.cases === undefined
+    ? cases
+    : cases.filter((current) => (options.cases ?? "").split(",").includes(current.name))
 
 interface Timing {
   readonly ms: number
@@ -194,19 +197,23 @@ interface Timing {
 
 const time = (tool: Tool, args: ReadonlyArray<string>): Timing => {
   const start = process.hrtime.bigint()
-  const r = ChildProcess.spawnSync(tool.command, [...args, "."], {
+  const spawnSyncResult = ChildProcess.spawnSync(tool.command, [...args, "."], {
     cwd: root,
     encoding: "utf8",
     env: { ...process.env, RIPGREP_CONFIG_PATH: "", ...tool.env },
     stdio: ["ignore", "pipe", "pipe"],
     maxBuffer: 1 << 30
   })
-  return { ms: Number(process.hrtime.bigint() - start) / 1e6, stdout: r.stdout, status: r.status }
+  return {
+    ms: Number(process.hrtime.bigint() - start) / 1e6,
+    stdout: spawnSyncResult.stdout,
+    status: spawnSyncResult.status
+  }
 }
 
 const median = (xs: ReadonlyArray<number>): number => {
-  const s = Arr.sort(xs, Order.Number)
-  return arrayAt(s, Math.floor(s.length / 2))
+  const sortValue = Array.sort(xs, Order.Number)
+  return arrayAt(sortValue, Math.floor(sortValue.length / 2))
 }
 
 interface Row {
@@ -223,10 +230,10 @@ process.stdout.write(
   `corpus: ${root} (${(size / 1e6).toFixed(1)} MB), ${runs} runs per case, node ${process.version}\n\n`
 )
 
-for (const c of selectedCases) {
-  const reference = Differential.sortLines(time(ripgrep, c.rg).stdout)
+for (const selectedCase of selectedCases) {
+  const reference = Differential.sortLines(time(ripgrep, selectedCase.rg).stdout)
   for (const tool of selectedTools) {
-    const args = tool.args(c)
+    const args = tool.args(selectedCase)
     if (args === undefined) continue
     const first = time(tool, args)
     const verified =
@@ -234,39 +241,47 @@ for (const c of selectedCases) {
         ? Differential.sortLines(first.stdout) === reference
         : undefined
     const samples: Array<number> = []
-    for (let i = 0; i < runs; i++) samples.push(time(tool, args).ms)
-    const row = { case: c.name, tool: tool.name, medianMs: median(samples), minMs: Math.min(...samples), verified }
+    for (let index = 0; index < runs; index++) samples.push(time(tool, args).ms)
+    const row = {
+      case: selectedCase.name,
+      tool: tool.name,
+      medianMs: median(samples),
+      minMs: Math.min(...samples),
+      verified
+    }
     rows.push(row)
     process.stderr.write(
-      `  ${c.name.padEnd(20)} ${tool.name.padEnd(16)} ${row.medianMs.toFixed(1).padStart(9)} ms${verified === false ? "  OUTPUT DIFFERS FROM rg" : ""}\n`
+      `  ${selectedCase.name.padEnd(20)} ${tool.name.padEnd(16)} ${row.medianMs.toFixed(1).padStart(9)} ms${verified === false ? "  OUTPUT DIFFERS FROM rg" : ""}\n`
     )
   }
 }
 
-const toolNames = selectedTools.map((t) => t.name).filter((n) => rows.some((r) => r.tool === n))
+const toolNames = selectedTools
+  .map((selectedTool) => selectedTool.name)
+  .filter((name) => rows.some((row) => row.tool === name))
 const header = `| case | ${toolNames.join(" | ")} |`
 const rule = `| --- | ${toolNames.map(() => "---:").join(" | ")} |`
 const lines = [header, rule]
 /** The ratio of a time to rg's, as ` (n×)`, or nothing for rg itself. */
-const ratio = (r: Row, base: Row | undefined): string =>
-  base === undefined || r.tool === "rg" ? "" : ` (${(r.medianMs / base.medianMs).toFixed(1)}×)`
+const ratio = (row: Row, base: Row | undefined): string =>
+  base === undefined || row.tool === "rg" ? "" : ` (${(row.medianMs / base.medianMs).toFixed(1)}×)`
 
-const cell = (r: Row | undefined, base: Row | undefined): string =>
-  r === undefined ? "—" : `${r.medianMs.toFixed(1)} ms${ratio(r, base)}${r.verified === false ? " ✗" : ""}`
+const cell = (row: Row | undefined, base: Row | undefined): string =>
+  row === undefined ? "—" : `${row.medianMs.toFixed(1)} ms${ratio(row, base)}${row.verified === false ? " ✗" : ""}`
 
-for (const c of selectedCases) {
-  const base = rows.find((r) => r.case === c.name && r.tool === "rg")
-  const cells = toolNames.map((n) =>
+for (const selectedCase of selectedCases) {
+  const base = rows.find((row) => row.case === selectedCase.name && row.tool === "rg")
+  const cells = toolNames.map((toolName) =>
     cell(
-      rows.find((x) => x.case === c.name && x.tool === n),
+      rows.find((row) => row.case === selectedCase.name && row.tool === toolName),
       base
     )
   )
-  lines.push(`| ${c.name} | ${cells.join(" | ")} |`)
+  lines.push(`| ${selectedCase.name} | ${cells.join(" | ")} |`)
 }
 process.stdout.write(
   `\n${lines.join("\n")}\n\nMedian wall time per run, including process start-up; (n×) is relative to rg. ✗ marks erg output that differs from rg's.\n`
 )
 if (options.json !== undefined)
   Fs.writeFileSync(options.json, JSON.stringify({ root, bytes: size, runs, rows }, null, 2))
-if (rows.some((r) => r.verified === false)) process.exitCode = 1
+if (rows.some((row) => row.verified === false)) process.exitCode = 1

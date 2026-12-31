@@ -6,7 +6,7 @@
  */
 import { Buffer } from "node:buffer"
 import * as Fs from "node:fs"
-import * as P from "effect/Predicate"
+import * as Predicate from "effect/Predicate"
 
 const encoder = new TextEncoder()
 
@@ -34,64 +34,64 @@ export class Output {
   }
 
   /** Appends bytes. */
-  bytes(b: Uint8Array): void {
+  bytes(bytes: Uint8Array): void {
     if (this.closed) return
-    this.written += b.length
-    if (this.used + b.length > this.buffer.length) {
+    this.written += bytes.length
+    if (this.used + bytes.length > this.buffer.length) {
       this.flush()
-      if (b.length > this.buffer.length) {
-        this.writeAll(b)
+      if (bytes.length > this.buffer.length) {
+        this.writeAll(bytes)
         return
       }
     }
-    this.buffer.set(b, this.used)
-    this.used += b.length
+    this.buffer.set(bytes, this.used)
+    this.used += bytes.length
   }
 
   /** Appends one byte. */
-  byte(b: number): void {
+  byte(bound: number): void {
     if (this.closed) return
     if (this.used >= this.buffer.length) this.flush()
-    this.buffer[this.used++] = b
+    this.buffer[this.used++] = bound
     this.written++
   }
 
   /** Appends a non-negative integer in decimal, without making a string. */
-  decimal(n: number): void {
-    if (n >= 10) this.decimal(Math.floor(n / 10))
-    this.byte(48 + (n % 10))
+  decimal(count: number): void {
+    if (count >= 10) this.decimal(Math.floor(count / 10))
+    this.byte(48 + (count % 10))
   }
 
   /** Appends `src[start, end)`, copying straight from a Buffer (no view per call). */
   range(src: Uint8Array, start: number, end: number): void {
-    const n = end - start
-    if (this.closed || n <= 0) return
-    if (!Buffer.isBuffer(src) || this.used + n > this.buffer.length) {
+    const difference = end - start
+    if (this.closed || difference <= 0) return
+    if (!Buffer.isBuffer(src) || this.used + difference > this.buffer.length) {
       this.bytes(src.subarray(start, end))
       return
     }
     src.copy(this.buffer, this.used, start, end)
-    this.used += n
-    this.written += n
+    this.used += difference
+    this.written += difference
   }
 
   /** Appends a string as UTF-8, writing ASCII directly into the buffer. */
-  text(s: string): void {
+  text(text: string): void {
     if (this.closed) return
-    const n = s.length
-    if (this.used + 3 * n > this.buffer.length) {
-      this.bytes(encoder.encode(s))
+    const count = text.length
+    if (this.used + 3 * count > this.buffer.length) {
+      this.bytes(encoder.encode(text))
       return
     }
-    const b = this.buffer
+    const buffer = this.buffer
     let at = this.used
-    for (let i = 0; i < n; i++) {
-      const c = s.charCodeAt(i)
-      if (c >= 0x80) {
-        at += encoder.encodeInto(s.slice(i), b.subarray(at)).written
+    for (let index = 0; index < count; index++) {
+      const code = text.charCodeAt(index)
+      if (code >= 0x80) {
+        at += encoder.encodeInto(text.slice(index), buffer.subarray(at)).written
         break
       }
-      b[at++] = c
+      buffer[at++] = code
     }
     this.written += at - this.used
     this.used = at
@@ -116,28 +116,28 @@ export class Output {
   /** In memory: everything written since the last call. */
   take(): Uint8Array<ArrayBuffer> {
     this.flush()
-    const total = this.chunks.reduce((n, c) => n + c.length, 0)
+    const total = this.chunks.reduce((result, chunk) => result + chunk.length, 0)
     const out = new Uint8Array(total)
     let at = 0
-    for (const c of this.chunks) {
-      out.set(c, at)
-      at += c.length
+    for (const chunk of this.chunks) {
+      out.set(chunk, at)
+      at += chunk.length
     }
     this.chunks.length = 0
     return out
   }
 
-  private writeAll(b: Uint8Array): void {
+  private writeAll(bytes: Uint8Array): void {
     if (this.fd < 0) {
-      this.chunks.push(b.slice())
+      this.chunks.push(bytes.slice())
       return
     }
     let offset = 0
-    while (offset < b.length && !this.closed) {
+    while (offset < bytes.length && !this.closed) {
       try {
-        offset += Fs.writeSync(this.fd, b, offset, b.length - offset)
+        offset += Fs.writeSync(this.fd, bytes, offset, bytes.length - offset)
       } catch (error) {
-        const code = P.hasProperty(error, "code") ? error.code : undefined
+        const code = Predicate.hasProperty(error, "code") ? error.code : undefined
         if (code === "EAGAIN") continue
         if (code === "EPIPE") {
           this.closed = true

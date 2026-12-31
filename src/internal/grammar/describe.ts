@@ -1,7 +1,7 @@
 /** Turns the nodes of `internal/node.ts` into the public model of `Grammar`. */
-import * as Arr from "effect/Array"
+import * as Array from "effect/Array"
 import * as Option from "effect/Option"
-import * as P from "effect/Predicate"
+import * as Predicate from "effect/Predicate"
 import type { Description, Term, Token } from "../../Grammar.js"
 import type { Input } from "../../Input.js"
 import type { Node, NodeOf, ParserLike } from "../node.js"
@@ -24,30 +24,30 @@ const terminal = (token: Token): Term => ({ _tag: "Terminal", token })
 const special = (description: string): Term => terminal({ _tag: "Special", description })
 const any: Term = /*#__PURE__*/ terminal({ _tag: "Any" })
 
-const isEmpty = (t: Term): boolean => P.isTagged(t, "Seq") && Arr.isReadonlyArrayEmpty(t.terms)
-const isNever = (t: Term): boolean => P.isTagged(t, "Alt") && Arr.isReadonlyArrayEmpty(t.terms)
+const isEmpty = (term: Term): boolean => Predicate.isTagged(term, "Seq") && Array.isReadonlyArrayEmpty(term.terms)
+const isNever = (term: Term): boolean => Predicate.isTagged(term, "Alt") && Array.isReadonlyArrayEmpty(term.terms)
 
 const literal = (value: Input, caseless: boolean = false): Term =>
   isEmptyUnits(value) ? empty : terminal({ _tag: "Literal", value, caseless })
 
 const seq = (terms: ReadonlyArray<Term>): Term => {
-  const flat = terms.flatMap((t) => (P.isTagged(t, "Seq") ? t.terms : [t]))
+  const flat = terms.flatMap((term) => (Predicate.isTagged(term, "Seq") ? term.terms : [term]))
   return flat.length === 1 ? arrayAt(flat, 0) : { _tag: "Seq", terms: flat }
 }
 
 const optional = (term: Term): Term => {
   if (isNever(term)) return empty
-  if (P.isTagged(term, "Repeat") && term.min <= 1) return { ...term, min: 0 }
-  return isEmpty(term) || P.isTagged(term, "Optional") ? term : { _tag: "Optional", term }
+  if (Predicate.isTagged(term, "Repeat") && term.min <= 1) return { ...term, min: 0 }
+  return isEmpty(term) || Predicate.isTagged(term, "Optional") ? term : { _tag: "Optional", term }
 }
 
 /** A choice: an alternative that matches nothing makes the rest optional, and one repeated is given once. */
 const alt = (terms: ReadonlyArray<Term>): Term => {
-  const flat = Arr.dedupe(terms.flatMap((t) => (P.isTagged(t, "Alt") ? t.terms : [t])))
-  const rest = flat.filter((t) => !isEmpty(t))
+  const flat = Array.dedupe(terms.flatMap((term) => (Predicate.isTagged(term, "Alt") ? term.terms : [term])))
+  const rest = flat.filter((term) => !isEmpty(term))
   const choice: Term = rest.length === 1 ? arrayAt(rest, 0) : { _tag: "Alt", terms: rest }
   if (rest.length === flat.length) return choice
-  return Arr.isArrayEmpty(rest) ? empty : optional(choice)
+  return Array.isArrayEmpty(rest) ? empty : optional(choice)
 }
 
 const repeat = (term: Term, min: number, max: number, separator?: Term): Term => {
@@ -62,8 +62,10 @@ const repeat = (term: Term, min: number, max: number, separator?: Term): Term =>
 const many = (terms: ReadonlyArray<Term>): Term =>
   repeat(
     alt(
-      terms.map((t) =>
-        P.isTagged(t, "Repeat") && t.min <= 1 && t.max === Infinity && Option.isNone(t.separator) ? t.term : t
+      terms.map((term) =>
+        Predicate.isTagged(term, "Repeat") && term.min <= 1 && term.max === Infinity && Option.isNone(term.separator)
+          ? term.term
+          : term
       )
     ),
     0,
@@ -120,36 +122,36 @@ const returnsText = (node: Node): boolean => {
 const keyTerm = (selector: Node, keys: ReadonlyArray<string>): ((key: string) => Term) | undefined => {
   const byte = (key: string): Term => literal(new Uint8Array([Number(key)]))
   const areBytes = keys.every((key) => /^\d{1,3}$/.test(key) && Number(key) < 256)
-  if (P.isTagged(selector, "Fixed")) return selector.size === 1 && areBytes ? byte : undefined
+  if (Predicate.isTagged(selector, "Fixed")) return selector.size === 1 && areBytes ? byte : undefined
   if (!returnsText(selector)) return undefined
-  const single = P.isTagged(selector, "Any") || P.isTagged(selector, "OneOf")
-  if (!single || keys.some((key) => !/^\d$/.test(key) && Array.from(key).length === 1)) return literal
+  const single = Predicate.isTagged(selector, "Any") || Predicate.isTagged(selector, "OneOf")
+  if (!single || keys.some((key) => !/^\d$/.test(key) && globalThis.Array.from(key).length === 1)) return literal
   return areBytes && keys.some((key) => key.length > 1) ? byte : undefined
 }
 
 class Describer {
   constructor(private readonly rules: Rules) {}
 
-  /** What `p` matches: a reference, when it is one to a rule. */
-  term(p: ParserLike, label?: Label): Term {
-    const rule = this.rules.refer(p)
+  /** What `parserLike` matches: a reference, when it is one to a rule. */
+  term(parserLike: ParserLike, label?: Label): Term {
+    const rule = this.rules.refer(parserLike)
     if (rule !== undefined) return { _tag: "NonTerminal", name: rule.title }
-    return this.rules.isReference(p) ? opaque("a rule beyond the size limit") : this.inside(p, label)
+    return this.rules.isReference(parserLike) ? opaque("a rule beyond the size limit") : this.inside(parserLike, label)
   }
 
   private terms(parsers: ReadonlyArray<ParserLike>): ReadonlyArray<Term> {
-    return parsers.map((p) => this.term(p))
+    return parsers.map((parser) => this.term(parser))
   }
 
-  /** What `p` matches, by its own node. */
+  /** What `parserLike` matches, by its own node. */
   // One case for each kind of node, so that the type checker finds one left out
   // fallow-ignore-next-line complexity
-  inside(p: ParserLike, label?: Label): Term {
-    const node = nodeOf(p)
+  inside(parserLike: ParserLike, label?: Label): Term {
+    const node = nodeOf(parserLike)
     switch (node._tag) {
       case "Opaque":
         // The name of a rule says nothing more of what is in it
-        return opaque(label ?? (isNamed(p) ? undefined : labelOf(p)))
+        return opaque(label ?? (isNamed(parserLike) ? undefined : labelOf(parserLike)))
       case "Succeed":
       case "Sync":
       case "Location":
@@ -162,7 +164,7 @@ class Describer {
         return special("end of input")
       case "Suspend":
         // Unless it is named, only one that stands for itself isn't a reference
-        return isNamed(p) ? this.term(node.resolve()) : never
+        return isNamed(parserLike) ? this.term(node.resolve()) : never
       case "Any":
         return any
       case "Literal":
@@ -194,7 +196,7 @@ class Describer {
         ])
       case "Filter":
       case "FilterMap": {
-        const name = P.isTagged(node, "Filter") ? node.predicate.name : node.f.name
+        const name = Predicate.isTagged(node, "Filter") ? node.predicate.name : node.f.name
         const description = label ?? (name === "" ? undefined : name)
         return {
           _tag: "Restricted",
@@ -239,7 +241,7 @@ class Describer {
         return lookahead(this.term(node.self), true)
       case "Seq":
         // The label is that of the output kept: `expected` around `terminated(p, spaces)` is about `p`
-        return seq(node.parsers.map((child, i) => this.term(child, node.output === i ? label : undefined)))
+        return seq(node.parsers.map((child, index) => this.term(child, node.output === index ? label : undefined)))
       case "Struct":
       case "SeqWith":
         return seq(this.terms(node.parsers))
@@ -260,7 +262,7 @@ class Describer {
         return repeat(this.term(node.self), 1, Infinity, this.term(node.separator))
       case "Combinator":
         return node.operators === undefined
-          ? opaque(label ?? labelOf(p), this.terms(node.parsers))
+          ? opaque(label ?? labelOf(parserLike), this.terms(node.parsers))
           : this.expression(node.parsers, node.operators)
     }
   }
@@ -268,11 +270,11 @@ class Describer {
   private dispatch(node: NodeOf<"Dispatch">): Term {
     const { cases, otherwise } = node
     const selector = nodeOf(node.selector)
-    const isPeek = P.isTagged(selector, "Peek")
+    const isPeek = Predicate.isTagged(selector, "Peek")
     const selected = isPeek ? empty : this.term(node.selector)
     if (cases === undefined) return seq([selected, opaque(undefined)])
     const keys = Reflect.ownKeys(cases)
-    const names = keys.filter(P.isString)
+    const names = keys.filter(Predicate.isString)
     const rest = otherwise === undefined ? [] : [otherwise]
     const read = isPeek || names.length < keys.length ? undefined : keyTerm(selector, names)
     if (read === undefined) {
@@ -280,7 +282,7 @@ class Describer {
     }
     return alt([
       ...names.map((key) => seq([read(key), this.term(recordAt(cases, key))])),
-      ...rest.map((p) => seq([selected, this.term(p)]))
+      ...rest.map((parserLike) => seq([selected, this.term(parserLike)]))
     ])
   }
 
@@ -291,7 +293,7 @@ class Describer {
     const some = (from: number, to?: number): ReadonlyArray<Term> => operators.slice(from, to)
     const applied = seq([many(some(0, count.prefix)), operand, many(some(count.prefix, infixAt))])
     const infix = some(infixAt)
-    return Arr.isReadonlyArrayEmpty(infix) ? applied : repeat(applied, 1, Infinity, alt(infix))
+    return Array.isReadonlyArrayEmpty(infix) ? applied : repeat(applied, 1, Infinity, alt(infix))
   }
 }
 

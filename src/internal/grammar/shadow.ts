@@ -8,7 +8,7 @@
  * isn't known about the later alternative may begin with anything, and what
  * isn't known about the earlier one may fail.
  */
-import * as Arr from "effect/Array"
+import * as Array from "effect/Array"
 import type { Input } from "../../Input.js"
 import type { Node, ParserLike } from "../node.js"
 import { nodeOf } from "../node.js"
@@ -62,7 +62,7 @@ const setUnit = (set: unknown, negate: boolean, isText: boolean): Unit => {
 /** `unit`, `min` to `max` times, as many as there are. */
 const run = (unit: Unit, min: number, max: number): ReadonlyArray<Start> => [
   {
-    units: Arr.makeBy(Math.min(min, maxUnits), () => unit).slice(0, min),
+    units: Array.makeBy(Math.min(min, maxUnits), () => unit).slice(0, min),
     ends: min === max && min <= maxUnits,
     sure: min <= maxUnits
   }
@@ -72,21 +72,23 @@ const literalStart = (value: Input, caseless: boolean): ReadonlyArray<Start> => 
   const codes = codesOf(value)
   const units =
     codes === undefined
-      ? Array.from<unknown, Unit>(value, (token) => ({ _tag: "Token", token }))
+      ? globalThis.Array.from<unknown, Unit>(value, (token) => ({ _tag: "Token", token }))
       : codes.map((code): Unit => {
           const other = caseless && ((code >= 65 && code <= 90) || (code >= 97 && code <= 122)) ? code ^ 32 : code
-          const ranges: Ranges = other === code ? [[code, code]] : [code & ~32, code | 32].map((c) => [c, c] as const)
+          const ranges: Ranges =
+            other === code ? [[code, code]] : [code & ~32, code | 32].map((amount) => [amount, amount] as const)
           return { _tag: "Ranges", ranges }
         })
   return [{ units: units.slice(0, maxUnits), ends: units.length <= maxUnits, sure: units.length <= maxUnits }]
 }
 
 const neverFails = (starts: ReadonlyArray<Start>): boolean =>
-  starts.some((s) => s.sure && Arr.isReadonlyArrayEmpty(s.units))
+  starts.some((start) => start.sure && Array.isReadonlyArrayEmpty(start.units))
 
-const unsure = (starts: ReadonlyArray<Start>): ReadonlyArray<Start> => starts.map((s) => ({ ...s, sure: false }))
+const unsure = (starts: ReadonlyArray<Start>): ReadonlyArray<Start> =>
+  starts.map((start) => ({ ...start, sure: false }))
 
-const open = (starts: ReadonlyArray<Start>): ReadonlyArray<Start> => starts.map((s) => ({ ...s, ends: false }))
+const open = (starts: ReadonlyArray<Start>): ReadonlyArray<Start> => starts.map((start) => ({ ...start, ends: false }))
 
 /** `first`, then `second`. */
 const then = (first: ReadonlyArray<Start>, second: ReadonlyArray<Start>): ReadonlyArray<Start> => {
@@ -95,14 +97,14 @@ const then = (first: ReadonlyArray<Start>, second: ReadonlyArray<Start>): Readon
   // may not be the one that `second` can follow
   const decided = first.length === 1
   const out: Array<Start> = []
-  for (const a of first) {
-    if (!a.ends || always) out.push({ units: a.units, ends: false, sure: a.sure && always })
-    if (!a.ends) continue
-    for (const b of second) {
+  for (const start of first) {
+    if (!start.ends || always) out.push({ units: start.units, ends: false, sure: start.sure && always })
+    if (!start.ends) continue
+    for (const other of second) {
       out.push({
-        units: [...a.units, ...b.units].slice(0, maxUnits),
-        ends: b.ends && a.units.length + b.units.length <= maxUnits,
-        sure: decided && a.sure && b.sure && a.units.length + b.units.length <= maxUnits
+        units: [...start.units, ...other.units].slice(0, maxUnits),
+        ends: other.ends && start.units.length + other.units.length <= maxUnits,
+        sure: decided && start.sure && other.sure && start.units.length + other.units.length <= maxUnits
       })
     }
     if (out.length > maxStarts) return anything
@@ -114,8 +116,8 @@ const then = (first: ReadonlyArray<Start>, second: ReadonlyArray<Start>): Readon
 class Starts {
   private readonly known = new Map<Node, ReadonlyArray<Start>>()
 
-  of(p: ParserLike): ReadonlyArray<Start> {
-    const node = nodeOf(p)
+  of(parserLike: ParserLike): ReadonlyArray<Start> {
+    const node = nodeOf(parserLike)
     let starts = this.known.get(node)
     if (starts === undefined) {
       // What a recursive parser finds of itself on the way
@@ -129,7 +131,7 @@ class Starts {
 
   private sequence(parsers: ReadonlyArray<ParserLike>): ReadonlyArray<Start> {
     // From the right, so that each is followed by all of what can still fail
-    return parsers.reduceRight((rest, p) => then(this.of(p), rest), nothing)
+    return parsers.reduceRight((rest, parser) => then(this.of(parser), rest), nothing)
   }
 
   // One case for each kind of node that says how it begins
@@ -205,7 +207,7 @@ class Starts {
       case "ZipWith":
         return this.sequence([node.self, node.that])
       case "Alt":
-        return node.parsers.flatMap((p) => this.of(p))
+        return node.parsers.flatMap((parser) => this.of(parser))
       case "FlatMap":
         return unsure(open(this.of(node.self)))
       case "Dispatch":
@@ -237,17 +239,20 @@ export interface Shadowed {
 /** The alternatives that an earlier one keeps from ever matching. */
 export const shadowed = (parsers: ReadonlyArray<ParserLike>): ReadonlyArray<Shadowed> => {
   const starts = new Starts()
-  const all = parsers.map((p) => starts.of(p))
+  const all = parsers.map((parser) => starts.of(parser))
   const out: Array<Shadowed> = []
   all.forEach((later, index) => {
     // An alternative that always fails (`Parser.reject`) isn't kept from anything
-    if (Arr.isReadonlyArrayEmpty(later)) return
+    if (Array.isReadonlyArrayEmpty(later)) return
     const by = all
       .slice(0, index)
       .findIndex((earlier) =>
-        later.every((l) =>
+        later.every((start) =>
           earlier.some(
-            (e) => e.sure && e.units.length <= l.units.length && e.units.every((u, i) => covers(u, arrayAt(l.units, i)))
+            (entry) =>
+              entry.sure &&
+              entry.units.length <= start.units.length &&
+              entry.units.every((unit, position) => covers(unit, arrayAt(start.units, position)))
           )
         )
       )

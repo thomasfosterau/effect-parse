@@ -2,7 +2,7 @@
  * Number conversions shared by the `Ascii` and `Text` parsers and the
  * compilers.
  */
-import * as P from "effect/Predicate"
+import * as Predicate from "effect/Predicate"
 import type { Input } from "../Input.js"
 import { Fail } from "../Input.js"
 import type { FromCharCodes } from "./text.js"
@@ -10,22 +10,22 @@ import { latin1 } from "./text.js"
 
 import { outOfBounds } from "./array.js"
 /** The text of an input slice: as is for a string, Latin-1 for bytes, joined for tokens. */
-export const toText = (s: Input): string =>
-  P.isString(s) ? s : s instanceof Uint8Array ? latin1.text(s, 0, s.length) : s.join("")
+export const toText = (input: Input): string =>
+  Predicate.isString(input) ? input : input instanceof Uint8Array ? latin1.text(input, 0, input.length) : input.join("")
 
 /** The value of the text matched by `Ascii.float` and `Text.float`. */
-export const toFloat = (s: Input): number => {
-  if (P.isString(s)) {
+export const toFloat = (input: Input): number => {
+  if (Predicate.isString(input)) {
     // Plain decimal notation (as opposed to `inf` or `nan`) ends in a digit or "."
-    const last = s.charCodeAt(s.length - 1)
-    if ((last >= 48 && last <= 57) || last === 46) return Number(s)
+    const last = input.charCodeAt(input.length - 1)
+    if ((last >= 48 && last <= 57) || last === 46) return Number(input)
   }
-  const t = toText(s).toLowerCase()
-  const negative = t.startsWith("-")
-  const body = t.startsWith("-") || t.startsWith("+") ? t.slice(1) : t
+  const lowerCase = toText(input).toLowerCase()
+  const negative = lowerCase.startsWith("-")
+  const body = lowerCase.startsWith("-") || lowerCase.startsWith("+") ? lowerCase.slice(1) : lowerCase
   if (body === "nan") return NaN
   if (body.startsWith("inf")) return negative ? -Infinity : Infinity
-  return Number(t)
+  return Number(lowerCase)
 }
 
 /**
@@ -36,13 +36,13 @@ export const toFloat = (s: Input): number => {
 export const floatTexts = /*#__PURE__*/ new WeakSet<object>()
 
 /** Adds a parser to {@link floatTexts}. */
-export const floatText = <P extends object>(p: P): P => {
-  floatTexts.add(p)
-  return p
+export const floatText = <P extends object>(value: P): P => {
+  floatTexts.add(value)
+  return value
 }
 
 /** The powers of ten that doubles represent exactly. */
-const exact = /*#__PURE__*/ Array.from({ length: 23 }, (_, i) => Number(`1e${i}`))
+const exact = /*#__PURE__*/ Array.from({ length: 23 }, (_, index) => Number(`1e${index}`))
 
 /**
  * Where the latest scan ended, when it succeeded, and the furthest offset it
@@ -51,23 +51,23 @@ const exact = /*#__PURE__*/ Array.from({ length: 23 }, (_, i) => Number(`1e${i}`
  */
 export const floatScan = { end: 0, read: 0 }
 
-const isDigit = (c: number): boolean => c >= 48 && c <= 57
+const isDigit = (code: number): boolean => code >= 48 && code <= 57
 
 // Exact products of doubles (Dekker), without allocating: `a * b` is
 // `productHi + productLo` exactly, barring overflow and underflow
 const Split = 134217729 // 2^27 + 1
 let productHi = 0
 let productLo = 0
-const twoProduct = (a: number, b: number): void => {
-  const p = a * b
-  let t = Split * a
-  const ah = t - (t - a)
-  const al = a - ah
-  t = Split * b
-  const bh = t - (t - b)
-  const bl = b - bh
-  productHi = p
-  productLo = ah * bh - p + ah * bl + al * bh + al * bl
+const twoProduct = (left: number, right: number): void => {
+  const firstProduct = left * right
+  let secondProduct = Split * left
+  const ah = secondProduct - (secondProduct - left)
+  const al = left - ah
+  secondProduct = Split * right
+  const bh = secondProduct - (secondProduct - right)
+  const bl = right - bh
+  productHi = firstProduct
+  productLo = ah * bh - firstProduct + ah * bl + al * bh + al * bl
 }
 
 /** 2^-96: a bound on the relative error of {@link decimal}'s 19-digit path. */
@@ -88,10 +88,11 @@ const Error19 = 1 / 2 ** 96
  * this is never the case for an exact tie, so ties go to `Number` too.
  */
 const decimal = (negative: boolean, high: number, low: number, lowDigits: number, e10: number): number | undefined => {
-  let v: number
+  let value: number
   if (lowDigits === 0) {
     if (e10 > 22 || e10 < -22) return undefined
-    v = e10 === 0 ? high : e10 > 0 ? high * (exact[e10] ?? outOfBounds(e10)) : high / (exact[-e10] ?? outOfBounds(-e10))
+    value =
+      e10 === 0 ? high : e10 > 0 ? high * (exact[e10] ?? outOfBounds(e10)) : high / (exact[-e10] ?? outOfBounds(-e10))
   } else {
     if (e10 > 22 || e10 < -22) return undefined
     // The digits: high * 10^lowDigits + low = wh + wl, exactly
@@ -101,21 +102,21 @@ const decimal = (negative: boolean, high: number, low: number, lowDigits: number
     let xh: number
     let xl: number
     if (e10 >= 0) {
-      const p = exact[e10] ?? outOfBounds(e10)
-      twoProduct(wh, p)
+      const exactEntry = exact[e10] ?? outOfBounds(e10)
+      twoProduct(wh, exactEntry)
       xh = productHi
-      xl = productLo + wl * p
+      xl = productLo + wl * exactEntry
     } else {
-      const p = exact[-e10] ?? outOfBounds(-e10)
-      xh = wh / p
-      twoProduct(xh, p)
-      xl = (wh - productHi - productLo + wl) / p
+      const exactEntry = exact[-e10] ?? outOfBounds(-e10)
+      xh = wh / exactEntry
+      twoProduct(xh, exactEntry)
+      xl = (wh - productHi - productLo + wl) / exactEntry
     }
-    v = xh + xl
+    value = xh + xl
     const error = (xh < 0 ? -xh : xh) * Error19
-    if (xh + (xl + error) !== v || xh + (xl - error) !== v) return undefined
+    if (xh + (xl + error) !== value || xh + (xl - error) !== value) return undefined
   }
-  return negative ? -v : v
+  return negative ? -value : value
 }
 
 /**
@@ -130,14 +131,14 @@ const decimal = (negative: boolean, high: number, low: number, lowDigits: number
  * are converted by {@link decimal}, the rest by `Number`, so the value is
  * always what `Number` gives for the text.
  */
-export const scanFloatString = (s: string, i: number, end: number): number | Fail | undefined => {
-  const start = i
-  let c = i < end ? s.charCodeAt(i) : -1
-  if (c === 45 || c === 43) {
-    c = i + 1 < end ? s.charCodeAt(i + 1) : -1
-    if (!isDigit(c) && c !== 46) return undefined
-    i++
-  } else if (!isDigit(c) && c !== 46) {
+export const scanFloatString = (text: string, index: number, end: number): number | Fail | undefined => {
+  const start = index
+  let code = index < end ? text.charCodeAt(index) : -1
+  if (code === 45 || code === 43) {
+    code = index + 1 < end ? text.charCodeAt(index + 1) : -1
+    if (!isDigit(code) && code !== 46) return undefined
+    index++
+  } else if (!isDigit(code) && code !== 46) {
     return undefined
   }
   // The first 15 significant digits, the next 4, how many there are in all,
@@ -146,151 +147,151 @@ export const scanFloatString = (s: string, i: number, end: number): number | Fai
   let low = 0
   let digits = 0
   let e10 = 0
-  if (c !== 46) {
+  if (code !== 46) {
     do {
       if (digits < 15) {
-        if (high !== 0 || c !== 48) {
-          high = high * 10 + (c - 48)
+        if (high !== 0 || code !== 48) {
+          high = high * 10 + (code - 48)
           digits++
         }
       } else {
-        if (digits < 19) low = low * 10 + (c - 48)
+        if (digits < 19) low = low * 10 + (code - 48)
         else e10++
         digits++
       }
-      c = ++i < end ? s.charCodeAt(i) : -1
-    } while (isDigit(c))
-    if (c === 46) c = ++i < end ? s.charCodeAt(i) : -1
+      code = ++index < end ? text.charCodeAt(index) : -1
+    } while (isDigit(code))
+    if (code === 46) code = ++index < end ? text.charCodeAt(index) : -1
   } else {
     // "." must be followed by a digit
-    c = ++i < end ? s.charCodeAt(i) : -1
-    if (!isDigit(c)) {
-      floatScan.read = i
+    code = ++index < end ? text.charCodeAt(index) : -1
+    if (!isDigit(code)) {
+      floatScan.read = index
       return Fail
     }
   }
-  while (isDigit(c)) {
+  while (isDigit(code)) {
     if (digits < 15) {
-      if (high !== 0 || c !== 48) {
-        high = high * 10 + (c - 48)
+      if (high !== 0 || code !== 48) {
+        high = high * 10 + (code - 48)
         digits++
       }
       e10--
     } else {
       if (digits < 19) {
-        low = low * 10 + (c - 48)
+        low = low * 10 + (code - 48)
         e10--
       }
       digits++
     }
-    c = ++i < end ? s.charCodeAt(i) : -1
+    code = ++index < end ? text.charCodeAt(index) : -1
   }
-  let read = i
-  if (c === 101 || c === 69) {
+  let read = index
+  if (code === 101 || code === 69) {
     // The exponent is optional: without digits, it is not consumed
-    let j = i + 1
-    c = j < end ? s.charCodeAt(j) : -1
-    const negative = c === 45
-    if (negative || c === 43) c = ++j < end ? s.charCodeAt(j) : -1
-    if (isDigit(c)) {
-      let e = 0
+    let sum = index + 1
+    code = sum < end ? text.charCodeAt(sum) : -1
+    const negative = code === 45
+    if (negative || code === 43) code = ++sum < end ? text.charCodeAt(sum) : -1
+    if (isDigit(code)) {
+      let exponent = 0
       do {
         // Past this, the number can only overflow or underflow
-        if (e < 1e6) e = e * 10 + (c - 48)
-        c = ++j < end ? s.charCodeAt(j) : -1
-      } while (isDigit(c))
-      e10 += negative ? -e : e
-      i = j
+        if (exponent < 1e6) exponent = exponent * 10 + (code - 48)
+        code = ++sum < end ? text.charCodeAt(sum) : -1
+      } while (isDigit(code))
+      e10 += negative ? -exponent : exponent
+      index = sum
     }
-    read = j
+    read = sum
   }
-  floatScan.end = i
+  floatScan.end = index
   floatScan.read = read
-  const negative = s.charCodeAt(start) === 45
+  const negative = text.charCodeAt(start) === 45
   if (high === 0) return negative ? -0 : 0
-  const v = digits > 19 ? undefined : decimal(negative, high, low, digits > 15 ? digits - 15 : 0, e10)
-  return v === undefined ? Number(s.slice(start, i)) : v
+  const currentUndefined = digits > 19 ? undefined : decimal(negative, high, low, digits > 15 ? digits - 15 : 0, e10)
+  return currentUndefined === undefined ? Number(text.slice(start, index)) : currentUndefined
 }
 
 /** {@link scanFloatString} on bytes, or the units of an ASCII compatible encoding. */
-export const scanFloatBytes = (b: Uint8Array, i: number, end: number): number | Fail | undefined => {
-  const start = i
-  let c = i < end ? (b[i] ?? outOfBounds(i)) : -1
-  if (c === 45 || c === 43) {
-    c = i + 1 < end ? (b[i + 1] ?? outOfBounds(i + 1)) : -1
-    if (!isDigit(c) && c !== 46) return undefined
-    i++
-  } else if (!isDigit(c) && c !== 46) {
+export const scanFloatBytes = (bytes: Uint8Array, index: number, end: number): number | Fail | undefined => {
+  const start = index
+  let code = index < end ? (bytes[index] ?? outOfBounds(index)) : -1
+  if (code === 45 || code === 43) {
+    code = index + 1 < end ? (bytes[index + 1] ?? outOfBounds(index + 1)) : -1
+    if (!isDigit(code) && code !== 46) return undefined
+    index++
+  } else if (!isDigit(code) && code !== 46) {
     return undefined
   }
   let high = 0
   let low = 0
   let digits = 0
   let e10 = 0
-  if (c !== 46) {
+  if (code !== 46) {
     do {
       if (digits < 15) {
-        if (high !== 0 || c !== 48) {
-          high = high * 10 + (c - 48)
+        if (high !== 0 || code !== 48) {
+          high = high * 10 + (code - 48)
           digits++
         }
       } else {
-        if (digits < 19) low = low * 10 + (c - 48)
+        if (digits < 19) low = low * 10 + (code - 48)
         else e10++
         digits++
       }
-      c = ++i < end ? (b[i] ?? outOfBounds(i)) : -1
-    } while (isDigit(c))
-    if (c === 46) c = ++i < end ? (b[i] ?? outOfBounds(i)) : -1
+      code = ++index < end ? (bytes[index] ?? outOfBounds(index)) : -1
+    } while (isDigit(code))
+    if (code === 46) code = ++index < end ? (bytes[index] ?? outOfBounds(index)) : -1
   } else {
-    c = ++i < end ? (b[i] ?? outOfBounds(i)) : -1
-    if (!isDigit(c)) {
-      floatScan.read = i
+    code = ++index < end ? (bytes[index] ?? outOfBounds(index)) : -1
+    if (!isDigit(code)) {
+      floatScan.read = index
       return Fail
     }
   }
-  while (isDigit(c)) {
+  while (isDigit(code)) {
     if (digits < 15) {
-      if (high !== 0 || c !== 48) {
-        high = high * 10 + (c - 48)
+      if (high !== 0 || code !== 48) {
+        high = high * 10 + (code - 48)
         digits++
       }
       e10--
     } else {
       if (digits < 19) {
-        low = low * 10 + (c - 48)
+        low = low * 10 + (code - 48)
         e10--
       }
       digits++
     }
-    c = ++i < end ? (b[i] ?? outOfBounds(i)) : -1
+    code = ++index < end ? (bytes[index] ?? outOfBounds(index)) : -1
   }
-  let read = i
-  if (c === 101 || c === 69) {
-    let j = i + 1
-    c = j < end ? (b[j] ?? outOfBounds(j)) : -1
-    const negative = c === 45
-    if (negative || c === 43) c = ++j < end ? (b[j] ?? outOfBounds(j)) : -1
-    if (isDigit(c)) {
-      let e = 0
+  let read = index
+  if (code === 101 || code === 69) {
+    let sum = index + 1
+    code = sum < end ? (bytes[sum] ?? outOfBounds(sum)) : -1
+    const negative = code === 45
+    if (negative || code === 43) code = ++sum < end ? (bytes[sum] ?? outOfBounds(sum)) : -1
+    if (isDigit(code)) {
+      let exponent = 0
       do {
-        if (e < 1e6) e = e * 10 + (c - 48)
-        c = ++j < end ? (b[j] ?? outOfBounds(j)) : -1
-      } while (isDigit(c))
-      e10 += negative ? -e : e
-      i = j
+        if (exponent < 1e6) exponent = exponent * 10 + (code - 48)
+        code = ++sum < end ? (bytes[sum] ?? outOfBounds(sum)) : -1
+      } while (isDigit(code))
+      e10 += negative ? -exponent : exponent
+      index = sum
     }
-    read = j
+    read = sum
   }
-  floatScan.end = i
+  floatScan.end = index
   floatScan.read = read
-  const negative = (b[start] ?? outOfBounds(start)) === 45
+  const negative = (bytes[start] ?? outOfBounds(start)) === 45
   if (high === 0) return negative ? -0 : 0
-  const v = digits > 19 ? undefined : decimal(negative, high, low, digits > 15 ? digits - 15 : 0, e10)
-  return v === undefined ? Number(asciiText(b, start, i)) : v
+  const currentUndefined = digits > 19 ? undefined : decimal(negative, high, low, digits > 15 ? digits - 15 : 0, e10)
+  return currentUndefined === undefined ? Number(asciiText(bytes, start, index)) : currentUndefined
 }
 
 /** The text of ASCII bytes. */
-const asciiText = (b: Uint8Array, start: number, end: number): string =>
+const asciiText = (bytes: Uint8Array, start: number, end: number): string =>
   // SAFETY: `apply` takes any array-like argument list, so each byte of the view is passed as a char code
-  (String.fromCharCode as FromCharCodes).apply(null, b.subarray(start, end))
+  (String.fromCharCode as FromCharCodes).apply(null, bytes.subarray(start, end))

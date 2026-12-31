@@ -23,9 +23,9 @@ const track = (name: string, make: () => Promise<() => void>): void => {
 }
 
 /** Compiles its own copy of a parser, since compilation is per parser. */
-const compile = <P extends Parser.Parser.Any>(p: P, backend: "interpreted" | "jit" | "wasm"): P => {
+const compile = <P extends Parser.Parser.Any>(value: P, backend: "interpreted" | "jit" | "wasm"): P => {
   // SAFETY: `named` returns a copy of `p`, so the same parser type
-  const own = Parser.named(p, "tracked") as P
+  const own = Parser.named(value, "tracked") as P
   if (backend !== "interpreted") Compiler[backend](own)
   return own
 }
@@ -45,16 +45,16 @@ for (const { batch, count, size } of documents) {
   for (const backend of ["interpreted", "jit", "wasm"] as const) {
     track(`JSON ${size}, string / ${backend}`, async () => {
       const { json } = await import("../examples/json.ts")
-      const p = compile(json, backend)
+      const parser = compile(json, backend)
       return () => {
-        for (let i = 0; i < batch; i++) Parser.parseSync(p, texts[i & 1])
+        for (let index = 0; index < batch; index++) Parser.parseSync(parser, texts[index & 1])
       }
     })
     track(`JSON ${size}, UTF-8 / ${backend}`, async () => {
       const { jsonGrammar } = await import("../examples/json-fast.ts")
-      const p = compile(jsonGrammar(Text.utf8), backend)
+      const parser = compile(jsonGrammar(Text.utf8), backend)
       return () => {
-        for (let i = 0; i < batch; i++) Parser.parseSync(p, bytes)
+        for (let index = 0; index < batch; index++) Parser.parseSync(parser, bytes)
       }
     })
   }
@@ -62,12 +62,12 @@ for (const { batch, count, size } of documents) {
 
 // ---- drivers: many small runs ------------------------------------------------
 
-/** Runs `p` from the end of its last match until the input ends, or fails if it stops matching. */
-const lex = (p: Parser.Parser<any, any>, source: string) => {
+/** Runs `parser` from the end of its last match until the input ends, or fails if it stops matching. */
+const lex = (parser: Parser.Parser<any, any>, source: string) => {
   const state = new Input.State(source)
   return () => {
     for (let pos = 0; pos < state.end; pos = state.pos) {
-      if (Parser.run(p, state.reset(pos)) === Input.Fail) throw new Error(`no token at ${pos}`)
+      if (Parser.run(parser, state.reset(pos)) === Input.Fail) throw new Error(`no token at ${pos}`)
     }
   }
 }
@@ -86,21 +86,23 @@ const row = () =>
     ),
     Token.literal("\n")
   )
-const csv = Array.from({ length: 4000 }, (_, i) => `${i},"name ${i}",${i * 3.5},x${i % 7}\n`).join("")
+const csv = Array.from({ length: 4000 }, (_, index) => `${index},"name ${index}",${index * 3.5},x${index % 7}\n`).join(
+  ""
+)
 const link = () => Parser.delimited(Token.literal("[["), Token.takeTill("]|\n", { min: 1 }), Token.literal("]]"))
 const wiki = "text with [[a link]] and [single] brackets, [[broken link\n more words ".repeat(2000)
 
-const chunksOf = (s: string, size: number): ReadonlyArray<string> =>
-  Array.from({ length: Math.ceil(s.length / size) }, (_, i) => s.slice(i * size, (i + 1) * size))
+const chunksOf = (text: string, size: number): ReadonlyArray<string> =>
+  Array.from({ length: Math.ceil(text.length / size) }, (_, index) => text.slice(index * size, (index + 1) * size))
 
 for (const backend of ["interpreted", "jit"] as const) {
   track(`lexer, one token per run / ${backend}`, async () => lex(compile(token(), backend), program))
   track(`scanner, most runs failing / ${backend}`, async () => {
-    const p = compile(link(), backend)
+    const parser = compile(link(), backend)
     const state = new Input.State(wiki)
     return () => {
       for (let pos = wiki.indexOf("["); pos >= 0;) {
-        const failed = Parser.run(p, state.reset(pos)) === Input.Fail
+        const failed = Parser.run(parser, state.reset(pos)) === Input.Fail
         pos = wiki.indexOf("[", failed ? pos + 1 : state.pos)
       }
     }
@@ -109,15 +111,15 @@ for (const backend of ["interpreted", "jit"] as const) {
   // ---- streams ---------------------------------------------------------------
 
   track(`stream parseMany, 4 KB chunks / ${backend}`, async () => {
-    const p = compile(row(), backend)
+    const parser = compile(row(), backend)
     const chunks = chunksOf(csv, 4096)
-    return () => Effect.runSync(Stream.fromIterable(chunks).pipe(ParserStream.parseMany(p), Stream.runDrain))
+    return () => Effect.runSync(Stream.fromIterable(chunks).pipe(ParserStream.parseMany(parser), Stream.runDrain))
   })
   track(`stream parseAll, 4 KB chunks / ${backend}`, async () => {
     const { json } = await import("../examples/json.ts")
-    const p = compile(json, backend)
+    const parser = compile(json, backend)
     const chunks = chunksOf(JSON.stringify(records(400), null, 2), 4096)
-    return () => Effect.runSync(Stream.fromIterable(chunks).pipe(ParserStream.parseAll(p)))
+    return () => Effect.runSync(Stream.fromIterable(chunks).pipe(ParserStream.parseAll(parser)))
   })
 }
 

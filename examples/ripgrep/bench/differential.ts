@@ -6,7 +6,7 @@
  */
 import * as ChildProcess from "node:child_process"
 import * as Path from "node:path"
-import * as Arr from "effect/Array"
+import * as Array from "effect/Array"
 import * as Order from "effect/Order"
 
 /**
@@ -41,7 +41,7 @@ const run = (
   env: Record<string, string> = {},
   input?: string
 ): Run => {
-  const r = ChildProcess.spawnSync(command, args, {
+  const spawnSyncResult = ChildProcess.spawnSync(command, args, {
     cwd,
     encoding: "utf8",
     env: { ...process.env, RIPGREP_CONFIG_PATH: "", ...env },
@@ -49,7 +49,7 @@ const run = (
     stdio: input === undefined ? ["ignore", "pipe", "pipe"] : ["pipe", "pipe", "pipe"],
     maxBuffer: 1 << 30
   })
-  return { stdout: r.stdout, stderr: r.stderr, status: r.status }
+  return { stdout: spawnSyncResult.stdout, stderr: spawnSyncResult.stderr, status: spawnSyncResult.status }
 }
 
 /**
@@ -67,8 +67,8 @@ export const rg = (args: ReadonlyArray<string>, cwd: string, env: Record<string,
  * @since 0.0.0
  */
 export const hasRipgrep = (): boolean => {
-  const r = ChildProcess.spawnSync("rg", ["--version"], { encoding: "utf8" })
-  return r.status === 0 && r.stdout.startsWith("ripgrep 14.1.")
+  const spawnSyncResult = ChildProcess.spawnSync("rg", ["--version"], { encoding: "utf8" })
+  return spawnSyncResult.status === 0 && spawnSyncResult.stdout.startsWith("ripgrep 14.1.")
 }
 
 /**
@@ -86,4 +86,4 @@ export const normalizeTimings = (out: string): string =>
  *
  * @since 0.0.0
  */
-export const sortLines = (out: string): string => Arr.sort(out.split("\n"), Order.String).join("\n")
+export const sortLines = (out: string): string => Array.sort(out.split("\n"), Order.String).join("\n")

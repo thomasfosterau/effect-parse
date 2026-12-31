@@ -1,6 +1,6 @@
-import * as Arr from "effect/Array"
-import * as P from "effect/Predicate"
-import * as Str from "effect/String"
+import * as Array from "effect/Array"
+import * as Predicate from "effect/Predicate"
+import * as String from "effect/String"
 import type { Encoding } from "../Encoding.js"
 import type { Fail, State } from "../Input.js"
 
@@ -31,11 +31,11 @@ const FastLimit: unique symbol = /*#__PURE__*/ Symbol.for("effect-parse/Encoding
  * tokens).
  */
 export const isEmptyUnits = (units: string | Uint8Array | ReadonlyArray<unknown>): boolean =>
-  P.isString(units)
-    ? Str.isEmpty(units)
+  Predicate.isString(units)
+    ? String.isEmpty(units)
     : units instanceof Uint8Array
       ? units.byteLength === 0
-      : Arr.isReadonlyArrayEmpty(units)
+      : Array.isReadonlyArrayEmpty(units)
 
 /** @internal */
 export const fastLimit = (enc: Encoding<any>): number =>
@@ -52,26 +52,32 @@ export interface FromCharCodes {
   readonly apply: (thisArg: null, codes: ArrayLike<number>) => string
 }
 
-const asciiChars: ReadonlyArray<string> = /*#__PURE__*/ Array.from({ length: 128 }, (_, i) => String.fromCharCode(i))
+const asciiChars: ReadonlyArray<string> = /*#__PURE__*/ globalThis.Array.from({ length: 128 }, (_, index) =>
+  globalThis.String.fromCharCode(index)
+)
 
 /**
  * The code point that starts `s`: for a string known to hold one, such as
  * one element of `Array.from(string)`. On an empty string it is `NaN`, which,
  * like the `undefined` of `codePointAt(0)`, matches no code point.
  */
-export const firstCodePoint = (s: string): number => s.codePointAt(0) ?? Number.NaN
+export const firstCodePoint = (text: string): number => text.codePointAt(0) ?? Number.NaN
 
 /** `String.fromCodePoint`, with the ASCII characters cached. */
 export const charOf = (cp: number): string =>
-  cp < 128 ? (asciiChars[cp] ?? outOfBounds(cp)) : cp < 0x10000 ? String.fromCharCode(cp) : String.fromCodePoint(cp)
+  cp < 128
+    ? (asciiChars[cp] ?? outOfBounds(cp))
+    : cp < 0x10000
+      ? globalThis.String.fromCharCode(cp)
+      : globalThis.String.fromCodePoint(cp)
 
-const decodeString = (s: string, i: number, end: number): number => {
-  const c = s.charCodeAt(i)
-  if ((c & 0xf800) !== 0xd800) return c
-  if (c <= 0xdbff) {
-    if (i + 1 >= end) return Truncated
-    const d = s.charCodeAt(i + 1)
-    if ((d & 0xfc00) === 0xdc00) return ((c - 0xd800) << 10) + (d - 0xdc00) + 0x10000
+const decodeString = (text: string, index: number, end: number): number => {
+  const code = text.charCodeAt(index)
+  if ((code & 0xf800) !== 0xd800) return code
+  if (code <= 0xdbff) {
+    if (index + 1 >= end) return Truncated
+    const delta = text.charCodeAt(index + 1)
+    if ((delta & 0xfc00) === 0xdc00) return ((code - 0xd800) << 10) + (delta - 0xdc00) + 0x10000
   }
   return Invalid
 }
@@ -88,102 +94,123 @@ export const string: Encoding<string> = {
   decode: decodeString,
   width: (cp) => (cp > 0xffff ? 2 : 1),
   encode: (text) => text,
-  text: (s, start, end) => s.slice(start, end),
+  text: (text, start, end) => text.slice(start, end),
   [FastLimit]: 0xd800
 } as Encoding<string>
 
-const decodeUtf8 = (b: Uint8Array, i: number, end: number): number => {
-  const c = b[i] ?? outOfBounds(i)
-  if (c < 0x80) return c
-  if (c < 0xc2) return Invalid
-  if (c < 0xe0) {
-    if (i + 1 >= end) return Truncated
-    const d = b[i + 1] ?? outOfBounds(i + 1)
-    return (d & 0xc0) === 0x80 ? ((c & 0x1f) << 6) | (d & 0x3f) : Invalid
+const decodeUtf8 = (bytes: Uint8Array, index: number, end: number): number => {
+  const code = bytes[index] ?? outOfBounds(index)
+  if (code < 0x80) return code
+  if (code < 0xc2) return Invalid
+  if (code < 0xe0) {
+    if (index + 1 >= end) return Truncated
+    const delta = bytes[index + 1] ?? outOfBounds(index + 1)
+    return (delta & 0xc0) === 0x80 ? ((code & 0x1f) << 6) | (delta & 0x3f) : Invalid
   }
-  if (c < 0xf0) {
-    if (i + 1 >= end) return Truncated
-    const d = b[i + 1] ?? outOfBounds(i + 1)
+  if (code < 0xf0) {
+    if (index + 1 >= end) return Truncated
+    const delta = bytes[index + 1] ?? outOfBounds(index + 1)
     // Reject overlong encodings (E0 80..9F) and surrogates (ED A0..BF)
-    if (c === 0xe0 ? d < 0xa0 || d > 0xbf : c === 0xed ? d < 0x80 || d > 0x9f : (d & 0xc0) !== 0x80) return Invalid
-    if (i + 2 >= end) return Truncated
-    const e = b[i + 2] ?? outOfBounds(i + 2)
-    return (e & 0xc0) === 0x80 ? ((c & 0x0f) << 12) | ((d & 0x3f) << 6) | (e & 0x3f) : Invalid
+    if (
+      code === 0xe0
+        ? delta < 0xa0 || delta > 0xbf
+        : code === 0xed
+          ? delta < 0x80 || delta > 0x9f
+          : (delta & 0xc0) !== 0x80
+    )
+      return Invalid
+    if (index + 2 >= end) return Truncated
+    const byte = bytes[index + 2] ?? outOfBounds(index + 2)
+    return (byte & 0xc0) === 0x80 ? ((code & 0x0f) << 12) | ((delta & 0x3f) << 6) | (byte & 0x3f) : Invalid
   }
-  if (c < 0xf5) {
-    if (i + 1 >= end) return Truncated
-    const d = b[i + 1] ?? outOfBounds(i + 1)
+  if (code < 0xf5) {
+    if (index + 1 >= end) return Truncated
+    const delta = bytes[index + 1] ?? outOfBounds(index + 1)
     // Reject overlong encodings (F0 80..8F) and code points above U+10FFFF (F4 90..BF)
-    if (c === 0xf0 ? d < 0x90 || d > 0xbf : c === 0xf4 ? d < 0x80 || d > 0x8f : (d & 0xc0) !== 0x80) return Invalid
-    if (i + 2 >= end) return Truncated
-    const e = b[i + 2] ?? outOfBounds(i + 2)
-    if ((e & 0xc0) !== 0x80) return Invalid
-    if (i + 3 >= end) return Truncated
-    const f = b[i + 3] ?? outOfBounds(i + 3)
-    return (f & 0xc0) === 0x80 ? ((c & 0x07) << 18) | ((d & 0x3f) << 12) | ((e & 0x3f) << 6) | (f & 0x3f) : Invalid
+    if (
+      code === 0xf0
+        ? delta < 0x90 || delta > 0xbf
+        : code === 0xf4
+          ? delta < 0x80 || delta > 0x8f
+          : (delta & 0xc0) !== 0x80
+    )
+      return Invalid
+    if (index + 2 >= end) return Truncated
+    const firstByte = bytes[index + 2] ?? outOfBounds(index + 2)
+    if ((firstByte & 0xc0) !== 0x80) return Invalid
+    if (index + 3 >= end) return Truncated
+    const secondByte = bytes[index + 3] ?? outOfBounds(index + 3)
+    return (secondByte & 0xc0) === 0x80
+      ? ((code & 0x07) << 18) | ((delta & 0x3f) << 12) | ((firstByte & 0x3f) << 6) | (secondByte & 0x3f)
+      : Invalid
   }
   return Invalid
 }
 
-const fromCharCode = String.fromCharCode
+const fromCharCode = globalThis.String.fromCharCode
 
 /** How many of the (up to eight) bytes from `i` are ASCII; at least one, as `b[i]` is. */
-const asciiPrefix = (b: Uint8Array, i: number, end: number): number => {
-  const n = end - i < 8 ? end - i : 8
-  let k = 1
-  while (k < n && (b[i + k] ?? outOfBounds(i + k)) < 0x80) k++
-  return k
+const asciiPrefix = (bytes: Uint8Array, index: number, end: number): number => {
+  const difference = end - index < 8 ? end - index : 8
+  let position = 1
+  while (position < difference && (bytes[index + position] ?? outOfBounds(index + position)) < 0x80) position++
+  return position
 }
 
-/** The `n` (1 to 8) ASCII bytes from `i`, as a string. */
-const asciiText = (b: Uint8Array, i: number, n: number): string => {
-  if (n === 8)
+/** The `count` (1 to 8) ASCII bytes from `index`, as a string. */
+const asciiText = (bytes: Uint8Array, index: number, count: number): string => {
+  if (count === 8)
     return fromCharCode(
-      b[i] ?? outOfBounds(i),
-      b[i + 1] ?? outOfBounds(i + 1),
-      b[i + 2] ?? outOfBounds(i + 2),
-      b[i + 3] ?? outOfBounds(i + 3),
-      b[i + 4] ?? outOfBounds(i + 4),
-      b[i + 5] ?? outOfBounds(i + 5),
-      b[i + 6] ?? outOfBounds(i + 6),
-      b[i + 7] ?? outOfBounds(i + 7)
+      bytes[index] ?? outOfBounds(index),
+      bytes[index + 1] ?? outOfBounds(index + 1),
+      bytes[index + 2] ?? outOfBounds(index + 2),
+      bytes[index + 3] ?? outOfBounds(index + 3),
+      bytes[index + 4] ?? outOfBounds(index + 4),
+      bytes[index + 5] ?? outOfBounds(index + 5),
+      bytes[index + 6] ?? outOfBounds(index + 6),
+      bytes[index + 7] ?? outOfBounds(index + 7)
     )
-  if (n === 1) return asciiChars[b[i] ?? outOfBounds(i)] ?? outOfBounds(b[i] ?? outOfBounds(i))
-  if (n === 2) return fromCharCode(b[i] ?? outOfBounds(i), b[i + 1] ?? outOfBounds(i + 1))
-  if (n === 3)
-    return fromCharCode(b[i] ?? outOfBounds(i), b[i + 1] ?? outOfBounds(i + 1), b[i + 2] ?? outOfBounds(i + 2))
-  if (n === 4)
+  if (count === 1)
+    return asciiChars[bytes[index] ?? outOfBounds(index)] ?? outOfBounds(bytes[index] ?? outOfBounds(index))
+  if (count === 2) return fromCharCode(bytes[index] ?? outOfBounds(index), bytes[index + 1] ?? outOfBounds(index + 1))
+  if (count === 3)
     return fromCharCode(
-      b[i] ?? outOfBounds(i),
-      b[i + 1] ?? outOfBounds(i + 1),
-      b[i + 2] ?? outOfBounds(i + 2),
-      b[i + 3] ?? outOfBounds(i + 3)
+      bytes[index] ?? outOfBounds(index),
+      bytes[index + 1] ?? outOfBounds(index + 1),
+      bytes[index + 2] ?? outOfBounds(index + 2)
     )
-  if (n === 5)
+  if (count === 4)
     return fromCharCode(
-      b[i] ?? outOfBounds(i),
-      b[i + 1] ?? outOfBounds(i + 1),
-      b[i + 2] ?? outOfBounds(i + 2),
-      b[i + 3] ?? outOfBounds(i + 3),
-      b[i + 4] ?? outOfBounds(i + 4)
+      bytes[index] ?? outOfBounds(index),
+      bytes[index + 1] ?? outOfBounds(index + 1),
+      bytes[index + 2] ?? outOfBounds(index + 2),
+      bytes[index + 3] ?? outOfBounds(index + 3)
     )
-  if (n === 6)
+  if (count === 5)
     return fromCharCode(
-      b[i] ?? outOfBounds(i),
-      b[i + 1] ?? outOfBounds(i + 1),
-      b[i + 2] ?? outOfBounds(i + 2),
-      b[i + 3] ?? outOfBounds(i + 3),
-      b[i + 4] ?? outOfBounds(i + 4),
-      b[i + 5] ?? outOfBounds(i + 5)
+      bytes[index] ?? outOfBounds(index),
+      bytes[index + 1] ?? outOfBounds(index + 1),
+      bytes[index + 2] ?? outOfBounds(index + 2),
+      bytes[index + 3] ?? outOfBounds(index + 3),
+      bytes[index + 4] ?? outOfBounds(index + 4)
+    )
+  if (count === 6)
+    return fromCharCode(
+      bytes[index] ?? outOfBounds(index),
+      bytes[index + 1] ?? outOfBounds(index + 1),
+      bytes[index + 2] ?? outOfBounds(index + 2),
+      bytes[index + 3] ?? outOfBounds(index + 3),
+      bytes[index + 4] ?? outOfBounds(index + 4),
+      bytes[index + 5] ?? outOfBounds(index + 5)
     )
   return fromCharCode(
-    b[i] ?? outOfBounds(i),
-    b[i + 1] ?? outOfBounds(i + 1),
-    b[i + 2] ?? outOfBounds(i + 2),
-    b[i + 3] ?? outOfBounds(i + 3),
-    b[i + 4] ?? outOfBounds(i + 4),
-    b[i + 5] ?? outOfBounds(i + 5),
-    b[i + 6] ?? outOfBounds(i + 6)
+    bytes[index] ?? outOfBounds(index),
+    bytes[index + 1] ?? outOfBounds(index + 1),
+    bytes[index + 2] ?? outOfBounds(index + 2),
+    bytes[index + 3] ?? outOfBounds(index + 3),
+    bytes[index + 4] ?? outOfBounds(index + 4),
+    bytes[index + 5] ?? outOfBounds(index + 5),
+    bytes[index + 6] ?? outOfBounds(index + 6)
   )
 }
 
@@ -204,9 +231,9 @@ const utf8Decoder = /*#__PURE__*/ new TextDecoder("utf-8", { ignoreBOM: true })
  * Decodes `b[start, end)`. Some platforms' `TextDecoder` rejects views of a
  * `SharedArrayBuffer`, so those are copied first.
  */
-const decodeRange = (decoder: TextDecoder, b: Uint8Array, start: number, end: number): string => {
-  const view = b.subarray(start, end)
-  return decoder.decode(b.buffer instanceof ArrayBuffer ? view : view.slice())
+const decodeRange = (decoder: TextDecoder, bytes: Uint8Array, start: number, end: number): string => {
+  const view = bytes.subarray(start, end)
+  return decoder.decode(bytes.buffer instanceof ArrayBuffer ? view : view.slice())
 }
 const utf8Encoder = /*#__PURE__*/ new TextEncoder()
 
@@ -228,27 +255,27 @@ const RunWindow = 16384
  * run, decoded once and kept on the state; short strings, and those the run
  * doesn't cover, are decoded as `utf8.text` decodes them.
  */
-export const utf8Text = (s: State<any>, start: number, end: number): string => {
+export const utf8Text = (state: State<any>, start: number, end: number): string => {
   // SAFETY: called only by `Text.utf8` parsers, whose input is bytes
-  const b = s.input as Uint8Array
+  const input = state.input as Uint8Array
   // `textIn` and the JIT check this themselves before calling
-  if (end - start <= ShortText) return utf8.text(b, start, end)
-  const run = s.asciiRun
+  if (end - start <= ShortText) return utf8.text(input, start, end)
+  const run = state.asciiRun
   if (run !== undefined && start >= run.start && end <= run.end)
     return run.text.slice(start - run.start, end - run.start)
-  let e = start
-  const limit = Math.min(s.end, end + RunWindow)
-  while (e < limit && (b[e] ?? outOfBounds(e)) < 0x80) e++
+  let currentStart = start
+  const limit = Math.min(state.end, end + RunWindow)
+  while (currentStart < limit && (input[currentStart] ?? outOfBounds(currentStart)) < 0x80) currentStart++
   // Only worth it when the run holds more than this string
-  if (e < end || e - start < 4 * (end - start)) return decodeRange(utf8Decoder, b, start, end)
-  const text = decodeRange(utf8Decoder, b, start, e)
-  s.asciiRun = { start, end: e, text }
+  if (currentStart < end || currentStart - start < 4 * (end - start)) return decodeRange(utf8Decoder, input, start, end)
+  const text = decodeRange(utf8Decoder, input, start, currentStart)
+  state.asciiRun = { start, end: currentStart, text }
   return text.slice(0, end - start)
 }
 
 /** Decodes `[start, end)` of a state's input in `enc`, through {@link utf8Text} for UTF-8. */
-export const textIn = (enc: Encoding<any>, s: State<any>, start: number, end: number): string =>
-  enc === utf8 && end - start > ShortText ? utf8Text(s, start, end) : enc.text(s.input, start, end)
+export const textIn = (enc: Encoding<any>, state: State<any>, start: number, end: number): string =>
+  enc === utf8 && end - start > ShortText ? utf8Text(state, start, end) : enc.text(state.input, start, end)
 
 /** UTF-8 bytes. */
 // SAFETY: an `Encoding` with the internal `FastLimit` key, which its type doesn't declare
@@ -259,21 +286,21 @@ export const utf8: Encoding<Uint8Array> = {
   decode: decodeUtf8,
   width: (cp) => (cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4),
   encode: (text) => utf8Encoder.encode(text),
-  text: (b, start, end) => {
-    if (end - start > ShortText) return decodeRange(utf8Decoder, b, start, end)
+  text: (bytes, start, end) => {
+    if (end - start > ShortText) return decodeRange(utf8Decoder, bytes, start, end)
     let out = ""
-    for (let i = start; i < end;) {
-      const c = b[i] ?? outOfBounds(i)
-      if (c < 0x80) {
+    for (let index = start; index < end;) {
+      const code = bytes[index] ?? outOfBounds(index)
+      if (code < 0x80) {
         // Up to eight ASCII bytes in one call: a string a character at a
         // time costs about 8 ns a character, eight in one call about 20 ns
-        const n = asciiPrefix(b, i, end)
-        out += asciiText(b, i, n)
-        i += n
+        const count = asciiPrefix(bytes, index, end)
+        out += asciiText(bytes, index, count)
+        index += count
       } else {
-        const cp = decodeUtf8(b, i, end)
-        out += cp < 0x10000 ? String.fromCharCode(cp) : String.fromCodePoint(cp)
-        i += cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4
+        const cp = decodeUtf8(bytes, index, end)
+        out += cp < 0x10000 ? globalThis.String.fromCharCode(cp) : globalThis.String.fromCodePoint(cp)
+        index += cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4
       }
     }
     return out
@@ -292,35 +319,42 @@ const makeUtf16 = (littleEndian: boolean): Encoding<Uint8Array> => {
     name: littleEndian ? "UTF-16LE" : "UTF-16BE",
     unit: 2,
     asciiCompatible: false,
-    decode: (b, i, end) => {
-      if (i + 1 >= end) return Truncated
-      const c = (b[i + lo] ?? outOfBounds(i + lo)) | ((b[i + hi] ?? outOfBounds(i + hi)) << 8)
-      if ((c & 0xf800) !== 0xd800) return c
-      if (c > 0xdbff) return Invalid
-      if (i + 3 >= end) return Truncated
-      const d = (b[i + 2 + lo] ?? outOfBounds(i + 2 + lo)) | ((b[i + 2 + hi] ?? outOfBounds(i + 2 + hi)) << 8)
-      return (d & 0xfc00) === 0xdc00 ? ((c - 0xd800) << 10) + (d - 0xdc00) + 0x10000 : Invalid
+    decode: (bytes, index, end) => {
+      if (index + 1 >= end) return Truncated
+      const firstCombined =
+        (bytes[index + lo] ?? outOfBounds(index + lo)) | ((bytes[index + hi] ?? outOfBounds(index + hi)) << 8)
+      if ((firstCombined & 0xf800) !== 0xd800) return firstCombined
+      if (firstCombined > 0xdbff) return Invalid
+      if (index + 3 >= end) return Truncated
+      const secondCombined =
+        (bytes[index + 2 + lo] ?? outOfBounds(index + 2 + lo)) |
+        ((bytes[index + 2 + hi] ?? outOfBounds(index + 2 + hi)) << 8)
+      return (secondCombined & 0xfc00) === 0xdc00
+        ? ((firstCombined - 0xd800) << 10) + (secondCombined - 0xdc00) + 0x10000
+        : Invalid
     },
     width: (cp) => (cp > 0xffff ? 4 : 2),
     encode: (text) => {
       const out = new Uint8Array(text.length * 2)
-      for (let i = 0; i < text.length; i++) {
-        const c = text.charCodeAt(i)
-        out[2 * i + lo] = c & 0xff
-        out[2 * i + hi] = c >> 8
+      for (let index = 0; index < text.length; index++) {
+        const code = text.charCodeAt(index)
+        out[2 * index + lo] = code & 0xff
+        out[2 * index + hi] = code >> 8
       }
       return out
     },
-    text: (b, start, end) => {
+    text: (bytes, start, end) => {
       if (end - start <= ShortUtf16) {
         // The range is well formed, so surrogate pairs can be copied unit by unit
         let out = ""
-        for (let i = start; i < end; i += 2)
-          out += String.fromCharCode((b[i + lo] ?? outOfBounds(i + lo)) | ((b[i + hi] ?? outOfBounds(i + hi)) << 8))
+        for (let index = start; index < end; index += 2)
+          out += globalThis.String.fromCharCode(
+            (bytes[index + lo] ?? outOfBounds(index + lo)) | ((bytes[index + hi] ?? outOfBounds(index + hi)) << 8)
+          )
         return out
       }
       decoder ??= new TextDecoder(littleEndian ? "utf-16le" : "utf-16be", { ignoreBOM: true })
-      return decodeRange(decoder, b, start, end)
+      return decodeRange(decoder, bytes, start, end)
     },
     [FastLimit]: 0
   } as Encoding<Uint8Array>
@@ -338,22 +372,25 @@ export const latin1: Encoding<Uint8Array> = {
   name: "ISO-8859-1",
   unit: 1,
   asciiCompatible: true,
-  decode: (b, i) => b[i] ?? outOfBounds(i),
+  decode: (bytes, index) => bytes[index] ?? outOfBounds(index),
   width: () => 1,
   encode: (text) => {
     const out = new Uint8Array(text.length)
-    for (let i = 0; i < text.length; i++) {
-      const c = text.charCodeAt(i)
-      if (c > 0xff) throw new RangeError(`${JSON.stringify(text[i])} can't be encoded as ISO-8859-1`)
-      out[i] = c
+    for (let index = 0; index < text.length; index++) {
+      const code = text.charCodeAt(index)
+      if (code > 0xff) throw new RangeError(`${JSON.stringify(text[index])} can't be encoded as ISO-8859-1`)
+      out[index] = code
     }
     return out
   },
-  text: (b, start, end) => {
+  text: (bytes, start, end) => {
     let out = ""
-    for (let i = start; i < end; i += 8192) {
+    for (let index = start; index < end; index += 8192) {
       // SAFETY: `apply` takes any array-like argument list, so each byte of the view is passed as a char code
-      out += (String.fromCharCode as FromCharCodes).apply(null, b.subarray(i, Math.min(end, i + 8192)))
+      out += (globalThis.String.fromCharCode as FromCharCodes).apply(
+        null,
+        bytes.subarray(index, Math.min(end, index + 8192))
+      )
     }
     return out
   },
@@ -426,57 +463,57 @@ export const scan = (
 ): void => {
   const end = state.end
   const decode = enc.decode
-  let i = pos
+  let currentPos = pos
   let count = 0
   let stop = 0
   if (state.inputKind === 0) {
     // SAFETY: `inputKind` 0 is set only for a string input
-    const s = state.input as string
+    const input = state.input as string
     while (count < max) {
-      if (i >= end) {
+      if (currentPos >= end) {
         stop = End
         break
       }
-      const c = s.charCodeAt(i)
-      if (c < fast) {
-        if (test(c) === negate) break
-        i++
+      const code = input.charCodeAt(currentPos)
+      if (code < fast) {
+        if (test(code) === negate) break
+        currentPos++
       } else {
-        const cp = decode(s, i, end)
+        const cp = decode(input, currentPos, end)
         if (cp < 0) {
           stop = cp === Truncated && state.partial ? Truncated : Invalid
           break
         }
         if (test(cp) === negate) break
-        i += enc.width(cp)
+        currentPos += enc.width(cp)
       }
       count++
     }
   } else {
     // SAFETY: an encoding's input is a string or a `Uint8Array`, and `inputKind` is not 0, so a `Uint8Array`
-    const b = state.input as Uint8Array
+    const input = state.input as Uint8Array
     while (count < max) {
-      if (i >= end) {
+      if (currentPos >= end) {
         stop = End
         break
       }
-      const c = b[i] ?? outOfBounds(i)
-      if (c < fast) {
-        if (test(c) === negate) break
-        i++
+      const code = input[currentPos] ?? outOfBounds(currentPos)
+      if (code < fast) {
+        if (test(code) === negate) break
+        currentPos++
       } else {
-        const cp = decode(b, i, end)
+        const cp = decode(input, currentPos, end)
         if (cp < 0) {
           stop = cp === Truncated && state.partial ? Truncated : Invalid
           break
         }
         if (test(cp) === negate) break
-        i += enc.width(cp)
+        currentPos += enc.width(cp)
       }
       count++
     }
   }
-  scanOffset = i
+  scanOffset = currentPos
   scanCount = count
   scanStop = stop
 }
@@ -504,9 +541,9 @@ export const validate = (enc: Encoding<any>, state: State<any>, start: number, e
 
 const foldCache = /*#__PURE__*/ new Map<number, number>()
 
-const single = (s: string): number => {
-  const cp = firstCodePoint(s)
-  return s.length === (cp > 0xffff ? 2 : 1) ? cp : -1
+const single = (text: string): number => {
+  const cp = firstCodePoint(text)
+  return text.length === (cp > 0xffff ? 2 : 1) ? cp : -1
 }
 
 /**
@@ -516,16 +553,16 @@ const single = (s: string): number => {
  */
 export const fold = (cp: number): number => {
   if (cp < 128) return cp >= 65 && cp <= 90 ? cp + 32 : cp
-  let f = foldCache.get(cp)
-  if (f === undefined) {
-    const c = String.fromCodePoint(cp)
-    const upper = c.toUpperCase()
+  let value = foldCache.get(cp)
+  if (value === undefined) {
+    const codePoint = globalThis.String.fromCodePoint(cp)
+    const upper = codePoint.toUpperCase()
     const viaUpper = single(upper) >= 0 ? single(upper.toLowerCase()) : -1
-    f = viaUpper >= 0 ? viaUpper : single(c.toLowerCase())
-    if (f < 0) f = cp
-    foldCache.set(cp, f)
+    value = viaUpper >= 0 ? viaUpper : single(codePoint.toLowerCase())
+    if (value < 0) value = cp
+    foldCache.set(cp, value)
   }
-  return f
+  return value
 }
 
 // -----------------------------------------------------------------------------
@@ -541,20 +578,20 @@ export const walk = (
   input: string | Uint8Array,
   start: number,
   end: number,
-  f: (cp: number, offset: number, width: number) => boolean | void
+  transform: (cp: number, offset: number, width: number) => boolean | void
 ): void => {
-  let i = start
-  while (i < end) {
-    let cp = enc.decode(input, i, end)
-    let w: number
+  let currentStart = start
+  while (currentStart < end) {
+    let cp = enc.decode(input, currentStart, end)
+    let weight: number
     if (cp >= 0) {
-      w = enc.width(cp)
+      weight = enc.width(cp)
     } else {
       cp = -1
-      w = Math.min(enc.unit, end - i)
+      weight = Math.min(enc.unit, end - currentStart)
     }
-    if (f(cp, i, w) === false) return
-    i += w
+    if (transform(cp, currentStart, weight) === false) return
+    currentStart += weight
   }
 }
 

@@ -21,8 +21,8 @@
  * array input, and environments without `WebAssembly` or `new Function` use
  * the JIT.
  */
-import * as Arr from "effect/Array"
-import * as P from "effect/Predicate"
+import * as Array from "effect/Array"
+import * as Predicate from "effect/Predicate"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import type { Encoding } from "../../Encoding.js"
@@ -51,7 +51,7 @@ import { at as arrayAt, outOfBounds } from "../array.js"
 type Enc = NodeOf<"Any">["encoding"]
 
 /** Globals. `F` holds the float of the latest scan, the others are `i32`. */
-const G = { mode: 0, end: 1, len: 2, tp: 3, tlim: 4, nv: 5, w: 6, f: 7 } as const
+const group = { mode: 0, end: 1, len: 2, tp: 3, tlim: 4, nv: 5, w: 6, f: 7 } as const
 
 /** Imported functions. */
 const Imp = { island: 0, grow: 1, test: 2, float: 3, check: 4 } as const
@@ -142,7 +142,7 @@ class MemoryExhausted {}
  * minimum is one that cannot be met, and a larger maximum is none at all
  * (see `unbounded`); written as given, it was truncated to its low 32 bits.
  */
-const bound = (n: number): number => (n >= 0xffffffff ? 0xffffffff : n)
+const bound = (count: number): number => (count >= 0xffffffff ? 0xffffffff : count)
 /** Whether a maximum can never be reached by a count (see {@link bound}). */
 const unbounded = (max: number): boolean => max >= 0xffffffff
 
@@ -158,12 +158,13 @@ const Buckets = 8
 /** For each low nibble, the high nibbles `from` to `from + 7` of the bytes `set` accepts, as bits from 0. */
 /** Whether `set` accepts any byte. */
 const accepts = (set: Membership): boolean =>
-  Array.from({ length: 256 }, (_, c) => (set.cs.table[c] === 1) !== set.negate).some((ok) => ok)
+  globalThis.Array.from({ length: 256 }, (_, index) => (set.cs.table[index] === 1) !== set.negate).some((ok) => ok)
 
 const nibbleTable = (set: Membership, from: number): Array<number> => {
-  const table = new Array<number>(16).fill(0)
-  for (let c = from << 4; c < (from + 8) << 4; c++) {
-    if ((set.cs.table[c] === 1) !== set.negate) table[c & 15] = (table[c & 15] ?? 0) | (1 << ((c >> 4) - from))
+  const table = new globalThis.Array<number>(16).fill(0)
+  for (let code = from << 4; code < (from + 8) << 4; code++) {
+    if ((set.cs.table[code] === 1) !== set.negate)
+      table[code & 15] = (table[code & 15] ?? 0) | (1 << ((code >> 4) - from))
   }
   return table
 }
@@ -181,16 +182,16 @@ const Zeros: ReadonlyArray<number> = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 
 const LowNibbles: ReadonlyArray<number> = [15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15]
 
 /**
- * Teddy's tables for the first `m` bytes of `literals`: for each position,
+ * Teddy's tables for the first `size` bytes of `literals`: for each position,
  * the low- and high-nibble tables, literal `i` in bucket `i % 8`.
  */
-const teddyTables = (literals: ReadonlyArray<Uint8Array>, m: number): Array<[Array<number>, Array<number>]> =>
-  Array.from({ length: m }, (_, j) => {
-    const lo = new Array<number>(16).fill(0)
-    const hi = new Array<number>(16).fill(0)
-    literals.forEach((lit, i) => {
-      const byte = lit[j] ?? 0
-      const bit = 1 << (i % Buckets)
+const teddyTables = (literals: ReadonlyArray<Uint8Array>, size: number): Array<[Array<number>, Array<number>]> =>
+  globalThis.Array.from({ length: size }, (_, innerIndex) => {
+    const lo = new globalThis.Array<number>(16).fill(0)
+    const hi = new globalThis.Array<number>(16).fill(0)
+    literals.forEach((lit, index) => {
+      const byte = lit[innerIndex] ?? 0
+      const bit = 1 << (index % Buckets)
       lo[byte & 15] = (lo[byte & 15] ?? 0) | bit
       hi[byte >> 4] = (hi[byte >> 4] ?? 0) | bit
     })
@@ -208,9 +209,9 @@ const unitBytes = (codes: ReadonlyArray<number>, caseless: boolean, width: numbe
   for (const code of codes) {
     const letter = caseless && isLetter(code)
     const unit = letter ? lowerAscii(code) : code
-    for (let k = 0; k < width; k++) {
-      bytes.push((unit >> (8 * k)) & 0xff)
-      fold.push(letter && k === 0 ? 0x20 : 0)
+    for (let position = 0; position < width; position++) {
+      bytes.push((unit >> (8 * position)) & 0xff)
+      fold.push(letter && position === 0 ? 0x20 : 0)
     }
   }
   return { bytes, fold }
@@ -219,36 +220,36 @@ const unitBytes = (codes: ReadonlyArray<number>, caseless: boolean, width: numbe
 /** The widest load, of 16 (with SIMD), 8, 4, 2 or 1 bytes, that `left` bytes fill. */
 const chunkSize = (left: number): number => {
   if (left >= 16 && simd()) return 16
-  return [8, 4, 2].find((n) => left >= n) ?? 1
+  return [8, 4, 2].find((count) => left >= count) ?? 1
 }
 
 /**
  * With an address on the stack, pushes whether the 1, 2, 4, 8 or 16 bytes
  * at it (plus `offset`), ORed with `fold`, differ from `bytes`.
  */
-const compareChunk = (b: Body, bytes: ReadonlyArray<number>, fold: ReadonlyArray<number>, offset: number): void => {
-  const n = bytes.length
-  const folds = fold.some((f) => f !== 0)
-  if (n === 16) {
-    b.simd(Simd.v128Load, 0, offset)
-    if (folds) b.v128(fold).simd(Simd.v128Or)
-    b.v128(bytes).simd(Simd.i8x16Eq).simd(Simd.i8x16AllTrue).op(Op.i32Eqz)
-  } else if (n === 8) {
-    b.mem(Op.i64Load, 0, offset)
-    if (folds) b.i64(littleEndian(fold, 0, 8)).op(Op.i64Or)
-    b.i64(littleEndian(bytes, 0, 8)).op(Op.i64Ne)
+const compareChunk = (body: Body, bytes: ReadonlyArray<number>, fold: ReadonlyArray<number>, offset: number): void => {
+  const count = bytes.length
+  const folds = fold.some((value) => value !== 0)
+  if (count === 16) {
+    body.simd(Simd.v128Load, 0, offset)
+    if (folds) body.v128(fold).simd(Simd.v128Or)
+    body.v128(bytes).simd(Simd.i8x16Eq).simd(Simd.i8x16AllTrue).op(Op.i32Eqz)
+  } else if (count === 8) {
+    body.mem(Op.i64Load, 0, offset)
+    if (folds) body.i64(littleEndian(fold, 0, 8)).op(Op.i64Or)
+    body.i64(littleEndian(bytes, 0, 8)).op(Op.i64Ne)
   } else {
-    b.mem(n === 4 ? Op.i32Load : n === 2 ? Op.i32Load16U : Op.i32Load8U, 0, offset)
-    if (folds) b.i32(Number(littleEndian(fold, 0, n))).op(Op.i32Or)
-    b.i32(Number(BigInt.asIntN(32, littleEndian(bytes, 0, n)))).op(Op.i32Ne)
+    body.mem(count === 4 ? Op.i32Load : count === 2 ? Op.i32Load16U : Op.i32Load8U, 0, offset)
+    if (folds) body.i32(Number(littleEndian(fold, 0, count))).op(Op.i32Or)
+    body.i32(Number(BigInt.asIntN(32, littleEndian(bytes, 0, count)))).op(Op.i32Ne)
   }
 }
 
-/** `n` bytes from `bytes[i]` as a little-endian integer (as a load reads them). */
-const littleEndian = (bytes: ReadonlyArray<number>, i: number, n: number): bigint => {
-  let v = 0n
-  for (let k = n - 1; k >= 0; k--) v = (v << 8n) | BigInt(bytes[i + k] ?? 0)
-  return BigInt.asIntN(64, v)
+/** `count` bytes from `bytes[i]` as a little-endian integer (as a load reads them). */
+const littleEndian = (bytes: ReadonlyArray<number>, index: number, count: number): bigint => {
+  let value = 0n
+  for (let position = count - 1; position >= 0; position--) value = (value << 8n) | BigInt(bytes[index + position] ?? 0)
+  return BigInt.asIntN(64, value)
 }
 
 /** Values of `G.mode`. */
@@ -318,15 +319,17 @@ interface Site {
 }
 
 /** Pushes the code point of the surrogate pair in locals `hi` and `lo`. */
-const pair = (b: Body, hi: number, lo: number): void => {
-  b.get(hi).i32(0xd800).op(Op.i32Sub).i32(10).op(Op.i32Shl)
-  b.get(lo).i32(0xdc00).op(Op.i32Sub).op(Op.i32Add).i32(0x10000).op(Op.i32Add)
+const pair = (body: Body, hi: number, lo: number): void => {
+  body.get(hi).i32(0xd800).op(Op.i32Sub).i32(10).op(Op.i32Shl)
+  body.get(lo).i32(0xdc00).op(Op.i32Sub).op(Op.i32Add).i32(0x10000).op(Op.i32Add)
 }
 
 /** Whether every key of a record of cases is one unit below `size` (a byte, as a numeric key, for `bytes`). */
 const closedKeys = (keys: ReadonlyArray<PropertyKey>, size: number, bytes: boolean): boolean =>
   keys.every(
-    (k) => P.isString(k) && (bytes ? /^\d+$/.test(k) && Number(k) < size : k.length === 1 && k.charCodeAt(0) < size)
+    (key) =>
+      Predicate.isString(key) &&
+      (bytes ? /^\d+$/.test(key) && Number(key) < size : key.length === 1 && key.charCodeAt(0) < size)
   )
 
 /** Per builder function: its variables. */
@@ -343,13 +346,13 @@ const modeOf = (mode: string): number => (mode === "Cut" ? Cut : mode === "Backt
 const acceptedRuns = (cs: CharSet, negate: boolean, max: number): Option.Option<Array<[number, number]>> => {
   if (cs.ranges === undefined) return Option.none()
   const runs: Array<[number, number]> = []
-  for (const [a, b] of cs.ranges) if (a <= max) runs.push([a, Math.min(b, max)])
+  for (const [first, second] of cs.ranges) if (first <= max) runs.push([first, Math.min(second, max)])
   if (!negate) return Option.some(runs)
   const out: Array<[number, number]> = []
   let next = 0
-  for (const [a, b] of runs) {
-    if (a > next) out.push([next, a - 1])
-    next = b + 1
+  for (const [first, second] of runs) {
+    if (first > next) out.push([next, first - 1])
+    next = second + 1
   }
   if (next <= max) out.push([next, max])
   return Option.some(out)
@@ -397,8 +400,8 @@ const relaxed = (): boolean => {
 }
 
 /** Pushes a swizzle of a table by nibbles (indices below 16): relaxed where it validates. */
-const nibbleSwizzle = (b: Body): void => {
-  b.simd(relaxed() ? Simd.i8x16RelaxedSwizzle : Simd.i8x16Swizzle)
+const nibbleSwizzle = (body: Body): void => {
+  body.simd(relaxed() ? Simd.i8x16RelaxedSwizzle : Simd.i8x16Swizzle)
 }
 
 /** Whether a module of one function `(i32) -> i32` with the body `write` writes validates. */
@@ -418,7 +421,7 @@ const validates = (write: (probe: Body) => void): boolean => {
 }
 
 /** Whether a builder is available: it is generated with `new Function`. */
-const supported = (): boolean => P.isObject(globalThis.WebAssembly) && jitSupported()
+const supported = (): boolean => Predicate.isObject(globalThis.WebAssembly) && jitSupported()
 
 // -----------------------------------------------------------------------------
 // The compiler
@@ -456,16 +459,16 @@ class WasmCompiler {
 
   /** A constant of the builder, `C[i]`; the same value (by `Object.is`) is stored once. */
   const<T>(value: T): string {
-    let i = this.constants.findIndex((c) => Object.is(c, value))
-    if (i < 0) i = this.constants.push(value) - 1
-    return `C[${i}]`
+    let index = this.constants.findIndex((constant) => Object.is(constant, value))
+    if (index < 0) index = this.constants.push(value) - 1
+    return `C[${index}]`
   }
 
   /** A JavaScript literal for simple values, otherwise a constant. */
   lit<T>(value: T): string {
     if (value === undefined) return "void 0"
-    if (value === null || P.isBoolean(value)) return String(value)
-    if (P.isNumber(value) && Number.isFinite(value) && !Object.is(value, -0)) return String(value)
+    if (value === null || Predicate.isBoolean(value)) return String(value)
+    if (Predicate.isNumber(value) && Number.isFinite(value) && !Object.is(value, -0)) return String(value)
     return this.const(value)
   }
 
@@ -483,41 +486,41 @@ class WasmCompiler {
   }
 
   /** The function of a rule, generating it later if new. With `used`, it has a builder `b<index>`. */
-  rule(p: ParserLike, used: boolean): number {
+  rule(parserLike: ParserLike, used: boolean): number {
     const rules = this.rules[used ? 1 : 0]
-    const known = rules.get(p)
+    const known = rules.get(parserLike)
     if (known !== undefined) return known
     const [index] = this.reserve(Ty.rule)
-    rules.set(p, index)
-    this.pending.push([p, used, index])
+    rules.set(parserLike, index)
+    this.pending.push([parserLike, used, index])
     return index
   }
 
   /** Generates the pending rules (and the rules they use). */
   flush(): void {
-    for (let r = this.pending.shift(); r !== undefined; r = this.pending.shift()) {
-      const [p, used, index] = r
+    for (let shiftResult = this.pending.shift(); shiftResult !== undefined; shiftResult = this.pending.shift()) {
+      const [parserLike, used, index] = shiftResult
       const body = (this.functions[index - importCount] ?? outOfBounds(index - importCount))[1]
       const bf = new Vars()
       const out = used ? this.v(bf) : ""
       // The trace pointer lives in a local, written back before calls and on success
       body.tp = body.local()
-      body.gget(G.tp).set(body.tp)
+      body.gget(group.tp).set(body.tp)
       // So is the end of the input, which never changes during a parse
       body.endLocal = body.local()
-      body.gget(G.end).set(body.endLocal)
+      body.gget(group.end).set(body.endLocal)
       this.check(body)
       body.writes = 0
       let built = ""
       body.block((fail) => {
-        built = this.inline(p, out, body, fail, bf, 0)
-        body.get(body.tp).gset(G.tp)
+        built = this.inline(parserLike, out, body, fail, bf, 0)
+        body.get(body.tp).gset(group.tp)
         body.get(0).op(Op.return)
       })
       body.i32(-1)
       if (used) {
         this.builders.push(
-          `function b${index}(i){${Arr.isArrayNonEmpty(bf.names) ? `let ${bf.names.join(",")};` : ""}${built}N=i;return ${out}}`
+          `function b${index}(i){${Array.isArrayNonEmpty(bf.names) ? `let ${bf.names.join(",")};` : ""}${built}N=i;return ${out}}`
         )
       }
     }
@@ -528,62 +531,63 @@ class WasmCompiler {
   // ---------------------------------------------------------------------------
 
   /** Fails with a mode. */
-  private failWith(b: Body, fail: Label, mode: number): void {
-    b.i32(mode).gset(G.mode).br(fail)
+  private failWith(body: Body, fail: Label, mode: number): void {
+    body.i32(mode).gset(group.mode).br(fail)
   }
 
   /** Fails with `Backtrack` when the `i32` at the top of the stack is true. */
-  private failIf(b: Body, fail: Label): void {
-    b.if(() => this.failWith(b, fail, Backtrack))
+  private failIf(body: Body, fail: Label): void {
+    body.if(() => this.failWith(body, fail, Backtrack))
   }
 
   /** Propagates a failure unless its mode is `Backtrack`. */
-  private unlessBacktrack(b: Body, fail: Label): void {
-    b.gget(G.mode).brIf(fail)
+  private unlessBacktrack(body: Body, fail: Label): void {
+    body.gget(group.mode).brIf(fail)
   }
 
   /** Pushes the input unit at local `pos` plus `delta` units. */
-  load(b: Body, pos: number, delta = 0): void {
+  load(body: Body, pos: number, delta = 0): void {
     if (this.kind === 0)
-      b.get(pos)
+      body
+        .get(pos)
         .i32(1)
         .op(Op.i32Shl)
         .mem(Op.i32Load16U, 1, Input + 2 * delta)
-    else b.get(pos).mem(Op.i32Load8U, 0, Input + delta)
+    else body.get(pos).mem(Op.i32Load8U, 0, Input + delta)
   }
 
   /** Pushes the end of the input: from a local in rule functions, from the global in helpers. */
-  private end(b: Body): Body {
-    return b.endLocal >= 0 ? b.get(b.endLocal) : b.gget(G.end)
+  private end(body: Body): Body {
+    return body.endLocal >= 0 ? body.get(body.endLocal) : body.gget(group.end)
   }
 
   /** Pushes `p >= E`. */
-  private atEnd(b: Body, pos: number): void {
-    this.end(b.get(pos)).op(Op.i32GeU)
+  private atEnd(body: Body, pos: number): void {
+    this.end(body.get(pos)).op(Op.i32GeU)
   }
 
   /** `p += n`. */
-  private advance(b: Body, n: number): void {
-    b.get(0).i32(n).op(Op.i32Add).set(0)
+  private advance(body: Body, count: number): void {
+    body.get(0).i32(count).op(Op.i32Add).set(0)
   }
 
   /** Saves the cursor and the trace pointer. */
-  private save(b: Body): [number, number] {
-    const p = b.local()
-    const t = b.local()
-    b.get(0).set(p).get(b.tp).set(t)
-    return [p, t]
+  private save(body: Body): [number, number] {
+    const firstLocalValue = body.local()
+    const secondLocalValue = body.local()
+    body.get(0).set(firstLocalValue).get(body.tp).set(secondLocalValue)
+    return [firstLocalValue, secondLocalValue]
   }
 
   /** Restores a saved cursor and trace pointer. */
-  private restore(b: Body, [p, t]: [number, number]): void {
-    b.get(p).set(0).get(t).set(b.tp)
+  private restore(body: Body, [point, time]: [number, number]): void {
+    body.get(point).set(0).get(time).set(body.tp)
   }
 
   /** Grows the trace if it is past its limit. */
-  private check(b: Body): void {
-    b.get(b.tp).gget(G.tlim).op(Op.i32GtU)
-    b.if(() => b.call(Imp.grow).gset(G.tlim))
+  private check(body: Body): void {
+    body.get(body.tp).gget(group.tlim).op(Op.i32GtU)
+    body.if(() => body.call(Imp.grow).gset(group.tlim))
   }
 
   /**
@@ -591,46 +595,47 @@ class WasmCompiler {
    * with a check, and the limit keeps `Slack` bytes free, so a check is
    * only written here once a function wrote `MaxWrites` words since one.
    */
-  put(b: Body, words: ReadonlyArray<() => void>): void {
-    b.writes += words.length
-    if (b.writes > MaxWrites) this.check(b)
-    words.forEach((push, k) => {
-      b.get(b.tp)
+  put(body: Body, words: ReadonlyArray<() => void>): void {
+    body.writes += words.length
+    if (body.writes > MaxWrites) this.check(body)
+    words.forEach((push, index) => {
+      body.get(body.tp)
       push()
-      b.mem(Op.i32Store, 2, 4 * k)
+      body.mem(Op.i32Store, 2, 4 * index)
     })
-    b.get(b.tp)
+    body
+      .get(body.tp)
       .i32(4 * words.length)
       .op(Op.i32Add)
-      .set(b.tp)
+      .set(body.tp)
   }
 
   /** Reserves a trace word, returning a local holding its address. */
-  private slot(b: Body): number {
-    const s = b.local()
-    b.get(b.tp).set(s)
-    this.put(b, [() => b.i32(0)])
-    return s
+  private slot(body: Body): number {
+    const localValue = body.local()
+    body.get(body.tp).set(localValue)
+    this.put(body, [() => body.i32(0)])
+    return localValue
   }
 
   /** Appends the `f64` in `G.f` to the trace, aligned to 8 bytes. */
-  private putF64(b: Body): void {
-    b.writes += 4
-    if (b.writes > MaxWrites) this.check(b)
-    b.get(b.tp).i32(7).op(Op.i32Add).i32(-8).op(Op.i32And).set(b.tp)
-    b.get(b.tp).gget(G.f).mem(Op.f64Store, 3, 0)
-    b.get(b.tp).i32(8).op(Op.i32Add).set(b.tp)
+  private putF64(body: Body): void {
+    body.writes += 4
+    if (body.writes > MaxWrites) this.check(body)
+    body.get(body.tp).i32(7).op(Op.i32Add).i32(-8).op(Op.i32And).set(body.tp)
+    body.get(body.tp).gget(group.f).mem(Op.f64Store, 3, 0)
+    body.get(body.tp).i32(8).op(Op.i32Add).set(body.tp)
   }
 
   /** A loop with a trace check at the start of each iteration. */
-  private loop(b: Body, body: (again: Label) => void): void {
-    const before = b.writes
-    b.loop((again) => {
-      this.check(b)
-      b.writes = 0
+  private loop(other: Body, body: (again: Label) => void): void {
+    const before = other.writes
+    other.loop((again) => {
+      this.check(other)
+      other.writes = 0
       body(again)
     })
-    b.writes += before
+    other.writes += before
   }
 
   /** Builder code reading the next trace word. */
@@ -641,23 +646,23 @@ class WasmCompiler {
   // ---------------------------------------------------------------------------
 
   /**
-   * Runs `p`'s JIT-compiled step on the shared state. With `out`, its value
+   * Runs `parserLike`'s JIT-compiled step on the shared state. With `out`, its value
    * is kept by JavaScript and the trace records its index.
    */
-  island(p: ParserLike, out: string, b: Body, fail: Label, reason: string): string {
+  island(parserLike: ParserLike, out: string, body: Body, fail: Label, reason: string): string {
     const id = this.islands.length
-    this.islands.push({ parser: p, used: out !== "" })
-    this.fallbacks.push({ name: labelOf(p), tag: nodeOf(p)._tag, reason })
-    const r = b.local()
-    b.i32(id).get(0).call(Imp.island).tee(r).i32(0).op(Op.i32LtS)
+    this.islands.push({ parser: parserLike, used: out !== "" })
+    this.fallbacks.push({ name: labelOf(parserLike), tag: nodeOf(parserLike)._tag, reason })
+    const localValue = body.local()
+    body.i32(id).get(0).call(Imp.island).tee(localValue).i32(0).op(Op.i32LtS)
     // -1: Backtrack, -2: Cut
-    b.if(() => {
-      b.i32(-1).get(r).op(Op.i32Sub).gset(G.mode).br(fail)
+    body.if(() => {
+      body.i32(-1).get(localValue).op(Op.i32Sub).gset(group.mode).br(fail)
     })
-    b.get(r).set(0)
+    body.get(localValue).set(0)
     if (out === "") return ""
-    this.put(b, [() => b.gget(G.nv)])
-    b.gget(G.nv).i32(1).op(Op.i32Add).gset(G.nv)
+    this.put(body, [() => body.gget(group.nv)])
+    body.gget(group.nv).i32(1).op(Op.i32Add).gset(group.nv)
     return `${out}=V[${WasmCompiler.word}];`
   }
 
@@ -676,26 +681,26 @@ class WasmCompiler {
   private valueIsland(
     self: ParserLike,
     out: string,
-    b: Body,
+    body: Body,
     fail: Label,
-    d: number,
+    delta: number,
     apply: (value: Value) => Value
   ): string {
     const id = this.valueFns.length
     this.valueFns.push("")
     this.checks.push(apply)
-    const ts = b.local()
-    b.get(b.tp).set(ts)
+    const ts = body.local()
+    body.get(body.tp).set(ts)
     const vars = new Vars()
-    const x = this.v(vars)
-    const code = this.gen(self, x, b, fail, vars, d)
-    this.valueFns[id] = `function w${id}(i){let ${vars.names.join(",")};${code}return ${x}}`
-    b.i32(id).get(ts).call(Imp.check).op(Op.i32Eqz)
-    this.failIf(b, fail)
-    b.get(ts).set(b.tp)
+    const text = this.v(vars)
+    const code = this.gen(self, text, body, fail, vars, delta)
+    this.valueFns[id] = `function w${id}(i){let ${vars.names.join(",")};${code}return ${text}}`
+    body.i32(id).get(ts).call(Imp.check).op(Op.i32Eqz)
+    this.failIf(body, fail)
+    body.get(ts).set(body.tp)
     // JavaScript kept the result, used or not: count it
-    if (out !== "") this.put(b, [() => b.gget(G.nv)])
-    b.gget(G.nv).i32(1).op(Op.i32Add).gset(G.nv)
+    if (out !== "") this.put(body, [() => body.gget(group.nv)])
+    body.gget(group.nv).i32(1).op(Op.i32Add).gset(group.nv)
     return out === "" ? "" : `${out}=V[T[i++]];`
   }
 
@@ -703,25 +708,25 @@ class WasmCompiler {
   // Parsers
   // ---------------------------------------------------------------------------
 
-  call(index: number, out: string, b: Body, fail: Label): string {
-    b.get(b.tp).gset(G.tp)
-    b.get(0).call(index).tee(0).i32(0).op(Op.i32LtS).brIf(fail)
-    b.gget(G.tp).set(b.tp)
+  call(index: number, out: string, body: Body, fail: Label): string {
+    body.get(body.tp).gset(group.tp)
+    body.get(0).call(index).tee(0).i32(0).op(Op.i32LtS).brIf(fail)
+    body.gget(group.tp).set(body.tp)
     return out === "" ? "" : `${out}=b${index}(i);i=N;`
   }
 
   /**
-   * Scan code for `p`, falling through with `p` advanced, or branching to
+   * Scan code for `parserLike`, falling through with `parserLike` advanced, or branching to
    * `fail` with `G.mode` set. With `out`, returns the builder code that
    * reads its trace and sets `out` to its value.
    */
-  gen(p: ParserLike, out: string, b: Body, fail: Label, bf: Vars, depth: number): string {
-    const node = nodeOf(p)
-    if (P.isTagged(node, "Suspend")) return this.call(this.rule(node.resolve(), out !== ""), out, b, fail)
-    if (!isLeaf(node) && (((this.refs.get(p) ?? 0) > 1 && !isSmall(p)) || depth > 32)) {
-      return this.call(this.rule(p, out !== ""), out, b, fail)
+  gen(parserLike: ParserLike, out: string, body: Body, fail: Label, bf: Vars, depth: number): string {
+    const node = nodeOf(parserLike)
+    if (Predicate.isTagged(node, "Suspend")) return this.call(this.rule(node.resolve(), out !== ""), out, body, fail)
+    if (!isLeaf(node) && (((this.refs.get(parserLike) ?? 0) > 1 && !isSmall(parserLike)) || depth > 32)) {
+      return this.call(this.rule(parserLike, out !== ""), out, body, fail)
     }
-    return this.inline(p, out, b, fail, bf, depth)
+    return this.inline(parserLike, out, body, fail, bf, depth)
   }
 
   /** Whether the scan reads tokens of this encoding itself. */
@@ -730,141 +735,146 @@ class WasmCompiler {
     return isBuiltin(enc) && kindOfEncoding(enc) === this.kind
   }
 
-  inline(p: ParserLike, out: string, b: Body, fail: Label, bf: Vars, depth: number): string {
+  inline(parserLike: ParserLike, out: string, body: Body, fail: Label, bf: Vars, depth: number): string {
     this.inlined = countInlined(this.inlined)
-    const node = nodeOf(p)
-    const s: Site = { p, out, b, fail, bf, d: depth + 1 }
+    const node = nodeOf(parserLike)
+    const site: Site = { p: parserLike, out, b: body, fail, bf, d: depth + 1 }
     const families: ReadonlyArray<(node: Node, s: Site) => Option.Option<string>> = [
-      (n, x) => this.constant(n, x),
-      (n, x) => this.slices(n, x),
-      (n, x) => this.values(n, x),
-      (n, x) => this.control(n, x),
-      (n, x) => this.structure(n, x)
+      (value, item) => this.constant(value, item),
+      (value, item) => this.slices(value, item),
+      (value, item) => this.values(value, item),
+      (value, item) => this.control(value, item),
+      (value, item) => this.structure(value, item)
     ]
     for (const family of families) {
-      const code = family(node, s)
+      const code = family(node, site)
       if (Option.isSome(code)) return code.value
     }
-    return this.island(p, out, b, fail, "no WebAssembly form")
+    return this.island(parserLike, out, body, fail, "no WebAssembly form")
   }
 
   /** `out = value;`, or nothing when the value is unused. */
-  private set(s: Site, value: string): string {
-    return s.out === "" ? "" : `${s.out}=${value};`
+  private set(site: Site, value: string): string {
+    return site.out === "" ? "" : `${site.out}=${value};`
   }
 
   /** Constants, the end of the input, positions and rules. */
-  private constant(node: Node, s: Site): Option.Option<string> {
-    const { b, fail } = s
-    if (P.isTagged(node, "Succeed")) return Option.some(this.set(s, this.lit(node.value)))
-    if (P.isTagged(node, "Sync")) return Option.some(this.set(s, `${this.const(node.evaluate)}()`))
-    if (P.isTagged(node, "Fail")) {
-      this.failWith(b, fail, modeOf(node.mode))
-      return Option.some(this.set(s, "void 0"))
+  private constant(node: Node, site: Site): Option.Option<string> {
+    const { b: body, fail } = site
+    if (Predicate.isTagged(node, "Succeed")) return Option.some(this.set(site, this.lit(node.value)))
+    if (Predicate.isTagged(node, "Sync")) return Option.some(this.set(site, `${this.const(node.evaluate)}()`))
+    if (Predicate.isTagged(node, "Fail")) {
+      this.failWith(body, fail, modeOf(node.mode))
+      return Option.some(this.set(site, "void 0"))
     }
-    if (P.isTagged(node, "Eof")) {
-      this.atEnd(b, 0)
-      b.op(Op.i32Eqz)
-      this.failIf(b, fail)
-      return Option.some(this.set(s, "void 0"))
+    if (Predicate.isTagged(node, "Eof")) {
+      this.atEnd(body, 0)
+      body.op(Op.i32Eqz)
+      this.failIf(body, fail)
+      return Option.some(this.set(site, "void 0"))
     }
-    if (P.isTagged(node, "Location") || P.isTagged(node, "RestLen")) {
-      if (s.out !== "") this.put(b, [() => b.get(0)])
-      return Option.some(this.set(s, P.isTagged(node, "Location") ? "T[i++]" : "E-T[i++]"))
+    if (Predicate.isTagged(node, "Location") || Predicate.isTagged(node, "RestLen")) {
+      if (site.out !== "") this.put(body, [() => body.get(0)])
+      return Option.some(this.set(site, Predicate.isTagged(node, "Location") ? "T[i++]" : "E-T[i++]"))
     }
-    if (P.isTagged(node, "Suspend")) {
-      return Option.some(this.call(this.rule(node.resolve(), s.out !== ""), s.out, b, fail))
+    if (Predicate.isTagged(node, "Suspend")) {
+      return Option.some(this.call(this.rule(node.resolve(), site.out !== ""), site.out, body, fail))
     }
-    if (P.isTagged(node, "Fixed") && this.kind === 1) {
+    if (Predicate.isTagged(node, "Fixed") && this.kind === 1) {
       // `Binary`'s numbers on bytes: the scan checks there are `size` bytes, the builder reads the number
-      this.end(b.get(0).i32(node.size).op(Op.i32Add)).op(Op.i32GtU)
-      this.failIf(b, fail)
-      if (s.out !== "") this.put(b, [() => b.get(0)])
-      this.advance(b, node.size)
-      return Option.some(this.set(s, `${this.const(node.read)}(I,T[i++],S)`))
+      this.end(body.get(0).i32(node.size).op(Op.i32Add)).op(Op.i32GtU)
+      this.failIf(body, fail)
+      if (site.out !== "") this.put(body, [() => body.get(0)])
+      this.advance(body, node.size)
+      return Option.some(this.set(site, `${this.const(node.read)}(I,T[i++],S)`))
     }
     return Option.none()
   }
 
   /** Tokens, `escaped`, and parsers whose value is the input they consumed. */
-  private slices(node: Node, s: Site): Option.Option<string> {
+  private slices(node: Node, site: Site): Option.Option<string> {
     if (
-      P.isTagged(node, "Any") ||
-      P.isTagged(node, "OneOf") ||
-      P.isTagged(node, "Literal") ||
-      P.isTagged(node, "TakeWhile")
+      Predicate.isTagged(node, "Any") ||
+      Predicate.isTagged(node, "OneOf") ||
+      Predicate.isTagged(node, "Literal") ||
+      Predicate.isTagged(node, "TakeWhile")
     ) {
-      return Option.some(this.token(s, node))
+      return Option.some(this.token(site, node))
     }
-    if (P.isTagged(node, "Escaped")) return Option.some(this.escaped(s, node))
-    if (P.isTagged(node, "TakeUntil") || P.isTagged(node, "TakeUntilAny")) {
-      return Option.some(this.takeUntil(s, node))
+    if (Predicate.isTagged(node, "Escaped")) return Option.some(this.escaped(site, node))
+    if (Predicate.isTagged(node, "TakeUntil") || Predicate.isTagged(node, "TakeUntilAny")) {
+      return Option.some(this.takeUntil(site, node))
     }
-    if (P.isTagged(node, "Taken")) {
+    if (Predicate.isTagged(node, "Taken")) {
       if (node.encoding !== undefined) {
-        return Option.some(this.island(s.p, s.out, s.b, s.fail, "text slices are validated in JavaScript"))
+        return Option.some(this.island(site.p, site.out, site.b, site.fail, "text slices are validated in JavaScript"))
       }
       return Option.some(
-        this.sliceOf(s, node.self, this.kind === 0 ? "I.slice(T[i],T[i+1])" : "I.subarray(T[i],T[i+1])")
+        this.sliceOf(site, node.self, this.kind === 0 ? "I.slice(T[i],T[i+1])" : "I.subarray(T[i],T[i+1])")
       )
     }
-    if (P.isTagged(node, "Span")) return Option.some(this.sliceOf(s, node.self, "{start:T[i],end:T[i+1]}"))
-    if (P.isTagged(node, "WithTaken") || P.isTagged(node, "WithSpan")) {
-      return Option.some(this.withSlice(s, node))
+    if (Predicate.isTagged(node, "Span")) return Option.some(this.sliceOf(site, node.self, "{start:T[i],end:T[i+1]}"))
+    if (Predicate.isTagged(node, "WithTaken") || Predicate.isTagged(node, "WithSpan")) {
+      return Option.some(this.withSlice(site, node))
     }
     return Option.none()
   }
 
   /** `self`, whose value is `value`, an expression of its start and end `T[i]`, `T[i+1]`. */
-  private sliceOf(s: Site, self: ParserLike, value: string): string {
-    const { b } = s
-    const st = b.local()
-    b.get(0).set(st)
-    this.gen(self, "", b, s.fail, s.bf, s.d)
-    if (s.out === "") return ""
-    this.put(b, [() => b.get(st), () => b.get(0)])
-    return `${s.out}=${value};i+=2;`
+  private sliceOf(site: Site, self: ParserLike, value: string): string {
+    const { b: body } = site
+    const st = body.local()
+    body.get(0).set(st)
+    this.gen(self, "", body, site.fail, site.bf, site.d)
+    if (site.out === "") return ""
+    this.put(body, [() => body.get(st), () => body.get(0)])
+    return `${site.out}=${value};i+=2;`
   }
 
   /** `withTaken` and `withSpan`: the value of `self` and its slice or span. */
-  private withSlice(s: Site, node: NodeOf<"WithTaken"> | NodeOf<"WithSpan">): string {
-    const { b, out } = s
-    if (out === "") return this.gen(node.self, "", b, s.fail, s.bf, s.d)
-    const st = b.local()
-    b.get(0).set(st)
-    this.put(b, [() => b.get(st)])
-    const x = this.v(s.bf)
-    const start = this.v(s.bf)
-    const code = this.gen(node.self, x, b, s.fail, s.bf, s.d)
-    this.put(b, [() => b.get(0)])
-    const extra = P.isTagged(node, "WithSpan") ? `{start:${start},end:T[i++]}` : `S.slice(${start},T[i++])`
-    return `${start}=T[i++];${code}${out}=[${x},${extra}];`
+  private withSlice(site: Site, node: NodeOf<"WithTaken"> | NodeOf<"WithSpan">): string {
+    const { b: body, out } = site
+    if (out === "") return this.gen(node.self, "", body, site.fail, site.bf, site.d)
+    const st = body.local()
+    body.get(0).set(st)
+    this.put(body, [() => body.get(st)])
+    const text = this.v(site.bf)
+    const start = this.v(site.bf)
+    const code = this.gen(node.self, text, body, site.fail, site.bf, site.d)
+    this.put(body, [() => body.get(0)])
+    const extra = Predicate.isTagged(node, "WithSpan") ? `{start:${start},end:T[i++]}` : `S.slice(${start},T[i++])`
+    return `${start}=T[i++];${code}${out}=[${text},${extra}];`
   }
 
   /** Mapping, and callbacks on values. */
-  private values(node: Node, s: Site): Option.Option<string> {
-    const { b, fail, d } = s
-    if (P.isTagged(node, "Map")) return Option.some(this.map(node, s.out, b, fail, s.bf, d))
-    if (P.isTagged(node, "As")) {
-      this.gen(node.self, "", b, fail, s.bf, d)
-      return Option.some(this.set(s, this.lit(node.value)))
+  private values(node: Node, site: Site): Option.Option<string> {
+    const { b: body, fail, d: delta } = site
+    if (Predicate.isTagged(node, "Map")) return Option.some(this.map(node, site.out, body, fail, site.bf, delta))
+    if (Predicate.isTagged(node, "As")) {
+      this.gen(node.self, "", body, fail, site.bf, delta)
+      return Option.some(this.set(site, this.lit(node.value)))
     }
-    if (P.isTagged(node, "Filter")) return Option.some(this.filter(s, node))
-    if (P.isTagged(node, "TryMap")) {
-      const f = node.f
-      return Option.some(this.valueIsland(node.self, s.out, b, fail, d, (v) => Result.getOrElse(f(v), () => Fail)))
-    }
-    if (P.isTagged(node, "MapOrFail")) return Option.some(this.valueIsland(node.self, s.out, b, fail, d, node.f))
-    if (P.isTagged(node, "FilterMap")) {
-      const f = node.f
-      return Option.some(this.valueIsland(node.self, s.out, b, fail, d, (v) => Option.getOrElse(f(v), () => Fail)))
-    }
-    if (P.isTagged(node, "Tap")) {
-      const f = node.f
+    if (Predicate.isTagged(node, "Filter")) return Option.some(this.filter(site, node))
+    if (Predicate.isTagged(node, "TryMap")) {
+      const nodeF = node.f
       return Option.some(
-        this.valueIsland(node.self, s.out, b, fail, d, (v) => {
-          f(v)
-          return v
+        this.valueIsland(node.self, site.out, body, fail, delta, (value) => Result.getOrElse(nodeF(value), () => Fail))
+      )
+    }
+    if (Predicate.isTagged(node, "MapOrFail"))
+      return Option.some(this.valueIsland(node.self, site.out, body, fail, delta, node.f))
+    if (Predicate.isTagged(node, "FilterMap")) {
+      const nodeF = node.f
+      return Option.some(
+        this.valueIsland(node.self, site.out, body, fail, delta, (value) => Option.getOrElse(nodeF(value), () => Fail))
+      )
+    }
+    if (Predicate.isTagged(node, "Tap")) {
+      const nodeF = node.f
+      return Option.some(
+        this.valueIsland(node.self, site.out, body, fail, delta, (value) => {
+          nodeF(value)
+          return value
         })
       )
     }
@@ -872,36 +882,39 @@ class WasmCompiler {
   }
 
   /** `filter`: on a float, a test of the double; otherwise a value island. */
-  private filter(s: Site, node: NodeOf<"Filter">): string {
+  private filter(site: Site, node: NodeOf<"Filter">): string {
     const predicate = node.predicate
     if (predicate === Number.isFinite) {
-      const code = this.finiteFloat(node.self, s.out, s.b, s.fail, s.bf, s.d)
+      const code = this.finiteFloat(node.self, site.out, site.b, site.fail, site.bf, site.d)
       if (Option.isSome(code)) return code.value
     }
-    return this.valueIsland(node.self, s.out, s.b, s.fail, s.d, (v) => (predicate(v) ? v : Fail))
+    return this.valueIsland(node.self, site.out, site.b, site.fail, site.d, (value) =>
+      predicate(value) ? value : Fail
+    )
   }
 
   /** Modes, diagnostics and lookahead. */
-  private control(node: Node, s: Site): Option.Option<string> {
-    const { b, fail, out, d } = s
-    if (P.isTagged(node, "Mode")) {
-      return Option.some(this.withMode(b, node, fail, (bad) => this.gen(node.self, out, b, bad, s.bf, d)))
+  private control(node: Node, site: Site): Option.Option<string> {
+    const { b: body, fail, out, d: delta } = site
+    if (Predicate.isTagged(node, "Mode")) {
+      return Option.some(this.withMode(body, node, fail, (bad) => this.gen(node.self, out, body, bad, site.bf, delta)))
     }
-    if (isDiagnostic(node)) return Option.some(this.gen(node.self, out, b, fail, s.bf, d))
-    if (P.isTagged(node, "ResumeAfter")) {
-      if (out === "") return Option.some(this.gen(node.self, "", b, fail, s.bf, d))
-      const x = this.v(s.bf)
-      return Option.some(this.gen(node.self, x, b, fail, s.bf, d) + `${out}=R.some(${x});`)
+    if (isDiagnostic(node)) return Option.some(this.gen(node.self, out, body, fail, site.bf, delta))
+    if (Predicate.isTagged(node, "ResumeAfter")) {
+      if (out === "") return Option.some(this.gen(node.self, "", body, fail, site.bf, delta))
+      const text = this.v(site.bf)
+      return Option.some(this.gen(node.self, text, body, fail, site.bf, delta) + `${out}=R.some(${text});`)
     }
-    if (P.isTagged(node, "Opt") || P.isTagged(node, "OrElseSucceed")) return Option.some(this.opt(s, node))
-    if (P.isTagged(node, "Peek")) {
-      const st = b.local()
-      b.get(0).set(st)
-      const code = this.gen(node.self, out, b, fail, s.bf, d)
-      b.get(st).set(0)
+    if (Predicate.isTagged(node, "Opt") || Predicate.isTagged(node, "OrElseSucceed"))
+      return Option.some(this.opt(site, node))
+    if (Predicate.isTagged(node, "Peek")) {
+      const st = body.local()
+      body.get(0).set(st)
+      const code = this.gen(node.self, out, body, fail, site.bf, delta)
+      body.get(st).set(0)
       return Option.some(code)
     }
-    if (P.isTagged(node, "Not")) return Option.some(this.not(s, node))
+    if (Predicate.isTagged(node, "Not")) return Option.some(this.not(site, node))
     return Option.none()
   }
 
@@ -909,150 +922,158 @@ class WasmCompiler {
    * Runs `body`, which branches to the label it is given on failure; then
    * `failed` runs, and may fall through to the code after both.
    */
-  private attempt(b: Body, body: (bad: Label) => void, failed: () => void): void {
-    b.block((ok) => {
-      b.block((bad) => {
+  private attempt(other: Body, body: (bad: Label) => void, failed: () => void): void {
+    other.block((ok) => {
+      other.block((bad) => {
         body(bad)
-        b.br(ok)
+        other.br(ok)
       })
       failed()
     })
   }
 
   /** `cut` and `complete`: a failure of `body` with the mode `from` fails with `to`. */
-  private withMode(b: Body, node: NodeOf<"Mode">, fail: Label, body: (bad: Label) => string): string {
+  private withMode(other: Body, node: NodeOf<"Mode">, fail: Label, body: (bad: Label) => string): string {
     let code = ""
     this.attempt(
-      b,
+      other,
       (bad) => {
         code = body(bad)
       },
       () => {
-        b.gget(G.mode).i32(modeOf(node.from)).op(Op.i32Eq)
-        b.if(() => b.i32(modeOf(node.to)).gset(G.mode))
-        b.br(fail)
+        other.gget(group.mode).i32(modeOf(node.from)).op(Op.i32Eq)
+        other.if(() => other.i32(modeOf(node.to)).gset(group.mode))
+        other.br(fail)
       }
     )
     return code
   }
 
   /** `opt` and `orElseSucceed`: the trace holds 1 when `self` matched. */
-  private opt(s: Site, node: NodeOf<"Opt"> | NodeOf<"OrElseSucceed">): string {
-    const { b, out } = s
-    const flag = out === "" ? -1 : this.slot(b)
-    const saved = this.save(b)
-    const x = out === "" ? "" : this.v(s.bf)
+  private opt(site: Site, node: NodeOf<"Opt"> | NodeOf<"OrElseSucceed">): string {
+    const { b: body, out } = site
+    const flag = out === "" ? -1 : this.slot(body)
+    const saved = this.save(body)
+    const text = out === "" ? "" : this.v(site.bf)
     let code = ""
     this.attempt(
-      b,
+      body,
       (bad) => {
-        code = this.gen(node.self, x, b, bad, s.bf, s.d)
-        if (flag >= 0) this.putAt(b, flag, 1)
+        code = this.gen(node.self, text, body, bad, site.bf, site.d)
+        if (flag >= 0) this.putAt(body, flag, 1)
       },
       () => {
-        this.unlessBacktrack(b, s.fail)
-        this.restore(b, saved)
+        this.unlessBacktrack(body, site.fail)
+        this.restore(body, saved)
       }
     )
     if (out === "") return ""
-    const some = P.isTagged(node, "Opt") ? `R.some(${x})` : `${x}`
-    const none = P.isTagged(node, "Opt") ? "R.none()" : `${this.const(node.value)}()`
+    const some = Predicate.isTagged(node, "Opt") ? `R.some(${text})` : `${text}`
+    const none = Predicate.isTagged(node, "Opt") ? "R.none()" : `${this.const(node.value)}()`
     return `if(T[i++]===1){${code}${out}=${some}}else ${out}=${none};`
   }
 
   /** `not`: succeeds, consuming nothing, where `self` fails with `Backtrack`. */
-  private not(s: Site, node: NodeOf<"Not">): string {
-    const { b, fail } = s
-    const saved = this.save(b)
+  private not(site: Site, node: NodeOf<"Not">): string {
+    const { b: body, fail } = site
+    const saved = this.save(body)
     this.attempt(
-      b,
+      body,
       (bad) => {
-        this.gen(node.self, "", b, bad, s.bf, s.d)
-        this.restore(b, saved)
-        this.failWith(b, fail, Backtrack)
+        this.gen(node.self, "", body, bad, site.bf, site.d)
+        this.restore(body, saved)
+        this.failWith(body, fail, Backtrack)
       },
       () => {
-        this.unlessBacktrack(b, fail)
-        this.restore(b, saved)
+        this.unlessBacktrack(body, fail)
+        this.restore(body, saved)
       }
     )
-    return this.set(s, "void 0")
+    return this.set(site, "void 0")
   }
 
   /** Sequences, choice and repetition. */
-  private structure(node: Node, s: Site): Option.Option<string> {
-    const { p, out, b, fail, bf, d } = s
-    if (P.isTagged(node, "Seq")) return Option.some(this.seq(node, out, b, fail, bf, d))
-    if (P.isTagged(node, "Struct")) return Option.some(this.struct(s, node))
-    if (P.isTagged(node, "ZipWith")) return Option.some(this.zipWith(s, node))
-    if (P.isTagged(node, "Alt")) return Option.some(this.alt(node, out, b, fail, bf, d))
-    if (P.isTagged(node, "Dispatch")) return Option.some(this.dispatch(p, node, out, b, fail, bf, d))
-    if (P.isTagged(node, "Repeat")) {
-      return Option.some(this.repeat(node, out, b, fail, bf, this.collect(node.self, out, d)))
+  private structure(node: Node, site: Site): Option.Option<string> {
+    const { p: parserLike, out, b: body, fail, bf, d: delta } = site
+    if (Predicate.isTagged(node, "Seq")) return Option.some(this.seq(node, out, body, fail, bf, delta))
+    if (Predicate.isTagged(node, "Struct")) return Option.some(this.struct(site, node))
+    if (Predicate.isTagged(node, "ZipWith")) return Option.some(this.zipWith(site, node))
+    if (Predicate.isTagged(node, "Alt")) return Option.some(this.alt(node, out, body, fail, bf, delta))
+    if (Predicate.isTagged(node, "Dispatch"))
+      return Option.some(this.dispatch(parserLike, node, out, body, fail, bf, delta))
+    if (Predicate.isTagged(node, "Repeat")) {
+      return Option.some(this.repeat(node, out, body, fail, bf, this.collect(node.self, out, delta)))
     }
-    if (P.isTagged(node, "Fold")) {
+    if (Predicate.isTagged(node, "Fold")) {
       return Option.some(
         node.while === undefined
-          ? this.fold(node, out, b, fail, bf, d)
-          : this.island(p, out, b, fail, "the condition needs the accumulator")
+          ? this.fold(node, out, body, fail, bf, delta)
+          : this.island(parserLike, out, body, fail, "the condition needs the accumulator")
       )
     }
-    if (P.isTagged(node, "Separated")) {
-      return Option.some(this.separated(node, out, b, fail, bf, d, this.collect(node.self, out, d)))
+    if (Predicate.isTagged(node, "Separated")) {
+      return Option.some(this.separated(node, out, body, fail, bf, delta, this.collect(node.self, out, delta)))
     }
     return Option.none()
   }
 
-  private struct(s: Site, node: NodeOf<"Struct">): string {
-    const { b, out } = s
+  private struct(site: Site, node: NodeOf<"Struct">): string {
+    const { b: body, out } = site
     if (out === "") {
-      for (const q of node.parsers) this.gen(q, "", b, s.fail, s.bf, s.d)
+      for (const parser of node.parsers) this.gen(parser, "", body, site.fail, site.bf, site.d)
       return ""
     }
-    const vars = node.parsers.map(() => this.v(s.bf))
-    const code = node.parsers.map((q, i) => this.gen(q, vars[i] ?? outOfBounds(i), b, s.fail, s.bf, s.d)).join("")
+    const vars = node.parsers.map(() => this.v(site.bf))
+    const code = node.parsers
+      .map((parser, index) => this.gen(parser, vars[index] ?? outOfBounds(index), body, site.fail, site.bf, site.d))
+      .join("")
     if (node.keys.includes("__proto__")) {
       return (
-        code + `${out}={};` + node.keys.map((k, i) => `${out}[${this.const(k)}]=${vars[i] ?? outOfBounds(i)};`).join("")
+        code +
+        `${out}={};` +
+        node.keys.map((key, index) => `${out}[${this.const(key)}]=${vars[index] ?? outOfBounds(index)};`).join("")
       )
     }
-    return code + `${out}={${node.keys.map((k, i) => `[${this.const(k)}]:${vars[i] ?? outOfBounds(i)}`).join(",")}};`
+    return (
+      code +
+      `${out}={${node.keys.map((key, index) => `[${this.const(key)}]:${vars[index] ?? outOfBounds(index)}`).join(",")}};`
+    )
   }
 
-  private zipWith(s: Site, node: NodeOf<"ZipWith">): string {
-    const { b, out } = s
+  private zipWith(site: Site, node: NodeOf<"ZipWith">): string {
+    const { b: body, out } = site
     if (out === "") {
-      this.gen(node.self, "", b, s.fail, s.bf, s.d)
-      this.gen(node.that, "", b, s.fail, s.bf, s.d)
+      this.gen(node.self, "", body, site.fail, site.bf, site.d)
+      this.gen(node.that, "", body, site.fail, site.bf, site.d)
       return ""
     }
-    const x = this.v(s.bf)
-    const y = this.v(s.bf)
+    const firstText = this.v(site.bf)
+    const secondText = this.v(site.bf)
     return (
-      this.gen(node.self, x, b, s.fail, s.bf, s.d) +
-      this.gen(node.that, y, b, s.fail, s.bf, s.d) +
-      `${out}=${this.const(node.f)}(${x},${y});`
+      this.gen(node.self, firstText, body, site.fail, site.bf, site.d) +
+      this.gen(node.that, secondText, body, site.fail, site.bf, site.d) +
+      `${out}=${this.const(node.f)}(${firstText},${secondText});`
     )
   }
 
   /** Writes `value` to the trace word at the address in local `slot`. */
-  private putAt(b: Body, slot: number, value: number): void {
-    b.get(slot).i32(value).mem(Op.i32Store, 2, 0)
+  private putAt(body: Body, slot: number, value: number): void {
+    body.get(slot).i32(value).mem(Op.i32Store, 2, 0)
   }
 
   // ---------------------------------------------------------------------------
   // Mapping
   // ---------------------------------------------------------------------------
 
-  private map(node: NodeOf<"Map">, out: string, b: Body, fail: Label, bf: Vars, d: number) {
-    if (out === "") return this.gen(node.self, "", b, fail, bf, d)
+  private map(node: NodeOf<"Map">, out: string, body: Body, fail: Label, bf: Vars, delta: number) {
+    if (out === "") return this.gen(node.self, "", body, fail, bf, delta)
     if (node.f === toFloat) {
-      const code = this.float(node, out, b, fail, bf, d)
+      const code = this.float(node, out, body, fail, bf, delta)
       if (Option.isSome(code)) return code.value
     }
-    if (node.f === fromEntries && buildsEntries(node.self)) return this.entries(node.self, out, b, fail, bf, d)
-    const x = this.v(bf)
-    return this.gen(node.self, x, b, fail, bf, d) + `${out}=${this.const(node.f)}(${x});`
+    if (node.f === fromEntries && buildsEntries(node.self)) return this.entries(node.self, out, body, fail, bf, delta)
+    const text = this.v(bf)
+    return this.gen(node.self, text, body, fail, bf, delta) + `${out}=${this.const(node.f)}(${text});`
   }
 
   /** Whether `Ascii.float` / `Text.float` (`map(text, toFloat)`) can be scanned and converted in one pass. */
@@ -1065,10 +1086,10 @@ class WasmCompiler {
    * for `Ascii`), when the scan reads it: decimal notation is ASCII, which
    * every built-in encoding read here encodes as one unit per character.
    */
-  private floatEncoding(p: ParserLike): Option.Option<Enc> {
-    let taken = nodeOf(p)
-    while (P.isTagged(taken, "Expected")) taken = nodeOf(taken.self)
-    if (!P.isTagged(taken, "Taken")) return Option.none()
+  private floatEncoding(parserLike: ParserLike): Option.Option<Enc> {
+    let taken = nodeOf(parserLike)
+    while (Predicate.isTagged(taken, "Expected")) taken = nodeOf(taken.self)
+    if (!Predicate.isTagged(taken, "Taken")) return Option.none()
     const enc = taken.encoding
     return this.native(enc) ? Option.some(enc) : Option.none()
   }
@@ -1079,16 +1100,30 @@ class WasmCompiler {
    * are matched by the float's text parser and converted by `toFloat`. The
    * trace holds the double.
    */
-  private float(node: NodeOf<"Map">, out: string, b: Body, fail: Label, bf: Vars, d: number): Option.Option<string> {
+  private float(
+    node: NodeOf<"Map">,
+    out: string,
+    body: Body,
+    fail: Label,
+    bf: Vars,
+    delta: number
+  ): Option.Option<string> {
     if (!this.floatScans(node)) return Option.none()
-    return Option.some(this.scanFloatThen(node, out, b, fail, false, bf, d))
+    return Option.some(this.scanFloatThen(node, out, body, fail, false, bf, delta))
   }
 
   /** `filter(float, Number.isFinite)`: the float scan, then a test of the double. */
-  private finiteFloat(self: ParserLike, out: string, b: Body, fail: Label, bf: Vars, d: number): Option.Option<string> {
+  private finiteFloat(
+    self: ParserLike,
+    out: string,
+    body: Body,
+    fail: Label,
+    bf: Vars,
+    delta: number
+  ): Option.Option<string> {
     const node = nodeOf(self)
-    if (!P.isTagged(node, "Map") || !this.floatScans(node)) return Option.none()
-    return Option.some(this.scanFloatThen(node, out, b, fail, true, bf, d))
+    if (!Predicate.isTagged(node, "Map") || !this.floatScans(node)) return Option.none()
+    return Option.some(this.scanFloatThen(node, out, body, fail, true, bf, delta))
   }
 
   /**
@@ -1100,38 +1135,38 @@ class WasmCompiler {
   private scanFloatThen(
     map: NodeOf<"Map">,
     out: string,
-    b: Body,
+    body: Body,
     fail: Label,
     finite: boolean,
     bf: Vars,
-    d: number
+    delta: number
   ): string {
     const enc = Option.getOrUndefined(this.floatEncoding(map.self))
     let taken = nodeOf(map.self)
-    while (P.isTagged(taken, "Expected")) taken = nodeOf(taken.self)
-    const r = b.local()
-    const st = b.local()
-    b.get(0).set(st)
-    b.get(0).call(this.scanFloat(enc)).tee(r).i32(-1).op(Op.i32Eq)
-    b.if(
+    while (Predicate.isTagged(taken, "Expected")) taken = nodeOf(taken.self)
+    const localValue = body.local()
+    const st = body.local()
+    body.get(0).set(st)
+    body.get(0).call(this.scanFloat(enc)).tee(localValue).i32(-1).op(Op.i32Eq)
+    body.if(
       () => {
         // Not decimal: the text parser (its text is ASCII, so `taken` has nothing to validate)
-        if (P.isTagged(taken, "Taken")) this.gen(taken.self, "", b, fail, bf, d)
-        b.get(st).get(0).call(Imp.float).gset(G.f)
+        if (Predicate.isTagged(taken, "Taken")) this.gen(taken.self, "", body, fail, bf, delta)
+        body.get(st).get(0).call(Imp.float).gset(group.f)
       },
       () => {
-        b.get(r).i32(-2).op(Op.i32Eq)
-        this.failIf(b, fail)
-        b.get(r).set(0)
+        body.get(localValue).i32(-2).op(Op.i32Eq)
+        this.failIf(body, fail)
+        body.get(localValue).set(0)
       }
     )
     if (finite) {
       // x - x is 0 for finite doubles, NaN otherwise
-      b.gget(G.f).gget(G.f).op(Op.f64Sub).f64(0).op(Op.f64Ne)
-      this.failIf(b, fail)
+      body.gget(group.f).gget(group.f).op(Op.f64Sub).f64(0).op(Op.f64Ne)
+      this.failIf(body, fail)
     }
     if (out === "") return ""
-    this.putF64(b)
+    this.putF64(body)
     return `i=(i+1)&-2;${out}=F[i>>1];i+=2;`
   }
 
@@ -1139,163 +1174,175 @@ class WasmCompiler {
   // Sequences and choice
   // ---------------------------------------------------------------------------
 
-  private seq(node: NodeOf<"Seq">, out: string, b: Body, fail: Label, bf: Vars, d: number): string {
+  private seq(node: NodeOf<"Seq">, out: string, body: Body, fail: Label, bf: Vars, delta: number): string {
     const output = node.output
     if (out === "") {
-      for (const q of node.parsers) this.gen(q, "", b, fail, bf, d)
+      for (const parser of node.parsers) this.gen(parser, "", body, fail, bf, delta)
       return ""
     }
-    if (P.isNumber(output)) {
-      return node.parsers.map((q, i) => this.gen(q, i === output ? out : "", b, fail, bf, d)).join("")
+    if (Predicate.isNumber(output)) {
+      return node.parsers
+        .map((parser, index) => this.gen(parser, index === output ? out : "", body, fail, bf, delta))
+        .join("")
     }
-    const keep = (i: number) => output === "tuple" || output.includes(i)
-    const vars = node.parsers.map((_, i) => (keep(i) ? this.v(bf) : ""))
-    const code = node.parsers.map((q, i) => this.gen(q, vars[i] ?? outOfBounds(i), b, fail, bf, d)).join("")
+    const keep = (index: number) => output === "tuple" || output.includes(index)
+    const vars = node.parsers.map((_, index) => (keep(index) ? this.v(bf) : ""))
+    const code = node.parsers
+      .map((parser, index) => this.gen(parser, vars[index] ?? outOfBounds(index), body, fail, bf, delta))
+      .join("")
     // A pair keeps its indices' order, which may differ from the parsers'
-    const kept = output === "tuple" ? vars.filter((v) => v !== "") : output.map((i) => vars[i] ?? outOfBounds(i))
+    const kept =
+      output === "tuple"
+        ? vars.filter((value) => value !== "")
+        : output.map((index) => vars[index] ?? outOfBounds(index))
     return code + `${out}=[${kept.join(",")}];`
   }
 
-  private alt(node: NodeOf<"Alt">, out: string, b: Body, fail: Label, bf: Vars, d: number): string {
+  private alt(node: NodeOf<"Alt">, out: string, body: Body, fail: Label, bf: Vars, delta: number): string {
     const parsers = node.parsers
-    if (Arr.isReadonlyArrayEmpty(parsers)) {
-      this.failWith(b, fail, Backtrack)
+    if (Array.isReadonlyArrayEmpty(parsers)) {
+      this.failWith(body, fail, Backtrack)
       return ""
     }
-    if (parsers.length === 1) return this.gen(parsers[0] ?? outOfBounds(0), out, b, fail, bf, d)
-    const saved = this.save(b)
+    if (parsers.length === 1) return this.gen(parsers[0] ?? outOfBounds(0), out, body, fail, bf, delta)
+    const saved = this.save(body)
     const cases: Array<string> = []
-    b.block((done) => {
-      parsers.forEach((q, i) => {
-        b.block((bad) => {
-          if (out !== "") this.put(b, [() => b.i32(i)])
-          cases.push(this.gen(q, out, b, bad, bf, d))
-          b.br(done)
+    body.block((done) => {
+      parsers.forEach((parser, index) => {
+        body.block((bad) => {
+          if (out !== "") this.put(body, [() => body.i32(index)])
+          cases.push(this.gen(parser, out, body, bad, bf, delta))
+          body.br(done)
         })
-        this.unlessBacktrack(b, fail)
-        this.restore(b, saved)
+        this.unlessBacktrack(body, fail)
+        this.restore(body, saved)
       })
-      this.failWith(b, fail, Backtrack)
+      this.failWith(body, fail, Backtrack)
     })
     if (out === "") return ""
-    return `switch(T[i++]){${cases.map((c, i) => `case ${i}:{${c}break}`).join("")}}`
+    return `switch(T[i++]){${cases.map((character, index) => `case ${index}:{${character}break}`).join("")}}`
   }
 
   private dispatch(
-    p: ParserLike,
+    parserLike: ParserLike,
     node: NodeOf<"Dispatch">,
     out: string,
-    b: Body,
+    body: Body,
     fail: Label,
     bf: Vars,
-    d: number
+    delta: number
   ): string {
     const { node: sel, peek } = selectorOf(node.selector)
     const cases = node.cases
-    if (cases === undefined || !P.isTagged(sel, "Any") || !this.native(sel.encoding)) {
-      return this.island(p, out, b, fail, "the selector runs in JavaScript")
+    if (cases === undefined || !Predicate.isTagged(sel, "Any") || !this.native(sel.encoding)) {
+      return this.island(parserLike, out, body, fail, "the selector runs in JavaScript")
     }
     const enc = sel.encoding
-    const r = Option.map(Option.fromUndefinedOr(enc), (e) => this.reader(e))
-    const size = this.dispatchSize(r)
-    if (size === 0) return this.island(p, out, b, fail, "the selector runs in JavaScript")
+    const option = Option.map(Option.fromUndefinedOr(enc), (encoding) => this.reader(encoding))
+    const size = this.dispatchSize(option)
+    if (size === 0) return this.island(parserLike, out, body, fail, "the selector runs in JavaScript")
     const bytes = enc === undefined && this.kind === 1
     const choose = (unit: number) => node.choose(bytes ? unit : charOf(unit))
     // The distinct cases, by the units below `size` that select them
     const targets: Array<ParserLike> = []
     for (let unit = 0; unit < size; unit++) {
-      const q = choose(unit)
-      if (q !== undefined && !targets.includes(q)) targets.push(q)
+      const chooseResult = choose(unit)
+      if (chooseResult !== undefined && !targets.includes(chooseResult)) targets.push(chooseResult)
     }
     const closed = node.otherwise === undefined && closedKeys(Reflect.ownKeys(cases), size, bytes)
-    const u = b.local()
-    const st = b.local()
-    b.get(0).set(st)
-    this.selectorUnit(b, r, size)
-    b.set(u)
-    b.get(u).i32(-1).op(Op.i32Eq)
-    this.failIf(b, fail)
+    const localValue = body.local()
+    const st = body.local()
+    body.get(0).set(st)
+    this.selectorUnit(body, option, size)
+    body.set(localValue)
+    body.get(localValue).i32(-1).op(Op.i32Eq)
+    this.failIf(body, fail)
     const code: Array<string> = []
     let general = ""
-    b.block((done) =>
+    body.block((done) =>
       // A block per case, then one for a unit that selects no case and one for the units from `size` up
       this.nested(
-        b,
+        body,
         targets.length + 2,
         (labels) => {
-          const table = Arr.makeBy(size, (unit) => {
-            const q = choose(unit)
-            return q === undefined
+          const table = Array.makeBy(size, (unit) => {
+            const chooseResult = choose(unit)
+            return chooseResult === undefined
               ? (labels[targets.length] ?? outOfBounds(targets.length))
-              : arrayAt(labels, targets.indexOf(q))
+              : arrayAt(labels, targets.indexOf(chooseResult))
           })
-          b.get(u).brTable(table, labels[targets.length + 1] ?? outOfBounds(targets.length + 1))
+          body.get(localValue).brTable(table, labels[targets.length + 1] ?? outOfBounds(targets.length + 1))
         },
-        (j) => {
-          if (j < targets.length) {
-            if (!peek) this.advance(b, Option.match(r, { onNone: () => 1, onSome: (x) => x.width }))
-            if (out !== "") this.put(b, [() => b.i32(j)])
-            code[j] = this.gen(targets[j] ?? outOfBounds(j), out, b, fail, bf, d)
-            b.br(done)
-          } else if (j === targets.length || closed) {
-            this.failWith(b, fail, Backtrack)
+        (innerIndex) => {
+          if (innerIndex < targets.length) {
+            if (!peek) this.advance(body, Option.match(option, { onNone: () => 1, onSome: (reader) => reader.width }))
+            if (out !== "") this.put(body, [() => body.i32(innerIndex)])
+            code[innerIndex] = this.gen(targets[innerIndex] ?? outOfBounds(innerIndex), out, body, fail, bf, delta)
+            body.br(done)
+          } else if (innerIndex === targets.length || closed) {
+            this.failWith(body, fail, Backtrack)
           } else {
             // The dispatch reads a code point beyond the fast units: it runs in JavaScript
-            b.get(st).set(0)
-            if (out !== "") this.put(b, [() => b.i32(targets.length)])
-            general = this.island(p, out, b, fail, "the selector reads a code point beyond the fast units")
-            b.br(done)
+            body.get(st).set(0)
+            if (out !== "") this.put(body, [() => body.i32(targets.length)])
+            general = this.island(parserLike, out, body, fail, "the selector reads a code point beyond the fast units")
+            body.br(done)
           }
         }
       )
     )
     if (out === "") return ""
-    return `switch(T[i++]){${code.map((c, j) => `case ${j}:{${c}break}`).join("")}default:{${general}}}`
+    return `switch(T[i++]){${code.map((character, index) => `case ${index}:{${character}break}`).join("")}default:{${general}}}`
   }
 
   /** How many units a `dispatch` switches on: the units that are whole code points, at most `TableSize`. */
-  private dispatchSize(r: Option.Option<Reader>): number {
-    const limit = Option.match(r, {
+  private dispatchSize(option: Option.Option<Reader>): number {
+    const limit = Option.match(option, {
       onNone: () => (this.kind === 0 ? 0xd800 : TableSize),
-      onSome: (x) => Math.min(x.fast, 0xd800)
+      onSome: (reader) => Math.min(reader.fast, 0xd800)
     })
     return Math.min(limit, TableSize)
   }
 
   /** Pushes the unit a `dispatch` switches on: -1 at the end, `size` for a unit cut short. */
-  private selectorUnit(b: Body, r: Option.Option<Reader>, size: number): void {
-    if (Option.isNone(r)) {
-      this.atEnd(b, 0)
-      b.ifI32(
-        () => b.i32(-1),
-        () => this.load(b, 0)
+  private selectorUnit(body: Body, option: Option.Option<Reader>, size: number): void {
+    if (Option.isNone(option)) {
+      this.atEnd(body, 0)
+      body.ifI32(
+        () => body.i32(-1),
+        () => this.load(body, 0)
       )
       return
     }
-    const reader = r.value
-    reader.guard(b, 0)
-    b.ifI32(
-      () => reader.unit(b, 0),
+    const reader = option.value
+    reader.guard(body, 0)
+    body.ifI32(
+      () => reader.unit(body, 0),
       () => {
-        this.atEnd(b, 0)
-        b.ifI32(
-          () => b.i32(-1),
-          () => b.i32(size)
+        this.atEnd(body, 0)
+        body.ifI32(
+          () => body.i32(-1),
+          () => body.i32(size)
         )
       }
     )
   }
 
   /**
-   * `n` nested blocks around `inner`, which gets their labels, outermost
+   * `count` nested blocks around `inner`, which gets their labels, outermost
    * first; after the end of block `j` (where a branch to its label goes),
    * `after(j)` runs.
    */
-  private nested(b: Body, n: number, inner: (labels: ReadonlyArray<Label>) => void, after: (j: number) => void): void {
-    const open = (j: number, labels: ReadonlyArray<Label>): void => {
-      if (j === n) return inner(labels)
-      b.block((l) => open(j + 1, [...labels, l]))
-      after(j)
+  private nested(
+    body: Body,
+    count: number,
+    inner: (labels: ReadonlyArray<Label>) => void,
+    after: (j: number) => void
+  ): void {
+    const open = (innerIndex: number, labels: ReadonlyArray<Label>): void => {
+      if (innerIndex === count) return inner(labels)
+      body.block((label) => open(innerIndex + 1, [...labels, label]))
+      after(innerIndex)
     }
     open(0, [])
   }
@@ -1305,61 +1352,61 @@ class WasmCompiler {
   // ---------------------------------------------------------------------------
 
   /** An element that is pushed to an array (or not kept). */
-  private collect(self: ParserLike, out: string, d: number): Element {
-    return (b, fail, bf) => {
+  private collect(self: ParserLike, out: string, delta: number): Element {
+    return (body, fail, bf) => {
       if (out === "") {
-        this.gen(self, "", b, fail, bf, d)
+        this.gen(self, "", body, fail, bf, delta)
         return ""
       }
-      const x = this.v(bf)
-      return `${this.gen(self, x, b, fail, bf, d)}${out}.push(${x});`
+      const text = this.v(bf)
+      return `${this.gen(self, text, body, fail, bf, delta)}${out}.push(${text});`
     }
   }
 
   /** The builder of a repetition: its count, then each element. */
   private many(out: string, init: string, element: string, finish: string, bf: Vars): string {
     if (out === "") return ""
-    const n = this.v(bf)
-    const k = this.v(bf)
-    return `${init}${n}=T[i++];for(${k}=0;${k}<${n};${k}++){${element}}${finish}`
+    const name = this.v(bf)
+    const key = this.v(bf)
+    return `${init}${name}=T[i++];for(${key}=0;${key}<${name};${key}++){${element}}${finish}`
   }
 
   /**
    * After a failed element or separator: fails unless it backtracked and
-   * `n` reached `min`; otherwise restores the position and stops.
+   * `count` reached `min`; otherwise restores the position and stops.
    */
-  private stop(b: Body, fail: Label, n: number, min: number, restore: () => void, done: Label): void {
-    this.unlessBacktrack(b, fail)
+  private stop(body: Body, fail: Label, count: number, min: number, restore: () => void, done: Label): void {
+    this.unlessBacktrack(body, fail)
     if (min > 0) {
-      b.get(n).i32(bound(min)).op(Op.i32LtU)
-      b.if(() => b.br(fail))
+      body.get(count).i32(bound(min)).op(Op.i32LtU)
+      body.if(() => body.br(fail))
     }
     restore()
-    b.br(done)
+    body.br(done)
   }
 
-  /** Counts an element in local `n` and goes on to the next. */
-  private nextElement(b: Body, n: number, again: Label): void {
-    b.get(n).i32(1).op(Op.i32Add).set(n)
-    b.br(again)
+  /** Counts an element in local `count` and goes on to the next. */
+  private nextElement(body: Body, count: number, again: Label): void {
+    body.get(count).i32(1).op(Op.i32Add).set(count)
+    body.br(again)
   }
 
-  /** Writes the count in local `n` to the trace word reserved at `slot`, if any. Returns no builder code. */
-  private counted(b: Body, slot: number, n: number): string {
-    if (slot >= 0) b.get(slot).get(n).mem(Op.i32Store, 2, 0)
+  /** Writes the count in local `count` to the trace word reserved at `slot`, if any. Returns no builder code. */
+  private counted(body: Body, slot: number, count: number): string {
+    if (slot >= 0) body.get(slot).get(count).mem(Op.i32Store, 2, 0)
     return ""
   }
 
   /** An unbounded repetition that consumed nothing since `from` fails with `Cut`, as the interpreter does. */
-  private progress(b: Body, fail: Label, from: number): void {
-    b.get(0).get(from).op(Op.i32Eq)
-    b.if(() => this.failWith(b, fail, Cut))
+  private progress(body: Body, fail: Label, from: number): void {
+    body.get(0).get(from).op(Op.i32Eq)
+    body.if(() => this.failWith(body, fail, Cut))
   }
 
   repeat(
     node: NodeOf<"Repeat"> | NodeOf<"Fold">,
     out: string,
-    b: Body,
+    body: Body,
     fail: Label,
     bf: Vars,
     element: Element,
@@ -1367,99 +1414,99 @@ class WasmCompiler {
     finish = ""
   ): string {
     const { max, min } = node
-    const n = b.local()
-    const slot = out === "" ? -1 : this.slot(b)
+    const count = body.local()
+    const slot = out === "" ? -1 : this.slot(body)
     let elementCode = ""
-    b.i32(0).set(n)
-    b.block((done) => {
-      this.loop(b, (again) => {
-        if (!unbounded(max)) b.get(n).i32(bound(max)).op(Op.i32GeU).brIf(done)
-        const saved = this.save(b)
+    body.i32(0).set(count)
+    body.block((done) => {
+      this.loop(body, (again) => {
+        if (!unbounded(max)) body.get(count).i32(bound(max)).op(Op.i32GeU).brIf(done)
+        const saved = this.save(body)
         this.attempt(
-          b,
+          body,
           (bad) => {
-            elementCode = element(b, bad, bf)
-            this.progress(b, fail, saved[0])
-            this.nextElement(b, n, again)
+            elementCode = element(body, bad, bf)
+            this.progress(body, fail, saved[0])
+            this.nextElement(body, count, again)
           },
-          () => this.stop(b, fail, n, min, () => this.restore(b, saved), done)
+          () => this.stop(body, fail, count, min, () => this.restore(body, saved), done)
         )
       })
     })
-    return this.counted(b, slot, n) + this.many(out, init, elementCode, finish, bf)
+    return this.counted(body, slot, count) + this.many(out, init, elementCode, finish, bf)
   }
 
-  private fold(node: NodeOf<"Fold">, out: string, b: Body, fail: Label, bf: Vars, d: number): string {
-    const f = this.const(node.f)
+  private fold(node: NodeOf<"Fold">, out: string, second: Body, fail: Label, bf: Vars, delta: number): string {
+    const constText = this.const(node.f)
     const element: Element = (body, bad, vars) => {
       if (out === "") {
-        this.gen(node.self, "", body, bad, vars, d)
+        this.gen(node.self, "", body, bad, vars, delta)
         return ""
       }
-      const x = this.v(vars)
-      return `${this.gen(node.self, x, body, bad, vars, d)}${out}=${f}(${out},${x});`
+      const text = this.v(vars)
+      return `${this.gen(node.self, text, body, bad, vars, delta)}${out}=${constText}(${out},${text});`
     }
-    return this.repeat(node, out, b, fail, bf, element, out === "" ? "" : `${out}=${this.const(node.init)}();`)
+    return this.repeat(node, out, second, fail, bf, element, out === "" ? "" : `${out}=${this.const(node.init)}();`)
   }
 
   separated(
     node: NodeOf<"Separated">,
     out: string,
-    b: Body,
+    body: Body,
     fail: Label,
     bf: Vars,
-    d: number,
+    delta: number,
     element: Element,
     init = out === "" ? "" : `${out}=[];`,
     finish = ""
   ): string {
     const { max, min } = node
     if (max === 0) return out === "" ? "" : `${init}${finish}`
-    const n = b.local()
-    const st = b.local()
-    const t = b.local()
-    const slot = out === "" ? -1 : this.slot(b)
+    const count = body.local()
+    const st = body.local()
+    const localValue = body.local()
+    const slot = out === "" ? -1 : this.slot(body)
     let elementCode = ""
-    const mark = () => b.get(0).set(st).get(b.tp).set(t)
-    const back = () => b.get(st).set(0).get(t).set(b.tp)
-    b.i32(0).set(n)
-    b.block((done) => {
+    const mark = () => body.get(0).set(st).get(body.tp).set(localValue)
+    const back = () => body.get(st).set(0).get(localValue).set(body.tp)
+    body.i32(0).set(count)
+    body.block((done) => {
       mark()
       this.attempt(
-        b,
+        body,
         (bad) => {
-          elementCode = element(b, bad, bf)
-          b.i32(1).set(n)
+          elementCode = element(body, bad, bf)
+          body.i32(1).set(count)
         },
         () => {
           // The first element failed: fatal unless it backtracked and none are needed
-          this.unlessBacktrack(b, fail)
-          if (min > 0) b.br(fail)
+          this.unlessBacktrack(body, fail)
+          if (min > 0) body.br(fail)
           back()
-          b.br(done)
+          body.br(done)
         }
       )
-      this.loop(b, (again) => {
-        if (!unbounded(max)) b.get(n).i32(bound(max)).op(Op.i32GeU).brIf(done)
+      this.loop(body, (again) => {
+        if (!unbounded(max)) body.get(count).i32(bound(max)).op(Op.i32GeU).brIf(done)
         mark()
         this.attempt(
-          b,
-          (bad) => this.gen(node.separator, "", b, bad, bf, d),
-          () => this.stop(b, fail, n, min, back, done)
+          body,
+          (bad) => this.gen(node.separator, "", body, bad, bf, delta),
+          () => this.stop(body, fail, count, min, back, done)
         )
-        this.progress(b, fail, st)
+        this.progress(body, fail, st)
         this.attempt(
-          b,
+          body,
           (bad) => {
             // The same element code again: its builder code is the same
-            element(b, bad, new Vars())
-            this.nextElement(b, n, again)
+            element(body, bad, new Vars())
+            this.nextElement(body, count, again)
           },
-          () => this.stop(b, fail, n, min, back, done)
+          () => this.stop(body, fail, count, min, back, done)
         )
       })
     })
-    return this.counted(b, slot, n) + this.many(out, init, elementCode, finish, bf)
+    return this.counted(body, slot, count) + this.many(out, init, elementCode, finish, bf)
   }
 
   /**
@@ -1467,27 +1514,34 @@ class WasmCompiler {
    * the usual one, and the builder assigns each entry as it is read, as the
    * JIT does (see `internal/entries.ts`).
    */
-  private entries(p: ParserLike, out: string, b: Body, fail: Label, bf: Vars, d: number): string {
-    const node = nodeOf(p)
-    if (P.isTagged(node, "Mode")) {
-      return this.withMode(b, node, fail, (bad) => this.entries(node.self, out, b, bad, bf, d))
+  private entries(parserLike: ParserLike, out: string, second: Body, fail: Label, bf: Vars, delta: number): string {
+    const node = nodeOf(parserLike)
+    if (Predicate.isTagged(node, "Mode")) {
+      return this.withMode(second, node, fail, (bad) => this.entries(node.self, out, second, bad, bf, delta))
     }
-    if (P.isTagged(node, "Seq") && P.isNumber(node.output)) {
+    if (Predicate.isTagged(node, "Seq") && Predicate.isNumber(node.output)) {
       const kept = node.output
       return node.parsers
-        .map((q, j) => (j === kept ? this.entries(q, out, b, fail, bf, d) : this.gen(q, "", b, fail, bf, d)))
+        .map((parser, index) =>
+          index === kept
+            ? this.entries(parser, out, second, fail, bf, delta)
+            : this.gen(parser, "", second, fail, bf, delta)
+        )
         .join("")
     }
-    if (isDiagnostic(node)) return this.entries(node.self, out, b, fail, bf, d)
-    const pair = P.isTagged(node, "Repeat") || P.isTagged(node, "Separated") ? pairOf(node.self) : undefined
-    if ((P.isTagged(node, "Repeat") || P.isTagged(node, "Separated")) && pair !== undefined) {
+    if (isDiagnostic(node)) return this.entries(node.self, out, second, fail, bf, delta)
+    const pair =
+      Predicate.isTagged(node, "Repeat") || Predicate.isTagged(node, "Separated") ? pairOf(node.self) : undefined
+    if ((Predicate.isTagged(node, "Repeat") || Predicate.isTagged(node, "Separated")) && pair !== undefined) {
       const deferred = this.v(bf)
       // The element's variables are declared in the enclosing builder function
       const element: Element = (body, bad) => {
         const key = this.v(bf)
         const value = this.v(bf)
         const code = pair.parsers
-          .map((q, j) => this.gen(q, j === pair.key ? key : j === pair.value ? value : "", body, bad, bf, d))
+          .map((parser, index) =>
+            this.gen(parser, index === pair.key ? key : index === pair.value ? value : "", body, bad, bf, delta)
+          )
           .join("")
         return (
           code +
@@ -1497,12 +1551,12 @@ class WasmCompiler {
       }
       const init = `${out}={};${deferred}=void 0;`
       const finish = `if(${deferred}!==void 0)R.flushEntries(${out},${deferred});`
-      return P.isTagged(node, "Repeat")
-        ? this.repeat(node, out, b, fail, bf, element, init, finish)
-        : this.separated(node, out, b, fail, bf, d, element, init, finish)
+      return Predicate.isTagged(node, "Repeat")
+        ? this.repeat(node, out, second, fail, bf, element, init, finish)
+        : this.separated(node, out, second, fail, bf, delta, element, init, finish)
     }
-    const x = this.v(bf)
-    return this.gen(p, x, b, fail, bf, d) + `${out}=${this.const(fromEntries)}(${x});`
+    const text = this.v(bf)
+    return this.gen(parserLike, text, second, fail, bf, delta) + `${out}=${this.const(fromEntries)}(${text});`
   }
 
   // ---------------------------------------------------------------------------
@@ -1516,11 +1570,11 @@ class WasmCompiler {
       return {
         width: 2,
         fast: 0xd800,
-        guard: (b, pos) => this.end(b.get(pos).i32(1).op(Op.i32Add)).op(Op.i32LtU),
-        unit: (b, pos) => {
-          this.load(b, pos, lo)
-          this.load(b, pos, hi)
-          b.i32(8).op(Op.i32Shl, Op.i32Or)
+        guard: (body, pos) => this.end(body.get(pos).i32(1).op(Op.i32Add)).op(Op.i32LtU),
+        unit: (body, pos) => {
+          this.load(body, pos, lo)
+          this.load(body, pos, hi)
+          body.i32(8).op(Op.i32Shl, Op.i32Or)
         },
         decode: this.decoder(enc)
       }
@@ -1528,41 +1582,42 @@ class WasmCompiler {
     return {
       width: 1,
       fast: enc === latin1 ? TableSize : fastLimit(enc),
-      guard: (b, pos) => this.end(b.get(pos)).op(Op.i32LtU),
-      unit: (b, pos) => this.load(b, pos),
+      guard: (body, pos) => this.end(body.get(pos)).op(Op.i32LtU),
+      unit: (body, pos) => this.load(body, pos),
       decode: enc === latin1 ? -1 : this.decoder(enc)
     }
   }
 
   /**
-   * Pushes whether the code point in local `c`, known to be below `below`,
+   * Pushes whether the code point in local `third`, known to be below `below`,
    * is in the set (taking `negate` into account). Known ranges compile to
    * comparisons, testing the accepted runs or the rejected ones, whichever
    * takes fewer; otherwise a table below `TableSize`, then the ranges or the
    * set's test above it.
    */
-  private member(cs: CharSet, negate: boolean, c: number, b: Body, below = 0x110000): void {
+  private member(cs: CharSet, negate: boolean, third: number, body: Body, below = 0x110000): void {
     const max = Math.min(below, this.kind === 1 && this.tokenBytes ? 256 : 0x110000) - 1
     const runs = acceptedRuns(cs, negate, max)
     const cost = (rs: ReadonlyArray<readonly [number, number]>) =>
-      rs.reduce((n, [lo, hi]) => n + (lo === hi || lo === 0 || hi >= max ? 1 : 2), 0)
+      rs.reduce((total, [lo, hi]) => total + (lo === hi || lo === 0 || hi >= max ? 1 : 2), 0)
     /** Pushes whether `c` is in one of the runs. */
     const compare = (rs: ReadonlyArray<readonly [number, number]>) => {
-      if (Arr.isReadonlyArrayEmpty(rs)) {
-        b.i32(0)
+      if (Array.isReadonlyArrayEmpty(rs)) {
+        body.i32(0)
         return
       }
-      rs.forEach(([lo, hi], k) => {
-        if (lo === hi) b.get(c).i32(lo).op(Op.i32Eq)
-        else if (lo === 0) b.get(c).i32(hi).op(Op.i32LeU)
-        else if (hi >= max) b.get(c).i32(lo).op(Op.i32GeU)
+      rs.forEach(([lo, hi], index) => {
+        if (lo === hi) body.get(third).i32(lo).op(Op.i32Eq)
+        else if (lo === 0) body.get(third).i32(hi).op(Op.i32LeU)
+        else if (hi >= max) body.get(third).i32(lo).op(Op.i32GeU)
         else
-          b.get(c)
+          body
+            .get(third)
             .i32(lo)
             .op(Op.i32Sub)
             .i32(hi - lo)
             .op(Op.i32LeU)
-        if (k > 0) b.op(Op.i32Or)
+        if (index > 0) body.op(Op.i32Or)
       })
     }
     if (Option.isSome(runs)) {
@@ -1572,18 +1627,19 @@ class WasmCompiler {
         if (cost(accept) <= cost(reject)) compare(accept)
         else {
           compare(reject)
-          b.op(Op.i32Eqz)
+          body.op(Op.i32Eqz)
         }
         return
       }
     }
     const table = new Uint8Array(TableSize)
-    for (let x = 0; x < TableSize; x++) table[x] = (cs.table[x] === 1) !== negate ? 1 : 0
+    for (let xValue = 0; xValue < TableSize; xValue++) table[xValue] = (cs.table[xValue] === 1) !== negate ? 1 : 0
     const callTest = () => {
       const test = cs.test
-      this.tests.push((x) => (test(x) !== negate ? 1 : 0))
-      b.i32(this.tests.length - 1)
-        .get(c)
+      this.tests.push((xValue) => (test(xValue) !== negate ? 1 : 0))
+      body
+        .i32(this.tests.length - 1)
+        .get(third)
         .call(Imp.test)
     }
     const offset = this.table(table)
@@ -1592,13 +1648,13 @@ class WasmCompiler {
       return
     }
     if (max < TableSize) {
-      b.get(c).mem(Op.i32Load8U, 0, offset)
+      body.get(third).mem(Op.i32Load8U, 0, offset)
       return
     }
     const high = Option.map(runs, (rs) => rs.filter(([, hi]) => hi >= TableSize))
-    b.get(c).i32(TableSize).op(Op.i32LtU)
-    b.ifI32(
-      () => b.get(c).mem(Op.i32Load8U, 0, offset),
+    body.get(third).i32(TableSize).op(Op.i32LtU)
+    body.ifI32(
+      () => body.get(third).mem(Op.i32Load8U, 0, offset),
       () => {
         if (Option.isSome(high) && cost(high.value) <= 6) compare(high.value)
         else callTest()
@@ -1610,154 +1666,165 @@ class WasmCompiler {
   private tokenBytes = false
 
   /** Places a membership table in memory, returning its address. */
-  private table(t: Uint8Array): number {
-    for (let i = 0; i < this.tables.length; i++) {
-      if ((this.tables[i] ?? outOfBounds(i)).every((x, j) => x === (t[j] ?? outOfBounds(j)))) return i * TableSize
+  private table(bytes: Uint8Array): number {
+    for (let index = 0; index < this.tables.length; index++) {
+      if (
+        (this.tables[index] ?? outOfBounds(index)).every(
+          (xValue, innerIndex) => xValue === (bytes[innerIndex] ?? outOfBounds(innerIndex))
+        )
+      )
+        return index * TableSize
     }
     // Full: -1, and the set is tested by its function
     if ((this.tables.length + 1) * TableSize > TablesEnd) return -1
-    this.tables.push(t)
+    this.tables.push(bytes)
     return (this.tables.length - 1) * TableSize
   }
 
-  /** Pushes whether a whole unit below `r.fast` is at `p`, leaving it in local `c`. `p < E` holds. */
-  private fastUnit(r: Reader, b: Body, c: number): void {
-    if (r.width === 1) {
-      r.unit(b, 0)
-      b.tee(c).i32(r.fast).op(Op.i32LtU)
+  /** Pushes whether a whole unit below `r.fast` is at `p`, leaving it in local `third`. `p < E` holds. */
+  private fastUnit(reader: Reader, body: Body, third: number): void {
+    if (reader.width === 1) {
+      reader.unit(body, 0)
+      body.tee(third).i32(reader.fast).op(Op.i32LtU)
       return
     }
-    r.guard(b, 0)
-    b.ifI32(
+    reader.guard(body, 0)
+    body.ifI32(
       () => {
-        r.unit(b, 0)
-        b.tee(c).i32(r.fast).op(Op.i32LtU)
+        reader.unit(body, 0)
+        body.tee(third).i32(reader.fast).op(Op.i32LtU)
       },
-      () => b.i32(0)
+      () => body.i32(0)
     )
   }
 
   /**
-   * Reads the code point at `p` into local `c` and its width into `w`,
+   * Reads the code point at `p` into local `third` and its width into `weight`,
    * branching to `stop` when it is malformed or cut short. `p < E` holds.
    */
-  private readCodePoint(enc: Enc, b: Body, c: number, w: number, stop: Label): void {
+  private readCodePoint(enc: Enc, body: Body, third: number, weight: number, stop: Label): void {
     if (enc === undefined) {
-      this.load(b, 0)
-      b.set(c).i32(1).set(w)
+      this.load(body, 0)
+      body.set(third).i32(1).set(weight)
       // Token on strings: code points, with lenient surrogates
-      if (this.kind === 0) this.lenientPair(b, c, w)
+      if (this.kind === 0) this.lenientPair(body, third, weight)
       return
     }
-    const r = this.reader(enc)
-    if (r.decode < 0) {
-      r.unit(b, 0)
-      b.set(c).i32(1).set(w)
+    const reader = this.reader(enc)
+    if (reader.decode < 0) {
+      reader.unit(body, 0)
+      body.set(third).i32(1).set(weight)
       return
     }
-    this.fastUnit(r, b, c)
-    b.if(
-      () => b.i32(r.width).set(w),
+    this.fastUnit(reader, body, third)
+    body.if(
+      () => body.i32(reader.width).set(weight),
       () => {
-        b.get(0).call(r.decode).tee(c).i32(0).op(Op.i32LtS).brIf(stop)
-        b.gget(G.w).set(w)
+        body.get(0).call(reader.decode).tee(third).i32(0).op(Op.i32LtS).brIf(stop)
+        body.gget(group.w).set(weight)
       }
     )
   }
 
-  /** `Token` on strings: a high surrogate in `c` followed by a low one is read as their pair. */
-  private lenientPair(b: Body, c: number, w: number): void {
-    b.get(c).i32(0xfc00).op(Op.i32And).i32(0xd800).op(Op.i32Eq)
-    b.if(() => {
-      b.get(0).i32(1).op(Op.i32Add).gget(G.len).op(Op.i32LtU)
-      b.if(() => {
-        this.load(b, 0, 1)
-        const lo = b.local()
-        b.tee(lo).i32(0xfc00).op(Op.i32And).i32(0xdc00).op(Op.i32Eq)
-        b.if(() => {
-          pair(b, c, lo)
-          b.set(c)
-          b.i32(2).set(w)
+  /** `Token` on strings: a high surrogate in `third` followed by a low one is read as their pair. */
+  private lenientPair(body: Body, third: number, weight: number): void {
+    body.get(third).i32(0xfc00).op(Op.i32And).i32(0xd800).op(Op.i32Eq)
+    body.if(() => {
+      body.get(0).i32(1).op(Op.i32Add).gget(group.len).op(Op.i32LtU)
+      body.if(() => {
+        this.load(body, 0, 1)
+        const lo = body.local()
+        body.tee(lo).i32(0xfc00).op(Op.i32And).i32(0xdc00).op(Op.i32Eq)
+        body.if(() => {
+          pair(body, third, lo)
+          body.set(third)
+          body.i32(2).set(weight)
         })
       })
     })
   }
 
-  private token(s: Site, node: NodeOf<"Any" | "Literal" | "OneOf" | "TakeWhile">): string {
+  private token(site: Site, node: NodeOf<"Any" | "Literal" | "OneOf" | "TakeWhile">): string {
     const enc = node.encoding
-    if (!this.native(enc)) return this.island(s.p, s.out, s.b, s.fail, "the encoding is decoded in JavaScript")
+    if (!this.native(enc))
+      return this.island(site.p, site.out, site.b, site.fail, "the encoding is decoded in JavaScript")
     this.tokenBytes = enc === undefined && this.kind === 1
-    if (P.isTagged(node, "Literal")) return this.literal(s, node)
-    if (P.isTagged(node, "TakeWhile")) return this.takeWhile(s, node)
-    return this.single(s, node)
+    if (Predicate.isTagged(node, "Literal")) return this.literal(site, node)
+    if (Predicate.isTagged(node, "TakeWhile")) return this.takeWhile(site, node)
+    return this.single(site, node)
   }
 
   /** `any` and `oneOf`: one code point. */
-  private single(s: Site, node: NodeOf<"Any" | "OneOf">): string {
-    const { b } = s
+  private single(site: Site, node: NodeOf<"Any" | "OneOf">): string {
+    const { b: body } = site
     const enc = node.encoding
-    const c = b.local()
-    const w = b.local()
-    const st = b.local()
-    b.get(0).set(st)
+    const firstLocalValue = body.local()
+    const localValue = body.local()
+    const st = body.local()
+    body.get(0).set(st)
     this.attempt(
-      b,
+      body,
       (bad) => {
-        this.atEnd(b, 0)
-        b.brIf(bad)
-        this.readCodePoint(enc, b, c, w, bad)
-        if (P.isTagged(node, "OneOf")) {
-          this.member(enc === undefined ? tokenSet(node.set, this.kind) : textSet(node.set), node.negate, c, b)
-          b.op(Op.i32Eqz).brIf(bad)
+        this.atEnd(body, 0)
+        body.brIf(bad)
+        this.readCodePoint(enc, body, firstLocalValue, localValue, bad)
+        if (Predicate.isTagged(node, "OneOf")) {
+          this.member(
+            enc === undefined ? tokenSet(node.set, this.kind) : textSet(node.set),
+            node.negate,
+            firstLocalValue,
+            body
+          )
+          body.op(Op.i32Eqz).brIf(bad)
         }
-        b.get(0).get(w).op(Op.i32Add).set(0)
+        body.get(0).get(localValue).op(Op.i32Add).set(0)
       },
-      () => this.failWith(b, s.fail, Backtrack)
+      () => this.failWith(body, site.fail, Backtrack)
     )
-    if (s.out === "") return ""
+    if (site.out === "") return ""
     if (enc !== undefined) {
-      this.put(b, [() => b.get(c)])
-      return this.set(s, "R.charOf(T[i++])")
+      this.put(body, [() => body.get(firstLocalValue)])
+      return this.set(site, "R.charOf(T[i++])")
     }
-    this.put(b, [() => b.get(st), () => b.get(0)])
-    return this.set(s, this.kind === 0 ? "I.slice(T[i],T[i+1]);i+=2" : "I[T[i]];i+=2")
+    this.put(body, [() => body.get(st), () => body.get(0)])
+    return this.set(site, this.kind === 0 ? "I.slice(T[i],T[i+1]);i+=2" : "I[T[i]];i+=2")
   }
 
-  private takeWhile(s: Site, node: NodeOf<"TakeWhile">): string {
-    const { b } = s
+  private takeWhile(site: Site, node: NodeOf<"TakeWhile">): string {
+    const { b: body } = site
     const enc = node.encoding
     const { max, min } = node
     const set: Membership = {
       cs: enc === undefined ? tokenSet(node.set, this.kind) : textSet(node.set),
       negate: node.negate,
-      c: b.local()
+      c: body.local()
     }
-    const w = b.local()
-    const st = b.local()
-    b.get(0).set(st)
+    const localValue = body.local()
+    const st = body.local()
+    body.get(0).set(st)
     const counted = max !== Infinity || min > 1
-    const n = b.local()
-    if (counted) b.i32(0).set(n)
+    const count = body.local()
+    if (counted) body.i32(0).set(count)
     // UTF-8: whether the slice has a byte from 0x80 up, traced in the sign bit of its start
-    const wide = enc === utf8 && s.out !== "" ? b.local() : -1
-    if (wide >= 0) b.i32(0).set(wide)
-    b.block((stop) => {
-      if (!counted && this.vectorRun(enc, set)) this.byteRun(b, set, stop)
-      b.loop((again) => {
-        this.atEnd(b, 0)
-        b.brIf(stop)
-        if (!unbounded(max)) b.get(n).i32(bound(max)).op(Op.i32GeU).brIf(stop)
-        this.whileStep(enc, b, set, w, wide, stop)
-        if (counted) b.get(n).i32(1).op(Op.i32Add).set(n)
-        b.br(again)
+    const wide = enc === utf8 && site.out !== "" ? body.local() : -1
+    if (wide >= 0) body.i32(0).set(wide)
+    body.block((stop) => {
+      if (!counted && this.vectorRun(enc, set)) this.byteRun(body, set, stop)
+      body.loop((again) => {
+        this.atEnd(body, 0)
+        body.brIf(stop)
+        if (!unbounded(max)) body.get(count).i32(bound(max)).op(Op.i32GeU).brIf(stop)
+        this.whileStep(enc, body, set, localValue, wide, stop)
+        if (counted) body.get(count).i32(1).op(Op.i32Add).set(count)
+        body.br(again)
       })
     })
     if (min > 0) {
-      if (counted) b.get(n).i32(bound(min)).op(Op.i32LtU)
-      else b.get(0).get(st).op(Op.i32Eq)
-      this.failIf(b, s.fail)
+      if (counted) body.get(count).i32(bound(min)).op(Op.i32LtU)
+      else body.get(0).get(st).op(Op.i32Eq)
+      this.failIf(body, site.fail)
     }
-    return this.sliceValue(s, enc, st, wide)
+    return this.sliceValue(site, enc, st, wide)
   }
 
   /**
@@ -1771,38 +1838,39 @@ class WasmCompiler {
    * sixteen-bit, stay scalar: on the JSON benchmark, whose runs are short,
    * a vector step there costs more than it saves.)
    */
-  private byteRun(b: Body, set: Membership, stop: Label): void {
-    const x = b.localV128()
-    const y = b.localV128()
-    const accepted = this.acceptedBytes(b, set)
-    b.block((done) => {
-      b.loop((again) => {
-        this.end(b).get(0).op(Op.i32Sub).i32(16).op(Op.i32LtS).brIf(done)
-        b.get(0).simd(Simd.v128Load, 0, Input).set(x)
-        accepted(x)
-        b.tee(x).simd(Simd.i8x16AllTrue)
-        b.if(() => {
-          this.advance(b, 16)
+  private byteRun(body: Body, set: Membership, stop: Label): void {
+    const xValue = body.localV128()
+    const yValue = body.localV128()
+    const accepted = this.acceptedBytes(body, set)
+    body.block((done) => {
+      body.loop((again) => {
+        this.end(body).get(0).op(Op.i32Sub).i32(16).op(Op.i32LtS).brIf(done)
+        body.get(0).simd(Simd.v128Load, 0, Input).set(xValue)
+        accepted(xValue)
+        body.tee(xValue).simd(Simd.i8x16AllTrue)
+        body.if(() => {
+          this.advance(body, 16)
           // A run this long may be longer: thirty-two bytes at a time
-          b.block((short) => {
-            b.loop((more) => {
-              this.end(b).get(0).op(Op.i32Sub).i32(32).op(Op.i32LtS).brIf(short)
-              b.get(0).simd(Simd.v128Load, 0, Input).set(x)
-              b.get(0)
+          body.block((short) => {
+            body.loop((more) => {
+              this.end(body).get(0).op(Op.i32Sub).i32(32).op(Op.i32LtS).brIf(short)
+              body.get(0).simd(Simd.v128Load, 0, Input).set(xValue)
+              body
+                .get(0)
                 .simd(Simd.v128Load, 0, Input + 16)
-                .set(y)
-              accepted(x)
-              accepted(y)
-              b.simd(Simd.v128And).simd(Simd.i8x16AllTrue).op(Op.i32Eqz).brIf(short)
-              this.advance(b, 32)
-              b.br(more)
+                .set(yValue)
+              accepted(xValue)
+              accepted(yValue)
+              body.simd(Simd.v128And).simd(Simd.i8x16AllTrue).op(Op.i32Eqz).brIf(short)
+              this.advance(body, 32)
+              body.br(more)
             })
           })
-          b.br(again)
+          body.br(again)
         })
         // Up to the first byte that is not accepted: the end of the run
-        b.get(0).get(x).simd(Simd.i8x16Bitmask).i32(-1).op(Op.i32Xor).op(Op.i32Ctz).op(Op.i32Add).set(0)
-        b.br(stop)
+        body.get(0).get(xValue).simd(Simd.i8x16Bitmask).i32(-1).op(Op.i32Xor).op(Op.i32Ctz).op(Op.i32Add).set(0)
+        body.br(stop)
       })
     })
   }
@@ -1819,91 +1887,92 @@ class WasmCompiler {
    * swizzles of nibble tables for each half of the byte values. Its
    * constants are set up here, in locals.
    */
-  private acceptedBytes(b: Body, set: Membership): (x: number) => void {
+  private acceptedBytes(body: Body, set: Membership): (x: number) => void {
     const rejected: Array<number> = []
-    for (let c = 0; c < 256 && rejected.length <= MaxStops; c++) {
-      if ((set.cs.table[c] === 1) === set.negate) rejected.push(c)
+    for (let code = 0; code < 256 && rejected.length <= MaxStops; code++) {
+      if ((set.cs.table[code] === 1) === set.negate) rejected.push(code)
     }
     if (rejected.length <= MaxStops) {
-      const stops = rejected.map((c) => {
-        const l = b.localV128()
-        b.i32(c).simd(Simd.i8x16Splat).set(l)
-        return l
+      const stops = rejected.map((code) => {
+        const localV128Value = body.localV128()
+        body.i32(code).simd(Simd.i8x16Splat).set(localV128Value)
+        return localV128Value
       })
-      return (x) => {
-        b.v128(Zeros)
-        for (const l of stops) b.get(x).get(l).simd(Simd.i8x16Eq).simd(Simd.v128Or)
-        b.simd(Simd.v128Not)
+      return (xValue) => {
+        body.v128(Zeros)
+        for (const stop of stops) body.get(xValue).get(stop).simd(Simd.i8x16Eq).simd(Simd.v128Or)
+        body.simd(Simd.v128Not)
       }
     }
-    const tables = [nibbleTable(set, 0), nibbleTable(set, 8)].map((table, k) => {
-      const lo = b.localV128()
-      const bits = b.localV128()
-      b.v128(table)
+    const tables = [nibbleTable(set, 0), nibbleTable(set, 8)].map((table, index) => {
+      const lo = body.localV128()
+      const bits = body.localV128()
+      body
+        .v128(table)
         .set(lo)
-        .v128(k === 0 ? HighNibbleBits : UpperNibbleBits)
+        .v128(index === 0 ? HighNibbleBits : UpperNibbleBits)
         .set(bits)
       return [lo, bits] as const
     })
-    return (x) => {
-      tables.forEach(([lo, bits], k) => {
-        b.get(lo).get(x).v128(LowNibbles).simd(Simd.v128And)
-        nibbleSwizzle(b)
-        b.get(bits).get(x).i32(4).simd(Simd.i8x16ShrU)
-        nibbleSwizzle(b)
-        b.simd(Simd.v128And)
-        if (k > 0) b.simd(Simd.v128Or)
+    return (xValue) => {
+      tables.forEach(([lo, bits], index) => {
+        body.get(lo).get(xValue).v128(LowNibbles).simd(Simd.v128And)
+        nibbleSwizzle(body)
+        body.get(bits).get(xValue).i32(4).simd(Simd.i8x16ShrU)
+        nibbleSwizzle(body)
+        body.simd(Simd.v128And)
+        if (index > 0) body.simd(Simd.v128Or)
       })
-      b.v128(Zeros).simd(Simd.i8x16Ne)
+      body.v128(Zeros).simd(Simd.i8x16Ne)
     }
   }
 
   /** One code point of a `takeWhile`: advances past it, or branches to `stop`. */
-  private whileStep(enc: Enc, b: Body, set: Membership, w: number, wide: number, stop: Label): void {
-    const r = Option.map(Option.fromUndefinedOr(enc), (e) => this.reader(e))
-    if (Option.isSome(r) && r.value.decode >= 0) {
+  private whileStep(enc: Enc, body: Body, set: Membership, weight: number, wide: number, stop: Label): void {
+    const option = Option.map(Option.fromUndefinedOr(enc), (encoding) => this.reader(encoding))
+    if (Option.isSome(option) && option.value.decode >= 0) {
       // Text: the encoding's single-unit code points inline, the rest decoded
-      const reader = r.value
-      this.fastUnit(reader, b, set.c)
-      b.if(
+      const reader = option.value
+      this.fastUnit(reader, body, set.c)
+      body.if(
         () => {
-          this.member(set.cs, set.negate, set.c, b, reader.fast)
-          b.op(Op.i32Eqz).brIf(stop)
-          this.advance(b, reader.width)
+          this.member(set.cs, set.negate, set.c, body, reader.fast)
+          body.op(Op.i32Eqz).brIf(stop)
+          this.advance(body, reader.width)
         },
         () => {
-          b.get(0).call(reader.decode).tee(set.c).i32(0).op(Op.i32LtS).brIf(stop)
-          if (wide >= 0) b.i32(1).set(wide)
-          this.member(set.cs, set.negate, set.c, b)
-          b.op(Op.i32Eqz).brIf(stop)
-          b.get(0).gget(G.w).op(Op.i32Add).set(0)
+          body.get(0).call(reader.decode).tee(set.c).i32(0).op(Op.i32LtS).brIf(stop)
+          if (wide >= 0) body.i32(1).set(wide)
+          this.member(set.cs, set.negate, set.c, body)
+          body.op(Op.i32Eqz).brIf(stop)
+          body.get(0).gget(group.w).op(Op.i32Add).set(0)
         }
       )
       return
     }
     if (enc === undefined && this.kind === 0) {
       // Token on strings: a unit that isn't a surrogate is a code point
-      this.load(b, 0)
-      b.tee(set.c).i32(0xf800).op(Op.i32And).i32(0xd800).op(Op.i32Ne)
-      b.if(
+      this.load(body, 0)
+      body.tee(set.c).i32(0xf800).op(Op.i32And).i32(0xd800).op(Op.i32Ne)
+      body.if(
         () => {
-          this.member(set.cs, set.negate, set.c, b, 0x10000)
-          b.op(Op.i32Eqz).brIf(stop)
-          this.advance(b, 1)
+          this.member(set.cs, set.negate, set.c, body, 0x10000)
+          body.op(Op.i32Eqz).brIf(stop)
+          this.advance(body, 1)
         },
-        () => this.codePointStep(enc, b, set, w, stop)
+        () => this.codePointStep(enc, body, set, weight, stop)
       )
       return
     }
-    this.codePointStep(enc, b, set, w, stop)
+    this.codePointStep(enc, body, set, weight, stop)
   }
 
   /** Reads a code point and tests it, advancing past it, or branches to `stop`. */
-  private codePointStep(enc: Enc, b: Body, set: Membership, w: number, stop: Label): void {
-    this.readCodePoint(enc, b, set.c, w, stop)
-    this.member(set.cs, set.negate, set.c, b)
-    b.op(Op.i32Eqz).brIf(stop)
-    b.get(0).get(w).op(Op.i32Add).set(0)
+  private codePointStep(enc: Enc, body: Body, set: Membership, weight: number, stop: Label): void {
+    this.readCodePoint(enc, body, set.c, weight, stop)
+    this.member(set.cs, set.negate, set.c, body)
+    body.op(Op.i32Eqz).brIf(stop)
+    body.get(0).get(weight).op(Op.i32Add).set(0)
   }
 
   /**
@@ -1917,9 +1986,9 @@ class WasmCompiler {
    * sixteen, are checked one at a time. Without SIMD, with a range, or on
    * other input, the search runs in JavaScript.
    */
-  private takeUntil(s: Site, node: NodeOf<"TakeUntil" | "TakeUntilAny">): string {
-    const literals = P.isTagged(node, "TakeUntil") ? [node.literal] : node.literals
-    const bytes = literals.filter(P.isUint8Array)
+  private takeUntil(site: Site, node: NodeOf<"TakeUntil" | "TakeUntilAny">): string {
+    const literals = Predicate.isTagged(node, "TakeUntil") ? [node.literal] : node.literals
+    const bytes = literals.filter(Predicate.isUint8Array)
     const shortest = Math.min(...bytes.map((lit) => lit.length))
     const searchable =
       this.kind === 1 &&
@@ -1931,56 +2000,56 @@ class WasmCompiler {
       shortest !== Infinity &&
       bytes.length <= MaxUntil &&
       simd()
-    if (!searchable) return this.island(s.p, s.out, s.b, s.fail, "the search runs in JavaScript")
-    const { b, fail } = s
-    const m = Math.min(MaxPositions, shortest)
-    const st = b.local()
-    const c = b.local()
-    const mask = b.local()
-    const acc = b.localV128()
+    if (!searchable) return this.island(site.p, site.out, site.b, site.fail, "the search runs in JavaScript")
+    const { b: body, fail } = site
+    const smallest = Math.min(MaxPositions, shortest)
+    const st = body.local()
+    const localValue = body.local()
+    const mask = body.local()
+    const acc = body.localV128()
     // The tables and the nibble mask, in locals for the loop
-    const position = this.teddyPosition(b, bytes, m, acc)
-    b.get(0).set(st)
-    b.block((found) => {
-      b.block((tail) => {
-        b.loop((again) => {
+    const position = this.teddyPosition(body, bytes, smallest, acc)
+    body.get(0).set(st)
+    body.block((found) => {
+      body.block((tail) => {
+        body.loop((again) => {
           // Sixteen starts need their `m` bytes inside the input
-          this.end(b)
+          this.end(body)
             .get(0)
             .op(Op.i32Sub)
-            .i32(15 + m)
+            .i32(15 + smallest)
             .op(Op.i32LtS)
             .brIf(tail)
-          for (let j = 0; j < m; j++) {
-            position(j)
-            if (j > 0) b.simd(Simd.v128And)
+          for (let innerIndex = 0; innerIndex < smallest; innerIndex++) {
+            position(innerIndex)
+            if (innerIndex > 0) body.simd(Simd.v128And)
           }
-          b.tee(acc).simd(Simd.v128AnyTrue).op(Op.i32Eqz)
-          b.if(() => {
-            this.advance(b, 16)
-            b.br(again)
+          body.tee(acc).simd(Simd.v128AnyTrue).op(Op.i32Eqz)
+          body.if(() => {
+            this.advance(body, 16)
+            body.br(again)
           })
           // Each candidate of the sixteen, in order, checked in full
-          b.get(acc).v128(Zeros).simd(Simd.i8x16Ne).simd(Simd.i8x16Bitmask).set(mask)
-          b.loop((bits) => {
-            b.get(0).get(mask).op(Op.i32Ctz).op(Op.i32Add).set(c)
-            this.literalAt(b, bytes, c, found)
-            b.get(mask).get(mask).i32(1).op(Op.i32Sub).op(Op.i32And).tee(mask).brIf(bits)
+          body.get(acc).v128(Zeros).simd(Simd.i8x16Ne).simd(Simd.i8x16Bitmask).set(mask)
+          body.loop((bits) => {
+            body.get(0).get(mask).op(Op.i32Ctz).op(Op.i32Add).set(localValue)
+            this.literalAt(body, bytes, localValue, found)
+            body.get(mask).get(mask).i32(1).op(Op.i32Sub).op(Op.i32And).tee(mask).brIf(bits)
           })
-          this.advance(b, 16)
-          b.br(again)
+          this.advance(body, 16)
+          body.br(again)
         })
       })
-      b.loop((again) => {
-        this.end(b).get(0).op(Op.i32Sub).i32(shortest).op(Op.i32LtS)
-        this.failIf(b, fail)
-        b.get(0).set(c)
-        this.literalAt(b, bytes, c, found)
-        this.advance(b, 1)
-        b.br(again)
+      body.loop((again) => {
+        this.end(body).get(0).op(Op.i32Sub).i32(shortest).op(Op.i32LtS)
+        this.failIf(body, fail)
+        body.get(0).set(localValue)
+        this.literalAt(body, bytes, localValue, found)
+        this.advance(body, 1)
+        body.br(again)
       })
     })
-    return this.sliceValue(s, undefined, st, -1)
+    return this.sliceValue(site, undefined, st, -1)
   }
 
   /**
@@ -1989,93 +2058,102 @@ class WasmCompiler {
    * 0xFF where the byte is one of them (`i8x16.eq`); otherwise Teddy's
    * bucket bits, from two nibble-table swizzles. Either way a start is a
    * candidate where the AND over the positions is not zero. The constants
-   * are set up here, in locals; `v` is a scratch local.
+   * are set up here, in locals; `value` is a scratch local.
    */
-  private teddyPosition(b: Body, literals: ReadonlyArray<Uint8Array>, m: number, v: number): (j: number) => void {
-    const distinct = Array.from({ length: m }, (_, j) => Arr.dedupe(literals.map((lit) => lit[j] ?? 0)))
+  private teddyPosition(
+    body: Body,
+    literals: ReadonlyArray<Uint8Array>,
+    size: number,
+    value: number
+  ): (j: number) => void {
+    const distinct = globalThis.Array.from({ length: size }, (_, innerIndex) =>
+      Array.dedupe(literals.map((lit) => lit[innerIndex] ?? 0))
+    )
     if (distinct.every((bytes) => bytes.length <= MaxStops)) {
       const splats = distinct.map((bytes) =>
         bytes.map((byte) => {
-          const l = b.localV128()
-          b.i32(byte).simd(Simd.i8x16Splat).set(l)
-          return l
+          const localV128Value = body.localV128()
+          body.i32(byte).simd(Simd.i8x16Splat).set(localV128Value)
+          return localV128Value
         })
       )
-      return (j) => {
-        b.get(0)
-          .simd(Simd.v128Load, 0, Input + j)
-          .set(v)
-        b.v128(Zeros)
-        for (const l of splats[j] ?? []) b.get(v).get(l).simd(Simd.i8x16Eq).simd(Simd.v128Or)
+      return (innerIndex) => {
+        body
+          .get(0)
+          .simd(Simd.v128Load, 0, Input + innerIndex)
+          .set(value)
+        body.v128(Zeros)
+        for (const length of splats[innerIndex] ?? []) body.get(value).get(length).simd(Simd.i8x16Eq).simd(Simd.v128Or)
       }
     }
-    const nibbles = b.localV128()
-    b.v128(LowNibbles).set(nibbles)
-    const tables = teddyTables(literals, m).map(([lo, hi]) => {
-      const l = b.localV128()
-      const h = b.localV128()
-      b.v128(lo).set(l).v128(hi).set(h)
-      return [l, h] as const
+    const nibbles = body.localV128()
+    body.v128(LowNibbles).set(nibbles)
+    const tables = teddyTables(literals, size).map(([lo, hi]) => {
+      const firstLocalV128Value = body.localV128()
+      const secondLocalV128Value = body.localV128()
+      body.v128(lo).set(firstLocalV128Value).v128(hi).set(secondLocalV128Value)
+      return [firstLocalV128Value, secondLocalV128Value] as const
     })
-    return (j) => {
-      const [lo, hi] = tables[j] ?? [-1, -1]
-      b.get(0)
-        .simd(Simd.v128Load, 0, Input + j)
-        .set(v)
-      b.get(lo).get(v).get(nibbles).simd(Simd.v128And)
-      nibbleSwizzle(b)
-      b.get(hi).get(v).i32(4).simd(Simd.i8x16ShrU)
-      nibbleSwizzle(b)
-      b.simd(Simd.v128And)
+    return (innerIndex) => {
+      const [lo, hi] = tables[innerIndex] ?? [-1, -1]
+      body
+        .get(0)
+        .simd(Simd.v128Load, 0, Input + innerIndex)
+        .set(value)
+      body.get(lo).get(value).get(nibbles).simd(Simd.v128And)
+      nibbleSwizzle(body)
+      body.get(hi).get(value).i32(4).simd(Simd.i8x16ShrU)
+      nibbleSwizzle(body)
+      body.simd(Simd.v128And)
     }
   }
 
-  /** Moves the cursor to `c` and branches to `found` when one of `literals` starts at `c`. */
-  private literalAt(b: Body, literals: ReadonlyArray<Uint8Array>, c: number, found: Label): void {
+  /** Moves the cursor to `third` and branches to `found` when one of `literals` starts at `third`. */
+  private literalAt(body: Body, literals: ReadonlyArray<Uint8Array>, third: number, found: Label): void {
     for (const lit of literals) {
-      b.block((next) => {
-        this.end(b).get(c).op(Op.i32Sub).i32(lit.length).op(Op.i32LtS).brIf(next)
+      body.block((next) => {
+        this.end(body).get(third).op(Op.i32Sub).i32(lit.length).op(Op.i32LtS).brIf(next)
         // Compared as many bytes at a time as the literal fills
-        const bytes = Array.from(lit)
-        for (let i = 0; i < bytes.length;) {
-          const n = chunkSize(bytes.length - i)
-          b.get(c)
-          compareChunk(b, bytes.slice(i, i + n), [], Input + i)
-          b.brIf(next)
-          i += n
+        const bytes = globalThis.Array.from(lit)
+        for (let index = 0; index < bytes.length;) {
+          const count = chunkSize(bytes.length - index)
+          body.get(third)
+          compareChunk(body, bytes.slice(index, index + count), [], Input + index)
+          body.brIf(next)
+          index += count
         }
-        b.get(c).set(0).br(found)
+        body.get(third).set(0).br(found)
       })
     }
   }
 
   /** The trace and builder code of a `takeWhile`'s slice `[st, p)`. */
-  private sliceValue(s: Site, enc: Enc, st: number, wide: number): string {
-    const { b } = s
-    if (s.out === "") return ""
+  private sliceValue(site: Site, enc: Enc, st: number, wide: number): string {
+    const { b: body } = site
+    if (site.out === "") return ""
     if (enc === undefined && this.kind === 1) {
-      this.put(b, [() => b.get(st), () => b.get(0)])
-      return this.set(s, "I.subarray(T[i],T[i+1]);i+=2")
+      this.put(body, [() => body.get(st), () => body.get(0)])
+      return this.set(site, "I.subarray(T[i],T[i+1]);i+=2")
     }
     const start = () => {
-      b.get(st)
-      if (wide >= 0) b.get(wide).i32(31).op(Op.i32Shl).op(Op.i32Or)
+      body.get(st)
+      if (wide >= 0) body.get(wide).i32(31).op(Op.i32Shl).op(Op.i32Or)
     }
     // A string: short ones are interned, unless they are pieces of an `escaped`, which interns its own
     if (this.plainStrings) {
-      this.put(b, [start, () => b.get(0)])
-      return this.set(s, `${this.decodeSlice(enc)};i+=2`)
+      this.put(body, [start, () => body.get(0)])
+      return this.set(site, `${this.decodeSlice(enc)};i+=2`)
     }
-    this.put(b, [start, () => b.get(0), () => this.internCall(b, st), () => b.gget(G.w)])
-    return this.interned(s.out, this.decodeSlice(enc))
+    this.put(body, [start, () => body.get(0), () => this.internCall(body, st), () => body.gget(group.w)])
+    return this.interned(site.out, this.decodeSlice(enc))
   }
 
   /** Pushes the cache slot of `[st, p)` (see `intern`), testing the length inline: most long slices aren't hashed. */
-  private internCall(b: Body, st: number): void {
-    b.get(0).get(st).op(Op.i32Sub).i32(MaxInterned).op(Op.i32GtU)
-    b.ifI32(
-      () => b.i32(-1),
-      () => b.get(st).get(0).call(this.intern())
+  private internCall(body: Body, st: number): void {
+    body.get(0).get(st).op(Op.i32Sub).i32(MaxInterned).op(Op.i32GtU)
+    body.ifI32(
+      () => body.i32(-1),
+      () => body.get(st).get(0).call(this.intern())
     )
   }
 
@@ -2094,24 +2172,24 @@ class WasmCompiler {
   /** While generating the pieces of an `escaped` whose single-piece strings are interned. */
   private plainStrings = false
 
-  private literal(s: Site, node: NodeOf<"Literal">): string {
-    const { b, fail } = s
+  private literal(site: Site, node: NodeOf<"Literal">): string {
+    const { b: body, fail } = site
     const units = this.literalUnits(node)
-    if (Result.isFailure(units)) return this.island(s.p, s.out, b, fail, units.failure)
+    if (Result.isFailure(units)) return this.island(site.p, site.out, body, fail, units.failure)
     const { codes, constant } = units.success
     const len = codes.length
-    const st = b.local()
-    b.get(0).set(st)
+    const st = body.local()
+    body.get(0).set(st)
     if (len > 0) {
-      this.end(b).get(0).op(Op.i32Sub).i32(len).op(Op.i32LtS)
-      this.failIf(b, fail)
-      this.compareUnits(b, codes, node.caseless, fail)
-      this.advance(b, len)
+      this.end(body).get(0).op(Op.i32Sub).i32(len).op(Op.i32LtS)
+      this.failIf(body, fail)
+      this.compareUnits(body, codes, node.caseless, fail)
+      this.advance(body, len)
     }
-    if (s.out === "") return ""
-    if (constant) return this.set(s, this.lit(node.literal))
-    this.put(b, [() => b.get(st)])
-    return this.set(s, this.kind === 0 ? `I.slice(T[i],T[i]+${len});i++` : `I.subarray(T[i],T[i]+${len});i++`)
+    if (site.out === "") return ""
+    if (constant) return this.set(site, this.lit(node.literal))
+    this.put(body, [() => body.get(st)])
+    return this.set(site, this.kind === 0 ? `I.slice(T[i],T[i]+${len});i++` : `I.subarray(T[i],T[i]+${len});i++`)
   }
 
   /**
@@ -2125,18 +2203,18 @@ class WasmCompiler {
    * four, two and one at a time, with `v128`, `i64` and `i32` loads, a
    * caseless letter's byte ORed with 0x20 first.
    */
-  private compareUnits(b: Body, codes: ReadonlyArray<number>, caseless: boolean, fail: Label): void {
+  private compareUnits(body: Body, codes: ReadonlyArray<number>, caseless: boolean, fail: Label): void {
     const { bytes, fold } = unitBytes(codes, caseless, this.kind === 0 ? 2 : 1)
     // The address of the cursor's byte, once
-    const at = b.local()
-    if (this.kind === 0) b.get(0).i32(1).op(Op.i32Shl).set(at)
-    else b.get(0).set(at)
-    for (let i = 0; i < bytes.length;) {
-      const n = chunkSize(bytes.length - i)
-      b.get(at)
-      compareChunk(b, bytes.slice(i, i + n), fold.slice(i, i + n), Input + i)
-      this.failIf(b, fail)
-      i += n
+    const at = body.local()
+    if (this.kind === 0) body.get(0).i32(1).op(Op.i32Shl).set(at)
+    else body.get(0).set(at)
+    for (let index = 0; index < bytes.length;) {
+      const count = chunkSize(bytes.length - index)
+      body.get(at)
+      compareChunk(body, bytes.slice(index, index + count), fold.slice(index, index + count), Input + index)
+      this.failIf(body, fail)
+      index += count
     }
   }
 
@@ -2146,77 +2224,80 @@ class WasmCompiler {
     const lit = node.literal
     const enc = node.encoding
     if (enc !== undefined) {
-      if (node.caseless || !P.isString(lit)) return Result.fail("caseless text literal")
+      if (node.caseless || !Predicate.isString(lit)) return Result.fail("caseless text literal")
       const encoded = enc.encode(lit)
       return Result.succeed({
-        codes: P.isString(encoded) ? unitsOf(encoded) : Array.from(encoded),
+        codes: Predicate.isString(encoded) ? unitsOf(encoded) : globalThis.Array.from(encoded),
         constant: true
       })
     }
     const constant = !node.caseless
-    if (P.isString(lit)) {
+    if (Predicate.isString(lit)) {
       return Result.succeed(
         this.kind === 0
           ? { codes: unitsOf(lit), constant }
-          : { codes: Array.from(utf8Encoder.encode(lit)), constant: false }
+          : { codes: globalThis.Array.from(utf8Encoder.encode(lit)), constant: false }
       )
     }
-    if (lit instanceof Uint8Array && this.kind === 1) return Result.succeed({ codes: Array.from(lit), constant })
+    if (lit instanceof Uint8Array && this.kind === 1)
+      return Result.succeed({ codes: globalThis.Array.from(lit), constant })
     return Result.fail("the literal is not of the input's kind")
   }
 
   /** `escaped`: segments of `normal` and escapes after the control character. */
-  private escaped(s: Site, node: NodeOf<"Escaped">): string {
-    const { b } = s
+  private escaped(site: Site, node: NodeOf<"Escaped">): string {
+    const { b: body } = site
     const enc = node.encoding
-    if (!this.native(enc)) return this.island(s.p, s.out, b, s.fail, "the encoding is decoded in JavaScript")
-    const r = Option.map(Option.fromUndefinedOr(enc), (e) => this.reader(e))
-    if (Option.isSome(r) && !(node.control < r.value.fast)) {
-      return this.island(s.p, s.out, b, s.fail, "the control character is decoded")
+    if (!this.native(enc))
+      return this.island(site.p, site.out, body, site.fail, "the encoding is decoded in JavaScript")
+    const option = Option.map(Option.fromUndefinedOr(enc), (encoding) => this.reader(encoding))
+    if (Option.isSome(option) && !(node.control < option.value.fast)) {
+      return this.island(site.p, site.out, body, site.fail, "the control character is decoded")
     }
-    const pieces = !node.raw && s.out !== ""
-    const e: EscapedLocals = {
-      r,
+    const pieces = !node.raw && site.out !== ""
+    const escapedLocals: EscapedLocals = {
+      r: option,
       pieces,
       // A string of one piece of `takeWhile` is interned as a whole
-      internsWhole: pieces && P.isTagged(nodeOf(node.normal), "TakeWhile") && (enc !== undefined || this.kind === 0),
-      start: b.local(),
-      seg: b.local(),
-      ok: b.local(),
-      ts: b.local(),
-      count: b.local(),
-      pieceStart: b.local(),
-      slot: pieces ? this.slot(b) : -1,
-      x: pieces ? this.v(s.bf) : ""
+      internsWhole:
+        pieces && Predicate.isTagged(nodeOf(node.normal), "TakeWhile") && (enc !== undefined || this.kind === 0),
+      start: body.local(),
+      seg: body.local(),
+      ok: body.local(),
+      ts: body.local(),
+      count: body.local(),
+      pieceStart: body.local(),
+      slot: pieces ? this.slot(body) : -1,
+      x: pieces ? this.v(site.bf) : ""
     }
     let normal = ""
     let escape = ""
-    b.get(0).set(e.start)
-    b.i32(0).set(e.count)
-    b.block((exit) => {
-      this.loop(b, (again) => {
-        this.atEnd(b, 0)
-        b.brIf(exit)
-        normal = this.escapedNormal(s, node, e, again)
+    body.get(0).set(escapedLocals.start)
+    body.i32(0).set(escapedLocals.count)
+    body.block((exit) => {
+      this.loop(body, (again) => {
+        this.atEnd(body, 0)
+        body.brIf(exit)
+        normal = this.escapedNormal(site, node, escapedLocals, again)
         // The control character?
-        if (Option.isNone(r)) {
-          this.atEnd(b, 0)
-          b.brIf(exit)
-          this.load(b, 0)
+        if (Option.isNone(option)) {
+          this.atEnd(body, 0)
+          body.brIf(exit)
+          this.load(body, 0)
         } else {
-          r.value.guard(b, 0)
-          b.op(Op.i32Eqz).brIf(exit)
-          r.value.unit(b, 0)
+          option.value.guard(body, 0)
+          body.op(Op.i32Eqz).brIf(exit)
+          option.value.unit(body, 0)
         }
-        b.i32(node.control).op(Op.i32Ne).brIf(exit)
-        this.advance(b, Option.match(r, { onNone: () => 1, onSome: (x) => x.width }))
-        if (pieces) this.put(b, [() => b.i32(1)])
-        escape = this.gen(node.escape, e.x, b, s.fail, s.bf, s.d)
-        b.get(e.count).i32(1).op(Op.i32Add).set(e.count)
-        b.br(again)
+        body.i32(node.control).op(Op.i32Ne).brIf(exit)
+        this.advance(body, Option.match(option, { onNone: () => 1, onSome: (reader) => reader.width }))
+        if (pieces) this.put(body, [() => body.i32(1)])
+        escape = this.gen(node.escape, escapedLocals.x, body, site.fail, site.bf, site.d)
+        body.get(escapedLocals.count).i32(1).op(Op.i32Add).set(escapedLocals.count)
+        body.br(again)
       })
     })
-    return this.escapedValue(s, node, e, normal, escape)
+    return this.escapedValue(site, node, escapedLocals, normal, escape)
   }
 
   /**
@@ -2224,70 +2305,79 @@ class WasmCompiler {
    * that matched nothing, or failed with `Backtrack`, is dropped (with its
    * trace) for the control character to be tested.
    */
-  private escapedNormal(s: Site, node: NodeOf<"Escaped">, e: EscapedLocals, again: Label): string {
-    const { b } = s
+  private escapedNormal(site: Site, node: NodeOf<"Escaped">, escapedLocals: EscapedLocals, again: Label): string {
+    const { b: body } = site
     let code = ""
-    b.get(0).set(e.seg).get(b.tp).set(e.ts).i32(0).set(e.ok)
-    b.block((bad) => {
-      if (e.pieces) this.put(b, [() => b.i32(0)])
+    body.get(0).set(escapedLocals.seg).get(body.tp).set(escapedLocals.ts).i32(0).set(escapedLocals.ok)
+    body.block((bad) => {
+      if (escapedLocals.pieces) this.put(body, [() => body.i32(0)])
       const plain = this.plainStrings
-      this.plainStrings = e.internsWhole
-      code = this.gen(node.normal, e.x, b, bad, s.bf, s.d)
+      this.plainStrings = escapedLocals.internsWhole
+      code = this.gen(node.normal, escapedLocals.x, body, bad, site.bf, site.d)
       this.plainStrings = plain
-      b.i32(1).set(e.ok)
+      body.i32(1).set(escapedLocals.ok)
     })
-    b.get(e.ok)
-    b.if(
+    body.get(escapedLocals.ok)
+    body.if(
       () => {
-        b.get(0)
-          .get(e.seg)
+        body
+          .get(0)
+          .get(escapedLocals.seg)
           .op(node.raw ? Op.i32Eq : Op.i32Ne)
         if (node.raw) {
           // `takeEscaped`: a segment that matched nothing is an error
-          b.if(() => this.failWith(b, s.fail, Cut))
-          b.br(again)
+          body.if(() => this.failWith(body, site.fail, Cut))
+          body.br(again)
           return
         }
-        b.if(() => {
-          b.get(e.count).i32(1).op(Op.i32Add).set(e.count)
-          b.get(e.seg).set(e.pieceStart)
-          b.br(again)
+        body.if(() => {
+          body.get(escapedLocals.count).i32(1).op(Op.i32Add).set(escapedLocals.count)
+          body.get(escapedLocals.seg).set(escapedLocals.pieceStart)
+          body.br(again)
         })
-        b.get(e.ts).set(b.tp)
+        body.get(escapedLocals.ts).set(body.tp)
       },
       () => {
-        this.unlessBacktrack(b, s.fail)
-        b.get(e.seg).set(0).get(e.ts).set(b.tp)
+        this.unlessBacktrack(body, site.fail)
+        body.get(escapedLocals.seg).set(0).get(escapedLocals.ts).set(body.tp)
       }
     )
     return code
   }
 
   /** The trace and builder code of an `escaped`'s value, from its pieces' code. */
-  private escapedValue(s: Site, node: NodeOf<"Escaped">, e: EscapedLocals, normal: string, escape: string): string {
-    const { b, out } = s
+  private escapedValue(
+    site: Site,
+    node: NodeOf<"Escaped">,
+    escapedLocals: EscapedLocals,
+    normal: string,
+    escape: string
+  ): string {
+    const { b: body, out } = site
     const enc = node.encoding
     if (out === "") return ""
     if (node.raw) {
-      this.put(b, [() => b.get(e.start), () => b.get(0)])
+      this.put(body, [() => body.get(escapedLocals.start), () => body.get(0)])
       if (enc !== undefined && this.kind === 1) return `${out}=${this.const(enc.text)}(I,T[i],T[i+1]);i+=2;`
       return `${out}=${this.kind === 0 ? "I.slice(T[i],T[i+1])" : "I.subarray(T[i],T[i+1])"};i+=2;`
     }
-    b.get(e.slot).get(e.count).mem(Op.i32Store, 2, 0)
-    const n = this.v(s.bf)
-    const k = this.v(s.bf)
-    const loop = `${out}="";for(${k}=0;${k}<${n};${k}++){` + `if(T[i++]===0){${normal}}else{${escape}}${out}+=${e.x};}`
-    if (!e.internsWhole) {
+    body.get(escapedLocals.slot).get(escapedLocals.count).mem(Op.i32Store, 2, 0)
+    const name = this.v(site.bf)
+    const key = this.v(site.bf)
+    const loop =
+      `${out}="";for(${key}=0;${key}<${name};${key}++){` +
+      `if(T[i++]===0){${normal}}else{${escape}}${out}+=${escapedLocals.x};}`
+    if (!escapedLocals.internsWhole) {
       // Most strings are one segment without escapes
-      return `${n}=T[i++];if(${n}===1&&T[i]===0){i++;${normal}${out}=${e.x}}else{${loop}}`
+      return `${name}=T[i++];if(${name}===1&&T[i]===0){i++;${normal}${out}=${escapedLocals.x}}else{${loop}}`
     }
     // One piece, not an escape: its slice is followed by its cache slot and version
-    b.get(e.count).i32(1).op(Op.i32Eq)
-    b.if(() => {
-      b.get(e.slot).mem(Op.i32Load, 2, 4).op(Op.i32Eqz)
-      b.if(() => this.put(b, [() => this.internCall(b, e.pieceStart), () => b.gget(G.w)]))
+    body.get(escapedLocals.count).i32(1).op(Op.i32Eq)
+    body.if(() => {
+      body.get(escapedLocals.slot).mem(Op.i32Load, 2, 4).op(Op.i32Eqz)
+      body.if(() => this.put(body, [() => this.internCall(body, escapedLocals.pieceStart), () => body.gget(group.w)]))
     })
-    return `${n}=T[i++];if(${n}===1&&T[i]===0){i++;${this.interned(out, this.decodeSlice(enc))}}else{${loop}}`
+    return `${name}=T[i++];if(${name}===1&&T[i]===0){i++;${this.interned(out, this.decodeSlice(enc))}}else{${loop}}`
   }
 
   // ---------------------------------------------------------------------------
@@ -2310,7 +2400,7 @@ class WasmCompiler {
   private interned(out: string, decode: string): string {
     if (!this.interning) {
       this.interning = true
-      this.internedStrings = new Array<string>(StringSlots).fill("")
+      this.internedStrings = new globalThis.Array<string>(StringSlots).fill("")
       this.internedVersions = new Int32Array(StringSlots).fill(-1)
     }
     const ks = this.const(this.internedStrings)
@@ -2332,86 +2422,87 @@ class WasmCompiler {
    */
   private intern(): number {
     if (this.internIndex >= 0) return this.internIndex
-    const [index, b] = this.reserve(Ty.pair, 2)
+    const [index, body] = this.reserve(Ty.pair, 2)
     this.internIndex = index
     const start = 0
     const end = 1
-    const len = b.local()
-    const h = b.local()
-    const k = b.local()
-    const addr = b.local()
-    const ver = b.local()
+    const len = body.local()
+    const localValue = body.local()
+    const position = body.local()
+    const addr = body.local()
+    const ver = body.local()
     const width = this.kind === 0 ? 2 : 1
     const unitAt = (pos: () => void) =>
       this.kind === 0
-        ? (pos(), b.i32(1).op(Op.i32Shl).mem(Op.i32Load16U, 1, Input))
-        : (pos(), b.mem(Op.i32Load8U, 0, Input))
-    const cached = (j: () => void) => {
-      b.get(addr)
-      j()
-      if (width === 2) b.i32(1).op(Op.i32Shl)
-      b.op(Op.i32Add)
-      b.mem(width === 2 ? Op.i32Load16U : Op.i32Load8U, width === 2 ? 1 : 0, 8)
+        ? (pos(), body.i32(1).op(Op.i32Shl).mem(Op.i32Load16U, 1, Input))
+        : (pos(), body.mem(Op.i32Load8U, 0, Input))
+    const cached = (callback: () => void) => {
+      body.get(addr)
+      callback()
+      if (width === 2) body.i32(1).op(Op.i32Shl)
+      body.op(Op.i32Add)
+      body.mem(width === 2 ? Op.i32Load16U : Op.i32Load8U, width === 2 ? 1 : 0, 8)
     }
-    b.get(end).get(start).op(Op.i32Sub).tee(len).i32(MaxInterned).op(Op.i32GtU)
-    b.if(() => b.i32(-1).op(Op.return))
-    b.get(len).set(h)
-    b.get(start).set(k)
-    b.block((done) =>
-      b.loop((again) => {
-        b.get(k).get(end).op(Op.i32GeU).brIf(done)
-        b.get(h).i32(31).op(Op.i32Mul)
-        unitAt(() => b.get(k))
-        b.op(Op.i32Add).set(h)
-        b.get(k).i32(1).op(Op.i32Add).set(k)
-        b.br(again)
+    body.get(end).get(start).op(Op.i32Sub).tee(len).i32(MaxInterned).op(Op.i32GtU)
+    body.if(() => body.i32(-1).op(Op.return))
+    body.get(len).set(localValue)
+    body.get(start).set(position)
+    body.block((done) =>
+      body.loop((again) => {
+        body.get(position).get(end).op(Op.i32GeU).brIf(done)
+        body.get(localValue).i32(31).op(Op.i32Mul)
+        unitAt(() => body.get(position))
+        body.op(Op.i32Add).set(localValue)
+        body.get(position).i32(1).op(Op.i32Add).set(position)
+        body.br(again)
       })
     )
-    b.get(h)
-      .get(h)
+    body
+      .get(localValue)
+      .get(localValue)
       .i32(10)
       .op(Op.i32ShrU)
       .op(Op.i32Xor)
       .i32(StringSlots - 1)
       .op(Op.i32And)
-      .set(h)
-    b.get(h).i32(SlotBytes).op(Op.i32Mul).i32(Strings).op(Op.i32Add).set(addr)
+      .set(localValue)
+    body.get(localValue).i32(SlotBytes).op(Op.i32Mul).i32(Strings).op(Op.i32Add).set(addr)
     // The same units?
-    b.block((differ) => {
-      b.get(addr).mem(Op.i32Load, 2, 4).get(len).op(Op.i32Ne).brIf(differ)
-      b.i32(0).set(k)
-      b.block((same) =>
-        b.loop((again) => {
-          b.get(k).get(len).op(Op.i32GeU).brIf(same)
-          cached(() => b.get(k))
-          unitAt(() => b.get(start).get(k).op(Op.i32Add))
-          b.op(Op.i32Ne).brIf(differ)
-          b.get(k).i32(1).op(Op.i32Add).set(k)
-          b.br(again)
+    body.block((differ) => {
+      body.get(addr).mem(Op.i32Load, 2, 4).get(len).op(Op.i32Ne).brIf(differ)
+      body.i32(0).set(position)
+      body.block((same) =>
+        body.loop((again) => {
+          body.get(position).get(len).op(Op.i32GeU).brIf(same)
+          cached(() => body.get(position))
+          unitAt(() => body.get(start).get(position).op(Op.i32Add))
+          body.op(Op.i32Ne).brIf(differ)
+          body.get(position).i32(1).op(Op.i32Add).set(position)
+          body.br(again)
         })
       )
-      b.get(addr).mem(Op.i32Load, 2, 0).gset(G.w)
-      b.get(h).op(Op.return)
+      body.get(addr).mem(Op.i32Load, 2, 0).gset(group.w)
+      body.get(localValue).op(Op.return)
     })
     // No: install them under a new version
-    b.get(addr).mem(Op.i32Load, 2, 0).i32(1).op(Op.i32Add).set(ver)
-    b.get(addr).get(ver).mem(Op.i32Store, 2, 0)
-    b.get(addr).get(len).mem(Op.i32Store, 2, 4)
-    b.i32(0).set(k)
-    b.block((done) =>
-      b.loop((again) => {
-        b.get(k).get(len).op(Op.i32GeU).brIf(done)
-        b.get(addr).get(k)
-        if (width === 2) b.i32(1).op(Op.i32Shl)
-        b.op(Op.i32Add)
-        unitAt(() => b.get(start).get(k).op(Op.i32Add))
-        b.mem(width === 2 ? Op.i32Store16 : Op.i32Store8, width === 2 ? 1 : 0, 8)
-        b.get(k).i32(1).op(Op.i32Add).set(k)
-        b.br(again)
+    body.get(addr).mem(Op.i32Load, 2, 0).i32(1).op(Op.i32Add).set(ver)
+    body.get(addr).get(ver).mem(Op.i32Store, 2, 0)
+    body.get(addr).get(len).mem(Op.i32Store, 2, 4)
+    body.i32(0).set(position)
+    body.block((done) =>
+      body.loop((again) => {
+        body.get(position).get(len).op(Op.i32GeU).brIf(done)
+        body.get(addr).get(position)
+        if (width === 2) body.i32(1).op(Op.i32Shl)
+        body.op(Op.i32Add)
+        unitAt(() => body.get(start).get(position).op(Op.i32Add))
+        body.mem(width === 2 ? Op.i32Store16 : Op.i32Store8, width === 2 ? 1 : 0, 8)
+        body.get(position).i32(1).op(Op.i32Add).set(position)
+        body.br(again)
       })
     )
-    b.get(ver).gset(G.w)
-    b.get(h)
+    body.get(ver).gset(group.w)
+    body.get(localValue)
     return index
   }
 
@@ -2425,10 +2516,10 @@ class WasmCompiler {
    * JavaScript costs about as much as a call).
    */
   starter(root: number): number {
-    const [index, b] = this.reserve(Ty.start, 5)
-    b.get(1).gset(G.end).get(2).gset(G.len).get(3).gset(G.tp).get(4).gset(G.tlim)
-    b.i32(0).gset(G.nv).i32(0).gset(G.mode)
-    b.get(0).call(root)
+    const [index, body] = this.reserve(Ty.start, 5)
+    body.get(1).gset(group.end).get(2).gset(group.len).get(3).gset(group.tp).get(4).gset(group.tlim)
+    body.i32(0).gset(group.nv).i32(0).gset(group.mode)
+    body.get(0).call(root)
     return index
   }
 
@@ -2443,56 +2534,57 @@ class WasmCompiler {
    * the string. Returns their number.
    */
   widener(): number {
-    const [index, b] = this.reserve(Ty.pair, 2)
+    const [index, body] = this.reserve(Ty.pair, 2)
     const src = 0
-    const n = 1
-    const end = b.local()
-    const k = b.local()
-    const c = b.local()
-    const cp = b.local()
-    const count = b.local()
-    const list = b.local()
-    const x = b.localI64()
-    const byte = (at: number) => b.get(src).mem(Op.i32Load8U, 0, at)
+    const total = 1
+    const end = body.local()
+    const position = body.local()
+    const localValue = body.local()
+    const cp = body.local()
+    const count = body.local()
+    const list = body.local()
+    const xValue = body.localI64()
+    const byte = (at: number) => body.get(src).mem(Op.i32Load8U, 0, at)
     const cont = (at: number, shift: number) => {
       byte(at)
-      b.i32(0x3f).op(Op.i32And)
-      if (shift > 0) b.i32(shift).op(Op.i32Shl)
-      b.op(Op.i32Or)
+      body.i32(0x3f).op(Op.i32And)
+      if (shift > 0) body.i32(shift).op(Op.i32Shl)
+      body.op(Op.i32Or)
     }
     const unit = (delta: number, push: () => void) => {
-      b.get(k).i32(1).op(Op.i32Shl)
+      body.get(position).i32(1).op(Op.i32Shl)
       push()
-      b.mem(Op.i32Store16, 1, Input + 2 * delta)
+      body.mem(Op.i32Store16, 1, Input + 2 * delta)
     }
     const step = (bytes: number, units: number, again: Label) => {
-      b.get(src).i32(bytes).op(Op.i32Add).set(src)
-      b.get(k).i32(units).op(Op.i32Add).set(k)
-      b.br(again)
+      body.get(src).i32(bytes).op(Op.i32Add).set(src)
+      body.get(position).i32(units).op(Op.i32Add).set(position)
+      body.br(again)
     }
     /** Spreads four bytes (the low 32 bits of `x`, shifted right by `shift`) to four 16-bit units. */
     const spread = (shift: number) => {
-      b.get(x)
-      if (shift > 0) b.i64(BigInt(shift)).op(Op.i64ShrU)
-      b.i64(0xffffffffn).op(Op.i64And)
-      b.tee(x).get(x).i64(16n).op(Op.i64Shl).op(Op.i64Or).i64(0x0000ffff0000ffffn).op(Op.i64And)
-      b.tee(x).get(x).i64(8n).op(Op.i64Shl).op(Op.i64Or).i64(0x00ff00ff00ff00ffn).op(Op.i64And)
+      body.get(xValue)
+      if (shift > 0) body.i64(BigInt(shift)).op(Op.i64ShrU)
+      body.i64(0xffffffffn).op(Op.i64And)
+      body.tee(xValue).get(xValue).i64(16n).op(Op.i64Shl).op(Op.i64Or).i64(0x0000ffff0000ffffn).op(Op.i64And)
+      body.tee(xValue).get(xValue).i64(8n).op(Op.i64Shl).op(Op.i64Or).i64(0x00ff00ff00ff00ffn).op(Op.i64And)
     }
-    b.get(src).get(n).op(Op.i32Add).tee(end).i32(3).op(Op.i32Add).i32(-4).op(Op.i32And).set(list)
-    b.block((done) =>
-      b.loop((again) => {
-        b.get(src).get(end).op(Op.i32GeU).brIf(done)
+    body.get(src).get(total).op(Op.i32Add).tee(end).i32(3).op(Op.i32Add).i32(-4).op(Op.i32And).set(list)
+    body.block((done) =>
+      body.loop((again) => {
+        body.get(src).get(end).op(Op.i32GeU).brIf(done)
         // Eight ASCII bytes
         if (simd()) {
           // Sixteen ASCII bytes, with SIMD
-          b.get(src).i32(16).op(Op.i32Add).get(end).op(Op.i32LeU)
-          b.if(() => {
-            b.get(src).simd(Simd.v128Load, 0, 0).simd(Simd.i8x16Bitmask).op(Op.i32Eqz)
-            b.if(() => {
-              b.get(k).i32(1).op(Op.i32Shl)
-              b.get(src).simd(Simd.v128Load, 0, 0).simd(Simd.i16x8ExtendLowI8x16U).simd(Simd.v128Store, 0, Input)
-              b.get(k).i32(1).op(Op.i32Shl)
-              b.get(src)
+          body.get(src).i32(16).op(Op.i32Add).get(end).op(Op.i32LeU)
+          body.if(() => {
+            body.get(src).simd(Simd.v128Load, 0, 0).simd(Simd.i8x16Bitmask).op(Op.i32Eqz)
+            body.if(() => {
+              body.get(position).i32(1).op(Op.i32Shl)
+              body.get(src).simd(Simd.v128Load, 0, 0).simd(Simd.i16x8ExtendLowI8x16U).simd(Simd.v128Store, 0, Input)
+              body.get(position).i32(1).op(Op.i32Shl)
+              body
+                .get(src)
                 .simd(Simd.v128Load, 0, 0)
                 .simd(Simd.i16x8ExtendHighI8x16U)
                 .simd(Simd.v128Store, 0, Input + 16)
@@ -2500,60 +2592,60 @@ class WasmCompiler {
             })
           })
         }
-        b.get(src).i32(8).op(Op.i32Add).get(end).op(Op.i32LeU)
-        b.if(() => {
-          b.get(src).mem(Op.i64Load, 0, 0).tee(x).i64(-0x7f7f7f7f7f7f7f80n).op(Op.i64And).op(Op.i64Eqz)
-          b.if(() => {
-            const word = b.localI64()
-            b.get(x).set(word)
-            b.get(k).i32(1).op(Op.i32Shl)
+        body.get(src).i32(8).op(Op.i32Add).get(end).op(Op.i32LeU)
+        body.if(() => {
+          body.get(src).mem(Op.i64Load, 0, 0).tee(xValue).i64(-0x7f7f7f7f7f7f7f80n).op(Op.i64And).op(Op.i64Eqz)
+          body.if(() => {
+            const word = body.localI64()
+            body.get(xValue).set(word)
+            body.get(position).i32(1).op(Op.i32Shl)
             spread(0)
-            b.mem(Op.i64Store, 0, Input)
-            b.get(word).set(x)
-            b.get(k).i32(1).op(Op.i32Shl)
+            body.mem(Op.i64Store, 0, Input)
+            body.get(word).set(xValue)
+            body.get(position).i32(1).op(Op.i32Shl)
             spread(32)
-            b.mem(Op.i64Store, 0, Input + 8)
+            body.mem(Op.i64Store, 0, Input + 8)
             step(8, 8, again)
           })
         })
         byte(0)
-        b.tee(c).i32(0x80).op(Op.i32LtU)
-        b.if(() => {
-          unit(0, () => b.get(c))
+        body.tee(localValue).i32(0x80).op(Op.i32LtU)
+        body.if(() => {
+          unit(0, () => body.get(localValue))
           step(1, 1, again)
         })
-        b.get(c).i32(0xe0).op(Op.i32LtU)
-        b.if(() => {
+        body.get(localValue).i32(0xe0).op(Op.i32LtU)
+        body.if(() => {
           unit(0, () => {
-            b.get(c).i32(0x1f).op(Op.i32And).i32(6).op(Op.i32Shl)
+            body.get(localValue).i32(0x1f).op(Op.i32And).i32(6).op(Op.i32Shl)
             cont(1, 0)
           })
           step(2, 1, again)
         })
-        b.get(c).i32(0xf0).op(Op.i32LtU)
-        b.if(() => {
-          b.get(c).i32(0x0f).op(Op.i32And).i32(12).op(Op.i32Shl)
+        body.get(localValue).i32(0xf0).op(Op.i32LtU)
+        body.if(() => {
+          body.get(localValue).i32(0x0f).op(Op.i32And).i32(12).op(Op.i32Shl)
           cont(1, 6)
           cont(2, 0)
-          b.tee(cp).i32(0xfffd).op(Op.i32Eq)
-          b.if(() => {
-            b.get(count).i32(2).op(Op.i32Shl).get(list).op(Op.i32Add).get(k).mem(Op.i32Store, 2, 0)
-            b.get(count).i32(1).op(Op.i32Add).set(count)
+          body.tee(cp).i32(0xfffd).op(Op.i32Eq)
+          body.if(() => {
+            body.get(count).i32(2).op(Op.i32Shl).get(list).op(Op.i32Add).get(position).mem(Op.i32Store, 2, 0)
+            body.get(count).i32(1).op(Op.i32Add).set(count)
           })
-          unit(0, () => b.get(cp))
+          unit(0, () => body.get(cp))
           step(3, 1, again)
         })
-        b.get(c).i32(0x07).op(Op.i32And).i32(18).op(Op.i32Shl)
+        body.get(localValue).i32(0x07).op(Op.i32And).i32(18).op(Op.i32Shl)
         cont(1, 12)
         cont(2, 6)
         cont(3, 0)
-        b.i32(0x10000).op(Op.i32Sub).set(cp)
-        unit(0, () => b.get(cp).i32(10).op(Op.i32ShrU).i32(0xd800).op(Op.i32Or))
-        unit(1, () => b.get(cp).i32(0x3ff).op(Op.i32And).i32(0xdc00).op(Op.i32Or))
+        body.i32(0x10000).op(Op.i32Sub).set(cp)
+        unit(0, () => body.get(cp).i32(10).op(Op.i32ShrU).i32(0xd800).op(Op.i32Or))
+        unit(1, () => body.get(cp).i32(0x3ff).op(Op.i32And).i32(0xdc00).op(Op.i32Or))
         step(4, 2, again)
       })
     )
-    b.get(count)
+    body.get(count)
     return index
   }
 
@@ -2561,120 +2653,120 @@ class WasmCompiler {
   private decoder(enc: Encoding<any>): number {
     const known = this.decoders.get(enc)
     if (known !== undefined) return known
-    const [index, b] = this.reserve(Ty.rule)
+    const [index, body] = this.reserve(Ty.rule)
     this.decoders.set(enc, index)
-    const c = b.local()
-    const d = b.local()
+    const firstLocalValue = body.local()
+    const secondLocalValue = body.local()
     const ret = (code: () => void, width: number) => {
-      b.i32(width).gset(G.w)
+      body.i32(width).gset(group.w)
       code()
-      b.op(Op.return)
+      body.op(Op.return)
     }
-    const fail = (code: number) => b.i32(code).op(Op.return)
-    const at = (k: number) => this.load(b, 0, k)
-    const inRange = (k: number) => this.end(b.get(0).i32(k).op(Op.i32Add)).op(Op.i32GeU)
+    const fail = (code: number) => body.i32(code).op(Op.return)
+    const at = (position: number) => this.load(body, 0, position)
+    const inRange = (position: number) => this.end(body.get(0).i32(position).op(Op.i32Add)).op(Op.i32GeU)
     if (enc === string) {
       at(0)
-      b.tee(c).i32(0xf800).op(Op.i32And).i32(0xd800).op(Op.i32Ne)
-      b.if(() => ret(() => b.get(c), 1))
-      b.get(c).i32(0xdbff).op(Op.i32LeU)
-      b.if(() => {
+      body.tee(firstLocalValue).i32(0xf800).op(Op.i32And).i32(0xd800).op(Op.i32Ne)
+      body.if(() => ret(() => body.get(firstLocalValue), 1))
+      body.get(firstLocalValue).i32(0xdbff).op(Op.i32LeU)
+      body.if(() => {
         inRange(1)
-        b.if(() => fail(-2))
+        body.if(() => fail(-2))
         at(1)
-        b.tee(d).i32(0xfc00).op(Op.i32And).i32(0xdc00).op(Op.i32Eq)
-        b.if(() => ret(() => pair(b, c, d), 2))
+        body.tee(secondLocalValue).i32(0xfc00).op(Op.i32And).i32(0xdc00).op(Op.i32Eq)
+        body.if(() => ret(() => pair(body, firstLocalValue, secondLocalValue), 2))
       })
       fail(-1)
     } else if (enc === utf16le || enc === utf16be) {
       const [lo, hi] = enc === utf16le ? [0, 1] : [1, 0]
-      const unitAt = (k: number) => {
-        at(k + lo)
-        at(k + hi)
-        b.i32(8).op(Op.i32Shl, Op.i32Or)
+      const unitAt = (position: number) => {
+        at(position + lo)
+        at(position + hi)
+        body.i32(8).op(Op.i32Shl, Op.i32Or)
       }
       inRange(1)
-      b.if(() => fail(-2))
+      body.if(() => fail(-2))
       unitAt(0)
-      b.tee(c).i32(0xf800).op(Op.i32And).i32(0xd800).op(Op.i32Ne)
-      b.if(() => ret(() => b.get(c), 2))
-      b.get(c).i32(0xdbff).op(Op.i32GtU)
-      b.if(() => fail(-1))
+      body.tee(firstLocalValue).i32(0xf800).op(Op.i32And).i32(0xd800).op(Op.i32Ne)
+      body.if(() => ret(() => body.get(firstLocalValue), 2))
+      body.get(firstLocalValue).i32(0xdbff).op(Op.i32GtU)
+      body.if(() => fail(-1))
       inRange(3)
-      b.if(() => fail(-2))
+      body.if(() => fail(-2))
       unitAt(2)
-      b.tee(d).i32(0xfc00).op(Op.i32And).i32(0xdc00).op(Op.i32Eq)
-      b.if(() => ret(() => pair(b, c, d), 4))
+      body.tee(secondLocalValue).i32(0xfc00).op(Op.i32And).i32(0xdc00).op(Op.i32Eq)
+      body.if(() => ret(() => pair(body, firstLocalValue, secondLocalValue), 4))
       fail(-1)
     } else {
       // UTF-8, as `decodeUtf8`
-      const e = b.local()
-      const f = b.local()
-      const cont = (l: number) => b.get(l).i32(0xc0).op(Op.i32And).i32(0x80).op(Op.i32Ne)
-      /** Fails unless the second byte, in `d`, may follow the lead byte: `a` and `b` are the leads with a range of their own. */
-      const second = (a: readonly [number, number, number], z: readonly [number, number, number]) => {
-        b.get(c).i32(a[0]).op(Op.i32Eq)
-        b.ifI32(
-          () => b.get(d).i32(a[1]).op(Op.i32Sub).i32(a[2]).op(Op.i32GtU),
+      const localValue = body.local()
+      const value = body.local()
+      const cont = (length: number) => body.get(length).i32(0xc0).op(Op.i32And).i32(0x80).op(Op.i32Ne)
+      /** Fails unless the second byte, in `d`, may follow the lead byte: `left` and `b` are the leads with a range of their own. */
+      const second = (left: readonly [number, number, number], scores: readonly [number, number, number]) => {
+        body.get(firstLocalValue).i32(left[0]).op(Op.i32Eq)
+        body.ifI32(
+          () => body.get(secondLocalValue).i32(left[1]).op(Op.i32Sub).i32(left[2]).op(Op.i32GtU),
           () => {
-            b.get(c).i32(z[0]).op(Op.i32Eq)
-            b.ifI32(
-              () => b.get(d).i32(z[1]).op(Op.i32Sub).i32(z[2]).op(Op.i32GtU),
-              () => cont(d)
+            body.get(firstLocalValue).i32(scores[0]).op(Op.i32Eq)
+            body.ifI32(
+              () => body.get(secondLocalValue).i32(scores[1]).op(Op.i32Sub).i32(scores[2]).op(Op.i32GtU),
+              () => cont(secondLocalValue)
             )
           }
         )
-        b.if(() => fail(-1))
+        body.if(() => fail(-1))
       }
-      /** Reads the continuation byte `k` into local `l`, failing if it is missing or malformed. */
-      const next = (k: number, l: number) => {
-        inRange(k)
-        b.if(() => fail(-2))
-        at(k)
-        b.set(l)
-        cont(l)
-        b.if(() => fail(-1))
+      /** Reads the continuation byte `left` into local `right`, failing if it is missing or malformed. */
+      const next = (left: number, right: number) => {
+        inRange(left)
+        body.if(() => fail(-2))
+        at(left)
+        body.set(right)
+        cont(right)
+        body.if(() => fail(-1))
       }
       at(0)
-      b.tee(c).i32(0x80).op(Op.i32LtU)
-      b.if(() => ret(() => b.get(c), 1))
-      b.get(c).i32(0xc2).op(Op.i32LtU)
-      b.if(() => fail(-1))
+      body.tee(firstLocalValue).i32(0x80).op(Op.i32LtU)
+      body.if(() => ret(() => body.get(firstLocalValue), 1))
+      body.get(firstLocalValue).i32(0xc2).op(Op.i32LtU)
+      body.if(() => fail(-1))
       inRange(1)
-      b.if(() => fail(-2))
+      body.if(() => fail(-2))
       at(1)
-      b.set(d)
-      b.get(c).i32(0xe0).op(Op.i32LtU)
-      b.if(() => {
-        cont(d)
-        b.if(() => fail(-1))
+      body.set(secondLocalValue)
+      body.get(firstLocalValue).i32(0xe0).op(Op.i32LtU)
+      body.if(() => {
+        cont(secondLocalValue)
+        body.if(() => fail(-1))
         ret(() => {
-          b.get(c).i32(0x1f).op(Op.i32And).i32(6).op(Op.i32Shl)
-          b.get(d).i32(0x3f).op(Op.i32And).op(Op.i32Or)
+          body.get(firstLocalValue).i32(0x1f).op(Op.i32And).i32(6).op(Op.i32Shl)
+          body.get(secondLocalValue).i32(0x3f).op(Op.i32And).op(Op.i32Or)
         }, 2)
       })
-      b.get(c).i32(0xf0).op(Op.i32LtU)
-      b.if(() => {
+      body.get(firstLocalValue).i32(0xf0).op(Op.i32LtU)
+      body.if(() => {
         // Overlong (E0 80..9F) and surrogates (ED A0..BF)
         second([0xe0, 0xa0, 0x1f], [0xed, 0x80, 0x1f])
-        next(2, e)
+        next(2, localValue)
         ret(() => {
-          b.get(c).i32(0x0f).op(Op.i32And).i32(12).op(Op.i32Shl)
-          b.get(d).i32(0x3f).op(Op.i32And).i32(6).op(Op.i32Shl).op(Op.i32Or)
-          b.get(e).i32(0x3f).op(Op.i32And).op(Op.i32Or)
+          body.get(firstLocalValue).i32(0x0f).op(Op.i32And).i32(12).op(Op.i32Shl)
+          body.get(secondLocalValue).i32(0x3f).op(Op.i32And).i32(6).op(Op.i32Shl).op(Op.i32Or)
+          body.get(localValue).i32(0x3f).op(Op.i32And).op(Op.i32Or)
         }, 3)
       })
-      b.get(c).i32(0xf5).op(Op.i32LtU)
-      b.if(() => {
+      body.get(firstLocalValue).i32(0xf5).op(Op.i32LtU)
+      body.if(() => {
         // Overlong (F0 80..8F) and above U+10FFFF (F4 90..BF)
         second([0xf0, 0x90, 0x2f], [0xf4, 0x80, 0x0f])
-        next(2, e)
-        next(3, f)
+        next(2, localValue)
+        next(3, value)
         ret(() => {
-          b.get(c).i32(0x07).op(Op.i32And).i32(18).op(Op.i32Shl)
-          b.get(d).i32(0x3f).op(Op.i32And).i32(12).op(Op.i32Shl).op(Op.i32Or)
-          b.get(e).i32(0x3f).op(Op.i32And).i32(6).op(Op.i32Shl).op(Op.i32Or)
-          b.get(f).i32(0x3f).op(Op.i32And).op(Op.i32Or)
+          body.get(firstLocalValue).i32(0x07).op(Op.i32And).i32(18).op(Op.i32Shl)
+          body.get(secondLocalValue).i32(0x3f).op(Op.i32And).i32(12).op(Op.i32Shl).op(Op.i32Or)
+          body.get(localValue).i32(0x3f).op(Op.i32And).i32(6).op(Op.i32Shl).op(Op.i32Or)
+          body.get(value).i32(0x3f).op(Op.i32And).op(Op.i32Or)
         }, 4)
       })
       fail(-1)
@@ -2692,218 +2784,255 @@ class WasmCompiler {
   private scanFloat(enc: Enc): number {
     const known = enc === undefined ? this.tokenFloatScanner : (this.floatScanners.get(enc) ?? -1)
     if (known >= 0) return known
-    const [index, b] = this.reserve(Ty.rule)
+    const [index, body] = this.reserve(Ty.rule)
     if (enc === undefined) this.tokenFloatScanner = index
     else this.floatScanners.set(enc, index)
     // Decimal notation is ASCII: one unit per character in every encoding read here
-    const r = enc === undefined ? undefined : this.reader(enc)
-    const width = r?.width ?? 1
-    const unit = (k: number) => (r === undefined ? this.load(b, k) : r.unit(b, k))
-    const i = 0
-    const c = b.local()
-    const digits = b.local()
-    const e10 = b.local()
-    const e = b.local()
-    const j = b.local()
-    const neg = b.local()
-    const start = b.local()
-    const high = b.localF64()
-    const low = b.localF64()
-    const v = b.localF64()
-    const isDigit = () => b.get(c).i32(48).op(Op.i32Sub).i32(9).op(Op.i32LeU)
-    /** `c = unit(k)`, or -1 if there is no whole unit at `k` */
-    const read = (k: number) => {
-      if (r === undefined) this.end(b.get(k)).op(Op.i32LtU)
-      else r.guard(b, k)
-      b.ifI32(
-        () => unit(k),
-        () => b.i32(-1)
+    const currentUndefined = enc === undefined ? undefined : this.reader(enc)
+    const width = currentUndefined?.width ?? 1
+    const unit = (offset: number) =>
+      currentUndefined === undefined ? this.load(body, offset) : currentUndefined.unit(body, offset)
+    const position = 0
+    const firstLocalValue = body.local()
+    const digits = body.local()
+    const e10 = body.local()
+    const secondLocalValue = body.local()
+    const innerIndex = body.local()
+    const neg = body.local()
+    const start = body.local()
+    const high = body.localF64()
+    const low = body.localF64()
+    const firstLocalF64Value = body.localF64()
+    const isDigit = () => body.get(firstLocalValue).i32(48).op(Op.i32Sub).i32(9).op(Op.i32LeU)
+    /** `c = unit(k)`, or -1 if there is no whole unit at `offset` */
+    const read = (offset: number) => {
+      if (currentUndefined === undefined) this.end(body.get(offset)).op(Op.i32LtU)
+      else currentUndefined.guard(body, offset)
+      body.ifI32(
+        () => unit(offset),
+        () => body.i32(-1)
       )
-      b.set(c)
+      body.set(firstLocalValue)
     }
-    const adv = (l: number) => b.get(l).i32(width).op(Op.i32Add).set(l)
-    const inc = (l: number) => b.get(l).i32(1).op(Op.i32Add).set(l)
+    const adv = (length: number) => body.get(length).i32(width).op(Op.i32Add).set(length)
+    const inc = (length: number) => body.get(length).i32(1).op(Op.i32Add).set(length)
     const digit = (frac: boolean) => {
-      b.get(digits).i32(15).op(Op.i32LtU)
-      b.if(
+      body.get(digits).i32(15).op(Op.i32LtU)
+      body.if(
         () => {
-          b.get(c).i32(48).op(Op.i32Ne).get(high).f64(0).op(Op.f64Ne).op(Op.i32Or)
-          b.if(() => {
-            b.get(high).f64(10).op(Op.f64Mul).get(c).i32(48).op(Op.i32Sub).op(Op.f64ConvertI32U).op(Op.f64Add)
-            b.set(high)
+          body.get(firstLocalValue).i32(48).op(Op.i32Ne).get(high).f64(0).op(Op.f64Ne).op(Op.i32Or)
+          body.if(() => {
+            body
+              .get(high)
+              .f64(10)
+              .op(Op.f64Mul)
+              .get(firstLocalValue)
+              .i32(48)
+              .op(Op.i32Sub)
+              .op(Op.f64ConvertI32U)
+              .op(Op.f64Add)
+            body.set(high)
             inc(digits)
           })
-          if (frac) b.get(e10).i32(1).op(Op.i32Sub).set(e10)
+          if (frac) body.get(e10).i32(1).op(Op.i32Sub).set(e10)
         },
         () => {
           // Digits 16 to 19 go to `low`; the rest only scale the number
           const addLow = () =>
-            b.get(low).f64(10).op(Op.f64Mul).get(c).i32(48).op(Op.i32Sub).op(Op.f64ConvertI32U).op(Op.f64Add).set(low)
-          b.get(digits).i32(19).op(Op.i32LtU)
+            body
+              .get(low)
+              .f64(10)
+              .op(Op.f64Mul)
+              .get(firstLocalValue)
+              .i32(48)
+              .op(Op.i32Sub)
+              .op(Op.f64ConvertI32U)
+              .op(Op.f64Add)
+              .set(low)
+          body.get(digits).i32(19).op(Op.i32LtU)
           if (frac) {
-            b.if(() => {
+            body.if(() => {
               addLow()
-              b.get(e10).i32(1).op(Op.i32Sub).set(e10)
+              body.get(e10).i32(1).op(Op.i32Sub).set(e10)
             })
-          } else b.if(addLow, () => inc(e10))
+          } else body.if(addLow, () => inc(e10))
           inc(digits)
         }
       )
     }
-    b.get(i).set(start)
-    read(i)
-    b.get(c).i32(45).op(Op.i32Eq).get(c).i32(43).op(Op.i32Eq).op(Op.i32Or)
-    b.if(
+    body.get(position).set(start)
+    read(position)
+    body.get(firstLocalValue).i32(45).op(Op.i32Eq).get(firstLocalValue).i32(43).op(Op.i32Eq).op(Op.i32Or)
+    body.if(
       () => {
-        b.get(i).i32(width).op(Op.i32Add).set(j)
-        read(j)
+        body.get(position).i32(width).op(Op.i32Add).set(innerIndex)
+        read(innerIndex)
         isDigit()
-        b.get(c).i32(46).op(Op.i32Eq).op(Op.i32Or).op(Op.i32Eqz)
-        b.if(() => b.i32(-1).op(Op.return))
-        adv(i)
+        body.get(firstLocalValue).i32(46).op(Op.i32Eq).op(Op.i32Or).op(Op.i32Eqz)
+        body.if(() => body.i32(-1).op(Op.return))
+        adv(position)
       },
       () => {
         isDigit()
-        b.get(c).i32(46).op(Op.i32Eq).op(Op.i32Or).op(Op.i32Eqz)
-        b.if(() => b.i32(-1).op(Op.return))
+        body.get(firstLocalValue).i32(46).op(Op.i32Eq).op(Op.i32Or).op(Op.i32Eqz)
+        body.if(() => body.i32(-1).op(Op.return))
       }
     )
-    b.get(c).i32(46).op(Op.i32Ne)
-    b.if(
+    body.get(firstLocalValue).i32(46).op(Op.i32Ne)
+    body.if(
       () => {
-        b.loop((more) => {
+        body.loop((more) => {
           digit(false)
-          adv(i)
-          read(i)
+          adv(position)
+          read(position)
           isDigit()
-          b.brIf(more)
+          body.brIf(more)
         })
-        b.get(c).i32(46).op(Op.i32Eq)
-        b.if(() => {
-          adv(i)
-          read(i)
+        body.get(firstLocalValue).i32(46).op(Op.i32Eq)
+        body.if(() => {
+          adv(position)
+          read(position)
         })
       },
       () => {
-        adv(i)
-        read(i)
+        adv(position)
+        read(position)
         isDigit()
-        b.op(Op.i32Eqz)
-        b.if(() => b.i32(-2).op(Op.return))
+        body.op(Op.i32Eqz)
+        body.if(() => body.i32(-2).op(Op.return))
       }
     )
-    b.block((done) =>
-      b.loop((more) => {
+    body.block((done) =>
+      body.loop((more) => {
         isDigit()
-        b.op(Op.i32Eqz).brIf(done)
+        body.op(Op.i32Eqz).brIf(done)
         digit(true)
-        adv(i)
-        read(i)
-        b.br(more)
+        adv(position)
+        read(position)
+        body.br(more)
       })
     )
-    b.get(c).i32(32).op(Op.i32Or).i32(101).op(Op.i32Eq)
-    b.if(() => {
-      b.get(i).i32(width).op(Op.i32Add).set(j)
-      read(j)
-      b.get(c).i32(45).op(Op.i32Eq).set(neg)
-      b.get(neg).get(c).i32(43).op(Op.i32Eq).op(Op.i32Or)
-      b.if(() => {
-        adv(j)
-        read(j)
+    body.get(firstLocalValue).i32(32).op(Op.i32Or).i32(101).op(Op.i32Eq)
+    body.if(() => {
+      body.get(position).i32(width).op(Op.i32Add).set(innerIndex)
+      read(innerIndex)
+      body.get(firstLocalValue).i32(45).op(Op.i32Eq).set(neg)
+      body.get(neg).get(firstLocalValue).i32(43).op(Op.i32Eq).op(Op.i32Or)
+      body.if(() => {
+        adv(innerIndex)
+        read(innerIndex)
       })
       isDigit()
-      b.if(() => {
-        b.i32(0).set(e)
-        b.loop((more) => {
-          b.get(e).i32(1000000).op(Op.i32LtS)
-          b.if(() => b.get(e).i32(10).op(Op.i32Mul).get(c).i32(48).op(Op.i32Sub).op(Op.i32Add).set(e))
-          adv(j)
-          read(j)
+      body.if(() => {
+        body.i32(0).set(secondLocalValue)
+        body.loop((more) => {
+          body.get(secondLocalValue).i32(1000000).op(Op.i32LtS)
+          body.if(() =>
+            body
+              .get(secondLocalValue)
+              .i32(10)
+              .op(Op.i32Mul)
+              .get(firstLocalValue)
+              .i32(48)
+              .op(Op.i32Sub)
+              .op(Op.i32Add)
+              .set(secondLocalValue)
+          )
+          adv(innerIndex)
+          read(innerIndex)
           isDigit()
-          b.brIf(more)
+          body.brIf(more)
         })
-        b.get(e10).i32(0).get(e).op(Op.i32Sub).get(e).get(neg).op(Op.select).op(Op.i32Add).set(e10)
-        b.get(j).set(i)
+        body
+          .get(e10)
+          .i32(0)
+          .get(secondLocalValue)
+          .op(Op.i32Sub)
+          .get(secondLocalValue)
+          .get(neg)
+          .op(Op.select)
+          .op(Op.i32Add)
+          .set(e10)
+        body.get(innerIndex).set(position)
       })
     })
     // The value
     unit(start)
-    b.i32(45).op(Op.i32Eq).set(neg)
-    b.get(high).f64(0).op(Op.f64Eq)
-    b.if(() => {
-      b.f64(-0).f64(0).get(neg).op(Op.select).gset(G.f)
-      b.get(i).op(Op.return)
+    body.i32(45).op(Op.i32Eq).set(neg)
+    body.get(high).f64(0).op(Op.f64Eq)
+    body.if(() => {
+      body.f64(-0).f64(0).get(neg).op(Op.select).gset(group.f)
+      body.get(position).op(Op.return)
     })
-    /** `exact[k]`, for `k` in local `l` (or `-l` when `negate`). */
-    const pow = (l: number, negate = false) => {
-      if (negate) b.i32(0).get(l).op(Op.i32Sub)
-      else b.get(l)
-      b.i32(3).op(Op.i32Shl).mem(Op.f64Load, 3, Pow10)
+    /** `exact[k]`, for `k` in local `length` (or `-l` when `negate`). */
+    const pow = (length: number, negate = false) => {
+      if (negate) body.i32(0).get(length).op(Op.i32Sub)
+      else body.get(length)
+      body.i32(3).op(Op.i32Shl).mem(Op.f64Load, 3, Pow10)
     }
     // As `decimal` (internal/numbers.ts): the same double operations, so the same doubles
-    const ph = b.localF64()
-    const pl = b.localF64()
-    const t = b.localF64()
-    const ah = b.localF64()
-    const al = b.localF64()
-    const bh = b.localF64()
-    const bl = b.localF64()
-    const wh = b.localF64()
-    const wl = b.localF64()
-    const xh = b.localF64()
-    const xl = b.localF64()
-    const pp = b.localF64()
-    const err = b.localF64()
-    const lowDigits = b.local()
+    const ph = body.localF64()
+    const pl = body.localF64()
+    const secondLocalF64Value = body.localF64()
+    const ah = body.localF64()
+    const al = body.localF64()
+    const bh = body.localF64()
+    const bl = body.localF64()
+    const wh = body.localF64()
+    const wl = body.localF64()
+    const xh = body.localF64()
+    const xl = body.localF64()
+    const pp = body.localF64()
+    const err = body.localF64()
+    const lowDigits = body.local()
     /** `twoProduct(a, b)`: `ph + pl` is exactly `a * b`. */
-    const twoProduct = (x: () => void, y: () => void) => {
-      x()
-      y()
-      b.op(Op.f64Mul).set(ph)
-      b.f64(134217729)
-      x()
-      b.op(Op.f64Mul).set(t)
-      b.get(t).get(t)
-      x()
-      b.op(Op.f64Sub).op(Op.f64Sub).set(ah)
-      x()
-      b.get(ah).op(Op.f64Sub).set(al)
-      b.f64(134217729)
-      y()
-      b.op(Op.f64Mul).set(t)
-      b.get(t).get(t)
-      y()
-      b.op(Op.f64Sub).op(Op.f64Sub).set(bh)
-      y()
-      b.get(bh).op(Op.f64Sub).set(bl)
-      b.get(ah).get(bh).op(Op.f64Mul).get(ph).op(Op.f64Sub)
-      b.get(ah).get(bl).op(Op.f64Mul).op(Op.f64Add)
-      b.get(al).get(bh).op(Op.f64Mul).op(Op.f64Add)
-      b.get(al).get(bl).op(Op.f64Mul).op(Op.f64Add).set(pl)
+    const twoProduct = (left: () => void, right: () => void) => {
+      left()
+      right()
+      body.op(Op.f64Mul).set(ph)
+      body.f64(134217729)
+      left()
+      body.op(Op.f64Mul).set(secondLocalF64Value)
+      body.get(secondLocalF64Value).get(secondLocalF64Value)
+      left()
+      body.op(Op.f64Sub).op(Op.f64Sub).set(ah)
+      left()
+      body.get(ah).op(Op.f64Sub).set(al)
+      body.f64(134217729)
+      right()
+      body.op(Op.f64Mul).set(secondLocalF64Value)
+      body.get(secondLocalF64Value).get(secondLocalF64Value)
+      right()
+      body.op(Op.f64Sub).op(Op.f64Sub).set(bh)
+      right()
+      body.get(bh).op(Op.f64Sub).set(bl)
+      body.get(ah).get(bh).op(Op.f64Mul).get(ph).op(Op.f64Sub)
+      body.get(ah).get(bl).op(Op.f64Mul).op(Op.f64Add)
+      body.get(al).get(bh).op(Op.f64Mul).op(Op.f64Add)
+      body.get(al).get(bl).op(Op.f64Mul).op(Op.f64Add).set(pl)
     }
-    b.block((slow) => {
-      b.get(digits).i32(19).op(Op.i32GtU).brIf(slow)
-      b.get(e10).i32(22).op(Op.i32Add).i32(44).op(Op.i32GtU).brIf(slow)
-      b.get(digits).i32(15).op(Op.i32LeU)
-      b.if(
+    body.block((slow) => {
+      body.get(digits).i32(19).op(Op.i32GtU).brIf(slow)
+      body.get(e10).i32(22).op(Op.i32Add).i32(44).op(Op.i32GtU).brIf(slow)
+      body.get(digits).i32(15).op(Op.i32LeU)
+      body.if(
         () => {
           // Up to 15 digits: one exact multiplication or division (Clinger's fast path)
-          b.get(e10).i32(0).op(Op.i32Eq)
-          b.if(
-            () => b.get(high).set(v),
+          body.get(e10).i32(0).op(Op.i32Eq)
+          body.if(
+            () => body.get(high).set(firstLocalF64Value),
             () => {
-              b.get(e10).i32(0).op(Op.i32GtS)
-              b.if(
+              body.get(e10).i32(0).op(Op.i32GtS)
+              body.if(
                 () => {
-                  b.get(high)
+                  body.get(high)
                   pow(e10)
-                  b.op(Op.f64Mul).set(v)
+                  body.op(Op.f64Mul).set(firstLocalF64Value)
                 },
                 () => {
-                  b.get(high)
+                  body.get(high)
                   pow(e10, true)
-                  b.op(Op.f64Div).set(v)
+                  body.op(Op.f64Div).set(firstLocalF64Value)
                 }
               )
             }
@@ -2911,63 +3040,75 @@ class WasmCompiler {
         },
         () => {
           // 16 to 19 digits: double-double, kept when its error bound rounds to one double
-          b.get(digits).i32(15).op(Op.i32Sub).set(lowDigits)
+          body.get(digits).i32(15).op(Op.i32Sub).set(lowDigits)
           twoProduct(
-            () => b.get(high),
+            () => body.get(high),
             () => pow(lowDigits)
           )
-          b.get(ph).get(low).op(Op.f64Add).set(wh)
-          b.get(pl).get(low).get(wh).get(ph).op(Op.f64Sub).op(Op.f64Sub).op(Op.f64Add).set(wl)
-          b.get(e10).i32(0).op(Op.i32GeS)
-          b.if(
+          body.get(ph).get(low).op(Op.f64Add).set(wh)
+          body.get(pl).get(low).get(wh).get(ph).op(Op.f64Sub).op(Op.f64Sub).op(Op.f64Add).set(wl)
+          body.get(e10).i32(0).op(Op.i32GeS)
+          body.if(
             () => {
               pow(e10)
-              b.set(pp)
+              body.set(pp)
               twoProduct(
-                () => b.get(wh),
-                () => b.get(pp)
+                () => body.get(wh),
+                () => body.get(pp)
               )
-              b.get(ph).set(xh)
-              b.get(pl).get(wl).get(pp).op(Op.f64Mul).op(Op.f64Add).set(xl)
+              body.get(ph).set(xh)
+              body.get(pl).get(wl).get(pp).op(Op.f64Mul).op(Op.f64Add).set(xl)
             },
             () => {
               pow(e10, true)
-              b.set(pp)
-              b.get(wh).get(pp).op(Op.f64Div).set(xh)
+              body.set(pp)
+              body.get(wh).get(pp).op(Op.f64Div).set(xh)
               twoProduct(
-                () => b.get(xh),
-                () => b.get(pp)
+                () => body.get(xh),
+                () => body.get(pp)
               )
-              b.get(wh).get(ph).op(Op.f64Sub).get(pl).op(Op.f64Sub).get(wl).op(Op.f64Add).get(pp).op(Op.f64Div).set(xl)
+              body
+                .get(wh)
+                .get(ph)
+                .op(Op.f64Sub)
+                .get(pl)
+                .op(Op.f64Sub)
+                .get(wl)
+                .op(Op.f64Add)
+                .get(pp)
+                .op(Op.f64Div)
+                .set(xl)
             }
           )
-          b.get(xh).get(xl).op(Op.f64Add).set(v)
-          b.get(xh)
+          body.get(xh).get(xl).op(Op.f64Add).set(firstLocalF64Value)
+          body
+            .get(xh)
             .op(Op.f64Abs)
             .f64(1 / 2 ** 96)
             .op(Op.f64Mul)
             .set(err)
-          b.get(xh).get(xl).get(err).op(Op.f64Add).op(Op.f64Add).get(v).op(Op.f64Ne).brIf(slow)
-          b.get(xh).get(xl).get(err).op(Op.f64Sub).op(Op.f64Add).get(v).op(Op.f64Ne).brIf(slow)
+          body.get(xh).get(xl).get(err).op(Op.f64Add).op(Op.f64Add).get(firstLocalF64Value).op(Op.f64Ne).brIf(slow)
+          body.get(xh).get(xl).get(err).op(Op.f64Sub).op(Op.f64Add).get(firstLocalF64Value).op(Op.f64Ne).brIf(slow)
         }
       )
-      b.get(v).op(Op.f64Neg).get(v).get(neg).op(Op.select).gset(G.f)
-      b.get(i).op(Op.return)
+      body.get(firstLocalF64Value).op(Op.f64Neg).get(firstLocalF64Value).get(neg).op(Op.select).gset(group.f)
+      body.get(position).op(Op.return)
     })
     // Anything else: `Number`, in JavaScript
-    b.get(start).get(i).call(Imp.float).gset(G.f)
-    b.get(i)
+    body.get(start).get(position).call(Imp.float).gset(group.f)
+    body.get(position)
     return index
   }
 }
 
-const unitsOf = (s: string): Array<number> => Array.from({ length: s.length }, (_, i) => s.charCodeAt(i))
+const unitsOf = (text: string): Array<number> =>
+  globalThis.Array.from({ length: text.length }, (_, index) => text.charCodeAt(index))
 
 const utf8Encoder = /*#__PURE__*/ new TextEncoder()
 
 /** The powers of ten that doubles represent exactly, as stored at `Pow10`. */
 const powersOfTen: Uint8Array = /*#__PURE__*/ new Uint8Array(
-  /*#__PURE__*/ new Float64Array(/*#__PURE__*/ Array.from({ length: 23 }, (_, k) => 10 ** k)).buffer
+  /*#__PURE__*/ new Float64Array(/*#__PURE__*/ globalThis.Array.from({ length: 23 }, (_, index) => 10 ** index)).buffer
 )
 
 // -----------------------------------------------------------------------------
@@ -2982,34 +3123,35 @@ const fromCharCode = String.fromCharCode
  * third faster than `utf8.text`, which tests every byte for a longer
  * sequence; long ones are decoded by `TextDecoder`.
  */
-const ascii = (b: Uint8Array, start: number, end: number): string => {
-  const n = end - start
-  if (n > 24) return utf8.text(b, start, end)
-  if (n <= 4) {
-    if (n === 0) return ""
-    if (n === 1) return charOf(b[start] ?? outOfBounds(start))
-    if (n === 2) return fromCharCode(b[start] ?? outOfBounds(start), b[start + 1] ?? outOfBounds(start + 1))
-    if (n === 3)
+const ascii = (bytes: Uint8Array, start: number, end: number): string => {
+  const difference = end - start
+  if (difference > 24) return utf8.text(bytes, start, end)
+  if (difference <= 4) {
+    if (difference === 0) return ""
+    if (difference === 1) return charOf(bytes[start] ?? outOfBounds(start))
+    if (difference === 2)
+      return fromCharCode(bytes[start] ?? outOfBounds(start), bytes[start + 1] ?? outOfBounds(start + 1))
+    if (difference === 3)
       return fromCharCode(
-        b[start] ?? outOfBounds(start),
-        b[start + 1] ?? outOfBounds(start + 1),
-        b[start + 2] ?? outOfBounds(start + 2)
+        bytes[start] ?? outOfBounds(start),
+        bytes[start + 1] ?? outOfBounds(start + 1),
+        bytes[start + 2] ?? outOfBounds(start + 2)
       )
     return fromCharCode(
-      b[start] ?? outOfBounds(start),
-      b[start + 1] ?? outOfBounds(start + 1),
-      b[start + 2] ?? outOfBounds(start + 2),
-      b[start + 3] ?? outOfBounds(start + 3)
+      bytes[start] ?? outOfBounds(start),
+      bytes[start + 1] ?? outOfBounds(start + 1),
+      bytes[start + 2] ?? outOfBounds(start + 2),
+      bytes[start + 3] ?? outOfBounds(start + 3)
     )
   }
-  let s = fromCharCode(
-    b[start] ?? outOfBounds(start),
-    b[start + 1] ?? outOfBounds(start + 1),
-    b[start + 2] ?? outOfBounds(start + 2),
-    b[start + 3] ?? outOfBounds(start + 3)
+  let charCode = fromCharCode(
+    bytes[start] ?? outOfBounds(start),
+    bytes[start + 1] ?? outOfBounds(start + 1),
+    bytes[start + 2] ?? outOfBounds(start + 2),
+    bytes[start + 3] ?? outOfBounds(start + 3)
   )
-  for (let i = start + 4; i < end; i++) s += charOf(b[i] ?? outOfBounds(i))
-  return s
+  for (let index = start + 4; index < end; index++) charCode += charOf(bytes[index] ?? outOfBounds(index))
+  return charCode
 }
 
 const runtime = { some: Option.some, none: Option.none, charOf, isPlainKey, addEntry, flushEntries, ascii }
@@ -3041,13 +3183,13 @@ interface Builder {
 const idle = /*#__PURE__*/ new State("")
 
 const compileWasm = (root: ParserLike, kind: 0 | 1): Result.Result<Compiled, string> => {
-  const c = new WasmCompiler(kind)
-  c.countRefs(root)
-  const rootIndex = c.rule(root, true)
-  c.flush()
-  const widen = kind === 0 ? c.widener() : -1
-  const start = c.starter(rootIndex)
-  if (c.functions.some(([, body]) => body.invalid)) return Result.fail("a branch to a label out of scope")
+  const wasmCompiler = new WasmCompiler(kind)
+  wasmCompiler.countRefs(root)
+  const rootIndex = wasmCompiler.rule(root, true)
+  wasmCompiler.flush()
+  const widen = kind === 0 ? wasmCompiler.widener() : -1
+  const start = wasmCompiler.starter(rootIndex)
+  if (wasmCompiler.functions.some(([, body]) => body.invalid)) return Result.fail("a branch to a label out of scope")
   const globals = [
     { type: I32, init: 0 },
     { type: I32, init: 0 },
@@ -3058,8 +3200,8 @@ const compileWasm = (root: ParserLike, kind: 0 | 1): Result.Result<Compiled, str
     { type: I32, init: 0 },
     { type: F64, init: 0 }
   ]
-  const tables = new Uint8Array(c.tables.length * TableSize)
-  c.tables.forEach((t, i) => tables.set(t, i * TableSize))
+  const tables = new Uint8Array(wasmCompiler.tables.length * TableSize)
+  wasmCompiler.tables.forEach((table, index) => tables.set(table, index * TableSize))
   const bytes = encodeModule({
     types: [
       { params: [I32], results: [I32] },
@@ -3076,18 +3218,18 @@ const compileWasm = (root: ParserLike, kind: 0 | 1): Result.Result<Compiled, str
       ["env", "check", Ty.pair]
     ],
     memoryPages: 2,
-    functions: c.functions,
+    functions: wasmCompiler.functions,
     globals,
     exports: [
       ["root", 0, rootIndex],
       ...(widen < 0 ? [] : [["widen", 0, widen] as const]),
       ["start", 0, start],
-      ["mode", 3, G.mode],
-      ["end", 3, G.end],
-      ["len", 3, G.len],
-      ["tp", 3, G.tp],
-      ["tlim", 3, G.tlim],
-      ["nv", 3, G.nv]
+      ["mode", 3, group.mode],
+      ["end", 3, group.end],
+      ["len", 3, group.len],
+      ["tp", 3, group.tp],
+      ["tlim", 3, group.tlim],
+      ["nv", 3, group.nv]
     ],
     data: [
       [0, tables],
@@ -3095,12 +3237,12 @@ const compileWasm = (root: ParserLike, kind: 0 | 1): Result.Result<Compiled, str
     ]
   })
   const source =
-    `"use strict";let T,F,I,E,V,S,N=0;${c.builders.join("")}${c.valueFns.join("")}` +
-    `const W=[${c.valueFns.map((_, k) => `w${k}`).join(",")}];` +
+    `"use strict";let T,F,I,E,V,S,N=0;${wasmCompiler.builders.join("")}${wasmCompiler.valueFns.join("")}` +
+    `const W=[${wasmCompiler.valueFns.map((_, index) => `w${index}`).join(",")}];` +
     `return{bind(t,f,inp,e,vals,s){T=t;F=f;I=inp;E=e;V=vals;S=s},unbind(){T=F=I=V=S=void 0},` +
     `root(i){return b${rootIndex}(i)},value(w,i){return W[w](i)}}`
-  const build: Builder = new globalThis.Function("C", "R", source)(c.constants, runtime)
-  return run(root, c, bytes, kind, build, source)
+  const build: Builder = new globalThis.Function("C", "R", source)(wasmCompiler.constants, runtime)
+  return run(root, wasmCompiler, bytes, kind, build, source)
 }
 
 /** What a parse calls in an instance of a module: its functions are typed by the module's own type section. */
@@ -3112,13 +3254,13 @@ interface Entries {
 
 /** A global of a module's exports. */
 const exportedGlobal = (exports: WebAssembly.Exports, name: string): Result.Result<WebAssembly.Global, string> => {
-  const g = exports[name]
-  return g instanceof WebAssembly.Global ? Result.succeed(g) : Result.fail(`no global ${name}`)
+  const exportValue = exports[name]
+  return exportValue instanceof WebAssembly.Global ? Result.succeed(exportValue) : Result.fail(`no global ${name}`)
 }
 
 const run = (
   root: ParserLike,
-  c: WasmCompiler,
+  wasmCompiler: WasmCompiler,
   bytes: Uint8Array<ArrayBuffer>,
   kind: 0 | 1,
   build: Builder,
@@ -3149,20 +3291,22 @@ const run = (
     views()
     return true
   }
-  const steps: Array<Step> = c.islands.map(({ parser }) => jitBackend.build(parser, kind, false).step ?? parser.step)
-  const used = c.islands.map(({ used }) => used)
-  const tests = c.tests
-  const checks = c.checks
+  const steps: Array<Step> = wasmCompiler.islands.map(
+    ({ parser }) => jitBackend.build(parser, kind, false).step ?? parser.step
+  )
+  const used = wasmCompiler.islands.map(({ used }) => used)
+  const tests = wasmCompiler.tests
+  const checks = wasmCompiler.checks
   let state: State<any> = idle
   const values: Array<Value> = []
   const env = {
     island: (id: number, pos: number): number => {
-      const s = state
-      s.pos = pos
-      const a = (steps[id] ?? outOfBounds(id))(s)
-      if (a === Fail) return s.mode === "Cut" ? -2 : -1
-      if (used[id]) values.push(a)
-      return s.pos
+      const currentState = state
+      currentState.pos = pos
+      const value = (steps[id] ?? outOfBounds(id))(currentState)
+      if (value === Fail) return currentState.mode === "Cut" ? -2 : -1
+      if (used[id]) values.push(value)
+      return currentState.pos
     },
     // Doubles the memory, returning the new limit of the trace
     grow: (): number => {
@@ -3174,21 +3318,23 @@ const run = (
     test: (id: number, cp: number): number => (tests[id] ?? outOfBounds(id))(cp),
     // A value island: the value of its parser, built from its trace at `from`, and the callback
     check: (id: number, from: number): number => {
-      const s = state
+      const currentState = state
       // `from` is a byte offset below 2 GiB (`MaxMemory`); unsigned all the same, were it ever not
-      const a = (checks[id] ?? outOfBounds(id))(build.value(id, from >>> 2))
-      if (a === Fail) {
-        s.mode = "Backtrack"
+      const value = (checks[id] ?? outOfBounds(id))(build.value(id, from >>> 2))
+      if (value === Fail) {
+        currentState.mode = "Backtrack"
         return 0
       }
-      values.push(a)
+      values.push(value)
       return 1
     },
     // The value of the float text at `[start, end)`, which is ASCII: one byte each, or a
     // byte and a zero byte in UTF-16
     float: (start: number, end: number): number => {
       const input: string | Uint8Array = state.input
-      return toFloat(P.isString(input) ? input.slice(start, end) : latin1.text(input, start, end).replace(/\0/g, ""))
+      return toFloat(
+        Predicate.isString(input) ? input.slice(start, end) : latin1.text(input, start, end).replace(/\0/g, "")
+      )
     }
   }
   const module = new WebAssembly.Module(bytes)
@@ -3196,11 +3342,11 @@ const run = (
   const instantiate = (mem: WebAssembly.Memory): Result.Result<Entries, string> => {
     const exported = new WebAssembly.Instance(module, { env: { ...env, mem } }).exports
     const rootFn = exported.root
-    if (!P.isFunction(rootFn)) return Result.fail("no root function")
+    if (!Predicate.isFunction(rootFn)) return Result.fail("no root function")
     const widenFn = kind === 0 ? exported.widen : rootFn
-    if (!P.isFunction(widenFn)) return Result.fail("no widen function")
+    if (!Predicate.isFunction(widenFn)) return Result.fail("no widen function")
     const startFn = exported.start
-    if (!P.isFunction(startFn)) return Result.fail("no start function")
+    if (!Predicate.isFunction(startFn)) return Result.fail("no start function")
     return Result.map(exportedGlobal(exported, "mode"), (mode) => ({ widen: widenFn, start: startFn, mode }))
   }
   const first = instantiate(memory)
@@ -3208,9 +3354,9 @@ const run = (
   let entries = first.success
   let busy = false
   /** The JIT's step for the parser, built on first use. */
-  let fallback: Step = (s) => {
+  let fallback: Step = (value) => {
     fallback = jitBackend.build(root, kind, false).step ?? root.step
-    return fallback(s)
+    return fallback(value)
   }
   /** Copies the input into memory, scans it and builds the value. */
   /**
@@ -3226,20 +3372,20 @@ const run = (
     // U+FFFD in the string, or a lone surrogate that `encodeInto` replaced by it: its unit, as it is
     const view = new DataView(memory.buffer)
     const list = (staging + written + 3) >> 2
-    for (let r = 0; r < replaced; r++) {
-      const at = i32[list + r] ?? outOfBounds(list + r)
+    for (let row = 0; row < replaced; row++) {
+      const at = i32[list + row] ?? outOfBounds(list + row)
       view.setUint16(Input + 2 * at, input.charCodeAt(at), true)
     }
   }
   /** The string whose units are in memory, if any (`""`: none). */
   let copied = ""
-  const parse = (s: State<any>): Value => {
-    const input: string | Uint8Array = s.input
-    const n = input.length
+  const parse = (value: State<any>): Value => {
+    const input: string | Uint8Array = value.input
+    const count = input.length
     // Strings are staged where the trace goes (see `layout`)
-    const { reserve: needed, traceStart } = layout(n, kind)
+    const { reserve: needed, traceStart } = layout(count, kind)
     if (!reserve(needed)) throw new MemoryExhausted()
-    if (P.isString(input)) {
+    if (Predicate.isString(input)) {
       // Strings never change: one already in memory (parsed again, or from another offset) stays there
       if (input !== copied) {
         copied = ""
@@ -3248,17 +3394,17 @@ const run = (
       }
     } else {
       // Bytes may change between parses: copy what the scan can read, from the cursor to the end
-      u8.set(s.pos === 0 && s.end === n ? input : input.subarray(s.pos, s.end), Input + s.pos)
+      u8.set(value.pos === 0 && value.end === count ? input : input.subarray(value.pos, value.end), Input + value.pos)
     }
     values.length = 0
-    state = s
-    build.bind(i32, f64, input, s.end, values, s)
-    const r: number = entries.start(s.pos, s.end, n, traceStart, size - Slack)
-    if (r < 0) {
-      s.mode = entries.mode.value === Cut ? "Cut" : "Backtrack"
+    state = value
+    build.bind(i32, f64, input, value.end, values, value)
+    const startValue: number = entries.start(value.pos, value.end, count, traceStart, size - Slack)
+    if (startValue < 0) {
+      value.mode = entries.mode.value === Cut ? "Cut" : "Backtrack"
       return Fail
     }
-    s.pos = r
+    value.pos = startValue
     return build.root(traceStart >>> 2)
   }
   /**
@@ -3283,24 +3429,24 @@ const run = (
   /** The state of the parse `parsePending` runs: `Result.try` takes a function without arguments. */
   let pending: State<any> = idle
   const parsePending = () => parse(pending)
-  const step: Step = (s) => {
+  const step: Step = (value) => {
     // A callback that parses with the same parser, while this one runs, runs the JIT
-    if (busy) return fallback(s)
-    const input: string | Uint8Array = s.input
-    if (!P.isString(input)) {
+    if (busy) return fallback(value)
+    const input: string | Uint8Array = value.input
+    if (!Predicate.isString(input)) {
       // Bytes can change, so they are copied on every parse; a driver parsing one token at a time
       // from a large buffer would copy the rest of it for each token, where the JIT copies nothing
-      const again = input === lastBytes && s.pos > 0 && s.end - s.pos > LargeRest
+      const again = input === lastBytes && value.pos > 0 && value.end - value.pos > LargeRest
       lastBytes = input
-      if (again) return fallback(s)
+      if (again) return fallback(value)
     }
     busy = true
     // Whatever happens (a callback may throw), the next parse starts afresh
-    pending = s
-    const from = s.pos
-    const mode = s.mode
-    const hintOffset = s.hintOffset
-    const hintExpected = s.hintExpected
+    pending = value
+    const from = value.pos
+    const mode = value.mode
+    const hintOffset = value.hintOffset
+    const hintExpected = value.hintExpected
     const result = Result.try(parsePending)
     build.unbind()
     state = idle
@@ -3315,17 +3461,24 @@ const run = (
         // it shows. A compiled run records no failures or checkpoints (`state.compiledRun`) and is never
         // used with a tracer, recovery or a syntax builder; what an island's step can have written is
         // the cursor, the mode and a hint
-        s.rewind(from)
-        s.mode = mode
-        s.hintOffset = hintOffset
-        s.hintExpected = hintExpected
-        return fallback(s)
+        value.rewind(from)
+        value.mode = mode
+        value.hintOffset = hintOffset
+        value.hintExpected = hintExpected
+        return fallback(value)
       }
       throw result.failure
     }
     return result.success
   }
-  return Result.succeed({ backend: "wasm", step, guarded: false, fallbacks: c.fallbacks, error: undefined, source })
+  return Result.succeed({
+    backend: "wasm",
+    step,
+    guarded: false,
+    fallbacks: wasmCompiler.fallbacks,
+    error: undefined,
+    source
+  })
 }
 
 /**
@@ -3334,16 +3487,16 @@ const run = (
  * a parser whose module fails to build.
  */
 export const backend: Backend = {
-  build: (p, kind, resumable) => {
-    if (resumable || kind === 2 || !supported()) return jitBackend.build(p, kind, resumable)
+  build: (parserLike, kind, resumable) => {
+    if (resumable || kind === 2 || !supported()) return jitBackend.build(parserLike, kind, resumable)
     // `compileWasm` fails when the module can't be built here; a throw is a bug, and both use the JIT
     const built = Result.flatMap(
-      Result.try(() => compileWasm(p, kind)),
-      (r) => r
+      Result.try(() => compileWasm(parserLike, kind)),
+      (result) => result
     )
     return Result.match(built, {
       onSuccess: (compiled) => compiled,
-      onFailure: (error) => ({ ...jitBackend.build(p, kind, resumable), wasmError: error })
+      onFailure: (error) => ({ ...jitBackend.build(parserLike, kind, resumable), wasmError: error })
     })
   }
 }

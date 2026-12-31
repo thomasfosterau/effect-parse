@@ -8,8 +8,8 @@
  */
 import * as Result from "effect/Result"
 import * as Glob from "./glob.ts"
-import * as Arr from "effect/Array"
-import * as Str from "effect/String"
+import * as Array from "effect/Array"
+import * as String from "effect/String"
 
 import { at as arrayAt } from "../../../../src/internal/array.ts"
 /**
@@ -59,7 +59,7 @@ const trimTrailing = (line: string): string => {
  */
 const parseLine = (raw: string, caseInsensitive: boolean): Result.Result<Rule | undefined, string> => {
   let line = trimTrailing(raw.endsWith("\r") ? raw.slice(0, -1) : raw)
-  if (Str.isEmpty(line) || line.startsWith("#")) return Result.succeed(undefined)
+  if (String.isEmpty(line) || line.startsWith("#")) return Result.succeed(undefined)
   let whitelist = false
   if (line.startsWith("!")) {
     whitelist = true
@@ -72,7 +72,7 @@ const parseLine = (raw: string, caseInsensitive: boolean): Result.Result<Rule | 
     dirOnly = true
     line = line.slice(0, -1)
   }
-  if (Str.isEmpty(line)) return Result.succeed(undefined)
+  if (String.isEmpty(line)) return Result.succeed(undefined)
   // A pattern with a slash is anchored to the file's directory; one without
   // matches a name at any depth.
   const anchored = line.includes("/")
@@ -108,10 +108,10 @@ export const parseIgnoreFile = (
  * @since 0.0.0
  */
 export const decide = (set: RuleSet, relative: string, isDir: boolean): Decision => {
-  if (Arr.isReadonlyArrayEmpty(set.rules)) return undefined
+  if (Array.isReadonlyArrayEmpty(set.rules)) return undefined
   const bytes = encoder.encode(relative)
-  for (let i = set.rules.length - 1; i >= 0; i--) {
-    const rule = arrayAt(set.rules, i)
+  for (let index = set.rules.length - 1; index >= 0; index--) {
+    const rule = arrayAt(set.rules, index)
     if (rule.dirOnly && !isDir) continue
     if (rule.glob.matches(bytes)) return rule.whitelist ? "whitelist" : "ignore"
   }
@@ -146,5 +146,5 @@ export const overrides = (
     // In an override, `!` excludes and a bare glob includes.
     if (parsed.success !== undefined) rules.push({ ...parsed.success, whitelist: !parsed.success.whitelist })
   }
-  return Result.succeed({ set: { root, rules }, hasWhitelist: rules.some((r) => r.whitelist) })
+  return Result.succeed({ set: { root, rules }, hasWhitelist: rules.some((rule) => rule.whitelist) })
 }

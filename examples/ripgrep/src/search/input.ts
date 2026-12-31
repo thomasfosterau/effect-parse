@@ -7,7 +7,7 @@
  */
 import { Buffer } from "node:buffer"
 import * as Fs from "node:fs"
-import * as P from "effect/Predicate"
+import * as Predicate from "effect/Predicate"
 import * as Result from "effect/Result"
 
 // Loaded on first use: these built-ins take milliseconds to load, and most
@@ -68,7 +68,7 @@ const inflate = (format: string, decode: () => Uint8Array): Result.Result<Uint8A
   Result.try({
     try: () => new Uint8Array(decode()),
     catch: (cause) =>
-      `${format}: ${P.hasProperty(cause, "message") && P.isString(cause.message) ? cause.message : String(cause)}`
+      `${format}: ${Predicate.hasProperty(cause, "message") && Predicate.isString(cause.message) ? cause.message : String(cause)}`
   })
 
 const run = (
@@ -110,21 +110,21 @@ export const readFile = (path: string): Uint8Array => {
   try {
     const size = Fs.fstatSync(fd).size
     if (size + 1 > scratch.length) scratch = Buffer.allocUnsafe(Math.max(size + 1, 2 * scratch.length))
-    let n = 0
+    let count = 0
     for (
-      let r = Fs.readSync(fd, scratch, 0, scratch.length, null);
-      r > 0;
-      r = Fs.readSync(fd, scratch, n, scratch.length - n, null)
+      let readSyncResult = Fs.readSync(fd, scratch, 0, scratch.length, null);
+      readSyncResult > 0;
+      readSyncResult = Fs.readSync(fd, scratch, count, scratch.length - count, null)
     ) {
-      n += r
+      count += readSyncResult
       // The file grew while it was read: make room and carry on.
-      if (n === scratch.length) {
+      if (count === scratch.length) {
         const bigger = Buffer.allocUnsafe(2 * scratch.length)
         bigger.set(scratch)
         scratch = bigger
       }
     }
-    return scratch.subarray(0, n)
+    return scratch.subarray(0, count)
   } finally {
     Fs.closeSync(fd)
   }
@@ -145,8 +145,8 @@ export const readStdin = (): Uint8Array => new Uint8Array(Fs.readFileSync(0))
  */
 export const stdinIsReadable = (): boolean => {
   try {
-    const s = Fs.fstatSync(0)
-    return s.isFile() || s.isFIFO() || s.isSocket()
+    const fstatSyncResult = Fs.fstatSync(0)
+    return fstatSyncResult.isFile() || fstatSyncResult.isFIFO() || fstatSyncResult.isSocket()
   } catch {
     return false
   }

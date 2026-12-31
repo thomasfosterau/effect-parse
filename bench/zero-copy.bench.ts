@@ -25,7 +25,7 @@
  * Run with `vp run bench:zero-copy`.
  */
 import * as Effect from "effect/Effect"
-import * as P from "effect/Predicate"
+import * as Predicate from "effect/Predicate"
 import * as Result from "effect/Result"
 import * as Allocator from "@thomasfosterau/effect-ext/Allocator"
 import * as Layout from "@thomasfosterau/effect-ext/Layout"
@@ -80,55 +80,56 @@ const name = Str.fromString("name")
 const label = Str.fromString("label")
 
 /** Each element of the document's array, on the tape. */
-const forEachItem = (d: JsonTape.Document, f: (item: number) => void): void => {
-  const end = JsonTape.next(d, JsonTape.root(d))
-  for (let item = JsonTape.root(d) + 1; item < end; item = JsonTape.next(d, item)) f(item)
+const forEachItem = (document: JsonTape.Document, transform: (item: number) => void): void => {
+  const end = JsonTape.next(document, JsonTape.root(document))
+  for (let item = JsonTape.root(document) + 1; item < end; item = JsonTape.next(document, item)) transform(item)
 }
 
 const tapeUses = {
   "": (_: JsonTape.Document) => 0,
-  "sum of price": (d: JsonTape.Document) => {
+  "sum of price": (document: JsonTape.Document) => {
     let sum = 0
-    forEachItem(d, (item) => {
-      sum += JsonTape.number(d, JsonTape.find(d, item, price))
+    forEachItem(document, (item) => {
+      sum += JsonTape.number(document, JsonTape.find(document, item, price))
     })
     return sum
   },
-  "names, as strings": (d: JsonTape.Document) => {
+  "names, as strings": (document: JsonTape.Document) => {
     let length = 0
-    forEachItem(d, (item) => {
-      length += JsonTape.text(d, JsonTape.find(d, item, name)).length
+    forEachItem(document, (item) => {
+      length += JsonTape.text(document, JsonTape.find(document, item, name)).length
     })
     return length
   },
-  "labels, as bytes": (d: JsonTape.Document) => {
+  "labels, as bytes": (document: JsonTape.Document) => {
     let length = 0
-    forEachItem(d, (item) => {
-      length += Str.len(JsonTape.str(d, JsonTape.find(d, item, label)))
+    forEachItem(document, (item) => {
+      length += Str.len(JsonTape.str(document, JsonTape.find(document, item, label)))
     })
     return length
   },
   // Every record, where it lies: numbers from the tape, strings as `Str`s over the input
-  "everything, in place": (d: JsonTape.Document) => {
+  "everything, in place": (document: JsonTape.Document) => {
     let sum = 0
-    for (let index = 0; index < d.tape.length; index++) {
-      const kind = JsonTape.kind(d, index)
-      if (kind === JsonTape.Kind.Number) sum += JsonTape.number(d, index)
+    for (let index = 0; index < document.tape.length; index++) {
+      const kind = JsonTape.kind(document, index)
+      if (kind === JsonTape.Kind.Number) sum += JsonTape.number(document, index)
       else if (kind === JsonTape.Kind.String || kind === JsonTape.Kind.EscapedString) {
-        sum += Str.isEmpty(JsonTape.str(d, index)) ? 1 : 2
+        sum += Str.isEmpty(JsonTape.str(document, index)) ? 1 : 2
       }
     }
     return sum
   },
-  "everything, as values": (d: JsonTape.Document) => JSON.stringify(JsonTape.toJson(d, JsonTape.root(d))).length
+  "everything, as values": (document: JsonTape.Document) =>
+    JSON.stringify(JsonTape.toJson(document, JsonTape.root(document))).length
 } as const
 
 const encoder = new TextEncoder()
 /** Every number and every string (keys included) of a value: the same sum as the tape's walk. */
 const walk = (value: Json): number => {
-  if (P.isNumber(value)) return value
-  if (P.isString(value)) return value === "" ? 1 : 2
-  if (value === null || P.isBoolean(value)) return 0
+  if (Predicate.isNumber(value)) return value
+  if (Predicate.isString(value)) return value === "" ? 1 : 2
+  if (value === null || Predicate.isBoolean(value)) return 0
   let sum = 0
   if (Array.isArray(value)) {
     for (const element of value) sum += walk(element)
@@ -139,24 +140,24 @@ const walk = (value: Json): number => {
 }
 const valueUses = {
   "": (_: ReadonlyArray<Item>) => 0,
-  "sum of price": (v: ReadonlyArray<Item>) => {
+  "sum of price": (items: ReadonlyArray<Item>) => {
     let sum = 0
-    for (const item of v) sum += item.price
+    for (const item of items) sum += item.price
     return sum
   },
-  "names, as strings": (v: ReadonlyArray<Item>) => {
+  "names, as strings": (items: ReadonlyArray<Item>) => {
     let length = 0
-    for (const item of v) length += item.name.length
+    for (const item of items) length += item.name.length
     return length
   },
   // The parsed strings, as the UTF-8 a byte-oriented consumer needs
-  "labels, as bytes": (v: ReadonlyArray<Item>) => {
+  "labels, as bytes": (items: ReadonlyArray<Item>) => {
     let length = 0
-    for (const item of v) length += encoder.encode(item.label).length
+    for (const item of items) length += encoder.encode(item.label).length
     return length
   },
-  "everything, in place": (v: ReadonlyArray<Item>) => walk(v),
-  "everything, as values": (v: ReadonlyArray<Item>) => JSON.stringify(v).length
+  "everything, in place": (items: ReadonlyArray<Item>) => walk(items),
+  "everything, as values": (items: ReadonlyArray<Item>) => JSON.stringify(items).length
 } as const
 
 type Use = keyof typeof tapeUses
@@ -170,13 +171,13 @@ interface Case {
 }
 const cases: Array<Case> = []
 for (const use of uses) {
-  for (const [n, parse] of tapes) cases.push({ use, name: n, run: () => tapeUses[use](parse()) })
-  for (const [n, parse] of values) cases.push({ use, name: n, run: () => valueUses[use](parse()) })
+  for (const [text, parse] of tapes) cases.push({ use, name: text, run: () => tapeUses[use](parse()) })
+  for (const [text, parse] of values) cases.push({ use, name: text, run: () => valueUses[use](parse()) })
 }
 
 // Every parser must give every use the same answer before it is timed
 for (const use of uses) {
-  const answers = new Set(cases.filter((c) => c.use === use).map((c) => c.run()))
+  const answers = new Set(cases.filter((current) => current.use === use).map((current) => current.run()))
   if (answers.size !== 1) throw new Error(`"${use}": the parsers disagree (${Array.from(answers).join(", ")})`)
 }
 
@@ -196,7 +197,7 @@ const collections = async (run: () => number, runs: number): Promise<readonly [c
     entries.push(...list.getEntries())
   })
   observer.observe({ entryTypes: ["gc"] })
-  for (let i = 0; i < runs; i++) run()
+  for (let index = 0; index < runs; index++) run()
   await new Promise((resolve) => setTimeout(resolve, 20))
   observer.disconnect()
   return [entries.length, entries.reduce((ms, entry) => ms + entry.duration, 0)]
@@ -210,15 +211,15 @@ console.log(
 console.log(`best of ${ROUNDS} interleaved runs\n`)
 for (const use of uses) {
   console.log(use === "" ? "parse" : `parse + ${use}`)
-  const group = cases.filter((c) => c.use === use)
+  const group = cases.filter((current) => current.use === use)
   const last = group.at(-1)
   const reference = last === undefined ? Infinity : (best.get(last) ?? Infinity)
-  for (const c of group) {
-    const ms = best.get(c) ?? Infinity
+  for (const current of group) {
+    const ms = best.get(current) ?? Infinity
     const mb = utf8.length / 1e6 / (ms / 1000)
-    const gc = use === "" ? await collections(c.run, 200) : undefined
+    const gc = use === "" ? await collections(current.run, 200) : undefined
     console.log(
-      `  ${c.name.padEnd(30)} ${ms.toFixed(2).padStart(6)} ms ${mb.toFixed(0).padStart(5)} MB/s  ${(reference / ms).toFixed(2)}x JSON.parse` +
+      `  ${current.name.padEnd(30)} ${ms.toFixed(2).padStart(6)} ms ${mb.toFixed(0).padStart(5)} MB/s  ${(reference / ms).toFixed(2)}x JSON.parse` +
         (gc === undefined
           ? ""
           : `  ${String(gc[0]).padStart(4)} collections, ${gc[1].toFixed(0).padStart(4)} ms, in 200 parses`)
@@ -233,17 +234,18 @@ const appends: ReadonlyArray<readonly [string, () => number]> = [
   [
     "Tape.push (typed arrays over a block)",
     () => {
-      const t = heap.tape
-      t.clear()
-      for (let i = 0; i < count; i++) t.push(JsonTape.Kind.String, i, i + 1)
-      return t.length
+      const heapTape = heap.tape
+      heapTape.clear()
+      for (let index = 0; index < count; index++) heapTape.push(JsonTape.Kind.String, index, index + 1)
+      return heapTape.length
     }
   ],
   [
     "Vec.push of a struct, an Effect each",
     () => {
       const vec = Effect.runSync(Vec.make(JsonTape.Node))
-      for (let i = 0; i < count; i++) Effect.runSync(Vec.push(vec, { kind: 4, next: i + 1, start: i, end: i + 1 }))
+      for (let index = 0; index < count; index++)
+        Effect.runSync(Vec.push(vec, { kind: 4, next: index + 1, start: index, end: index + 1 }))
       return Vec.length(vec)
     }
   ],
@@ -251,8 +253,8 @@ const appends: ReadonlyArray<readonly [string, () => number]> = [
     "StructOfArrays.push, an Effect each",
     () => {
       const soa = Effect.runSync(StructOfArrays.make(fields))
-      for (let i = 0; i < count; i++) {
-        Effect.runSync(StructOfArrays.push(soa, { kind: 4, next: i + 1, start: i, end: i + 1 }))
+      for (let index = 0; index < count; index++) {
+        Effect.runSync(StructOfArrays.push(soa, { kind: 4, next: index + 1, start: index, end: index + 1 }))
       }
       return StructOfArrays.length(soa)
     }
@@ -261,19 +263,24 @@ const appends: ReadonlyArray<readonly [string, () => number]> = [
     "StructOfArrays.extend, one Effect",
     () => {
       const soa = Effect.runSync(StructOfArrays.make(fields))
-      const rows = Array.from({ length: count }, (_, i) => ({ kind: 4, next: i + 1, start: i, end: i + 1 }))
+      const rows = Array.from({ length: count }, (_, index) => ({
+        kind: 4,
+        next: index + 1,
+        start: index,
+        end: index + 1
+      }))
       Effect.runSync(StructOfArrays.extend(soa, rows))
       return StructOfArrays.length(soa)
     }
   ]
 ]
 console.log(`\nappending ${count} records (best of 10)`)
-for (const [n, run] of appends) {
+for (const [text, run] of appends) {
   let ms = Infinity
   for (let round = 0; round < 10; round++) {
     const start = performance.now()
     run()
     ms = Math.min(ms, performance.now() - start)
   }
-  console.log(`  ${n.padEnd(38)} ${ms.toFixed(2).padStart(7)} ms`)
+  console.log(`  ${text.padEnd(38)} ${ms.toFixed(2).padStart(7)} ms`)
 }

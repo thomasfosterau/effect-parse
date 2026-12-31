@@ -1,4 +1,4 @@
-import * as Arr from "effect/Array"
+import * as Array from "effect/Array"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
@@ -11,7 +11,7 @@ import { JsonDocument, jsonText } from "./generators.js"
 type Node = Syntax.SyntaxNode
 
 const compile = (source: string) =>
-  Result.match(Syntax.query(source), { onFailure: (e) => assert.fail(e.message), onSuccess: (query) => query })
+  Result.match(Syntax.query(source), { onFailure: (error) => assert.fail(error.message), onSuccess: (query) => query })
 
 /** Each match as `name=text` captures. */
 const found = <I extends Input.Input>(
@@ -19,8 +19,8 @@ const found = <I extends Input.Input>(
   tree: Syntax.Tree<unknown, unknown, I>,
   options?: Syntax.QueryOptions
 ) =>
-  Array.from(Syntax.matches(compile(source), tree, options), (m) =>
-    m.captures.map((c) => `${c.name}=${String(c.node.text)}`).join(" ")
+  globalThis.Array.from(Syntax.matches(compile(source), tree, options), (queryMatch) =>
+    queryMatch.captures.map((capture) => `${capture.name}=${String(capture.node.text)}`).join(" ")
   )
 
 const json = (text: string) => Syntax.parse(Json.json, text)
@@ -114,7 +114,12 @@ describe("Syntax.query", () => {
 
     it("orders matches by node, then pattern", () => {
       const query = compile("(number) @n (_) @any")
-      expect(Array.from(Syntax.matches(query, json("[1]")), (m) => [m.pattern, m.captures[0]?.node.kind])).toEqual([
+      expect(
+        globalThis.Array.from(Syntax.matches(query, json("[1]")), (queryMatch) => [
+          queryMatch.pattern,
+          queryMatch.captures[0]?.node.kind
+        ])
+      ).toEqual([
         [1, "document"],
         [1, "array"],
         [0, "number"],
@@ -166,13 +171,14 @@ describe("Syntax.query", () => {
     })
 
     it("reads bytes in the tree's encoding", () => {
-      const word = <I extends Input.Input>(p: Parser.Parser<string, never, never, I>) => Syntax.node(p, "word")
+      const word = <I extends Input.Input>(parser: Parser.Parser<string, never, never, I>) =>
+        Syntax.node(parser, "word")
       const utf8 = Syntax.parse(word(Text.utf8.takeTill(" ")), new TextEncoder().encode("é"))
-      expect(Array.from(Syntax.matches(compile('((word) @w (#eq? @w "é"))'), utf8))).toHaveLength(1)
+      expect(globalThis.Array.from(Syntax.matches(compile('((word) @w (#eq? @w "é"))'), utf8))).toHaveLength(1)
       const bytes = Uint8Array.of(0x61, 0, 0x62, 0)
       const utf16 = Syntax.parse(word(Text.utf16le.takeTill(" ")), bytes)
       const query = compile('((word) @w (#eq? @w "ab"))')
-      expect(Array.from(Syntax.matches(query, utf16, { encoding: Encoding.utf16le }))).toHaveLength(1)
+      expect(globalThis.Array.from(Syntax.matches(query, utf16, { encoding: Encoding.utf16le }))).toHaveLength(1)
     })
 
     it("joins the elements of a token array", () => {
@@ -180,7 +186,7 @@ describe("Syntax.query", () => {
         "a",
         "b"
       ])
-      expect(Array.from(Syntax.matches(compile('((all) @t (#eq? @t "ab"))'), tokens))).toHaveLength(1)
+      expect(globalThis.Array.from(Syntax.matches(compile('((all) @t (#eq? @t "ab"))'), tokens))).toHaveLength(1)
     })
   })
 
@@ -224,8 +230,11 @@ describe("Syntax.query", () => {
     it("lists captures in document order, outer nodes first", () => {
       const query = compile("(array (number) @n (string) @s) (pair) @p (object) @o (document) @d")
       const captures = Syntax.captures(query, json('{"a": [1, 2, "b"]}'))
-      expect(captures.map((c) => c.name)).toEqual(["d", "o", "p", "n", "n", "s", "s"])
-      expect(Syntax.captures(compile("(array) @a (document) @d"), json("[]")).map((c) => c.name)).toEqual(["d", "a"])
+      expect(captures.map((capture) => capture.name)).toEqual(["d", "o", "p", "n", "n", "s", "s"])
+      expect(Syntax.captures(compile("(array) @a (document) @d"), json("[]")).map((capture) => capture.name)).toEqual([
+        "d",
+        "a"
+      ])
     })
   })
 
@@ -248,12 +257,14 @@ describe("Syntax.query", () => {
     })
 
     it("looks only at the nodes around an edit", () => {
-      const tree = json(`[${Array.from({ length: 200 }, (_, i) => `{"k": ${i + 100}}`).join(", ")}]`)
+      const tree = json(`[${globalThis.Array.from({ length: 200 }, (_, index) => `{"k": ${index + 100}}`).join(", ")}]`)
       const start = tree.input.indexOf("150")
       const edited = Syntax.replace(tree, start, start + 3, "7")
       const range = [start, start + 1] as const
       // Reading the kind of any node outside the range throws
-      const outside = [...edited.root.descendants()].filter((n) => n.start >= range[1] || n.end <= range[0])
+      const outside = [...edited.root.descendants()].filter(
+        (syntaxNode) => syntaxNode.start >= range[1] || syntaxNode.end <= range[0]
+      )
       outside.forEach((node) =>
         Object.defineProperty(node.green, "kind", {
           get: () => assert.fail(`looked at [${node.start}, ${node.end})`)
@@ -266,78 +277,86 @@ describe("Syntax.query", () => {
   })
 
   describe("agreement with reference walks", () => {
-    const kinds = (nodes: ReadonlyArray<Node>, kind: string) => nodes.filter((n) => n.kind === kind)
+    const kinds = (nodes: ReadonlyArray<Node>, kind: string) => nodes.filter((node) => node.kind === kind)
     const all = (tree: Syntax.Tree<unknown>, kind: string) => [...tree.root.descendantsOfKind(kind)]
-    const field = (n: Node, name: string) => Option.toArray(n.childByField(name))
+    const field = (node: Node, name: string) => Option.toArray(node.childByField(name))
 
     /** Queries, each with a walk that lists the nodes captured by each match. */
     const references: ReadonlyArray<readonly [string, (tree: Syntax.Tree<unknown>) => Array<ReadonlyArray<Node>>]> = [
-      ["(number) @n", (t) => all(t, "number").map((n) => [n])],
+      ["(number) @n", (tree) => all(tree, "number").map((syntaxNode) => [syntaxNode])],
       [
         "(pair key: (string) @k value: (number) @v) @p",
-        (t) =>
-          all(t, "pair").flatMap((p) =>
-            field(p, "key").flatMap((k) => kinds(field(p, "value"), "number").map((v) => [p, k, v]))
+        (tree) =>
+          all(tree, "pair").flatMap((syntaxNode) =>
+            field(syntaxNode, "key").flatMap((key) =>
+              kinds(field(syntaxNode, "value"), "number").map((kind) => [syntaxNode, key, kind])
+            )
           )
       ],
       [
         "(array (number) @a (string) @b)",
-        (t) =>
-          all(t, "array").flatMap((n) =>
-            kinds(n.children, "number").flatMap((a) =>
-              kinds(n.children, "string")
-                .filter((b) => b.index > a.index)
-                .map((b) => [a, b])
+        (tree) =>
+          all(tree, "array").flatMap((syntaxNode) =>
+            kinds(syntaxNode.children, "number").flatMap((kind) =>
+              kinds(syntaxNode.children, "string")
+                .filter((node) => node.index > kind.index)
+                .map((node) => [kind, node])
             )
           )
       ],
       [
         '(array "[" @open (_)* @items "]" @close)',
-        (t) =>
-          all(t, "array").flatMap((n) =>
-            kinds(n.children, "[").flatMap((open) =>
-              kinds(n.children, "]").map((close) => [open, ...n.namedChildren, close])
+        (tree) =>
+          all(tree, "array").flatMap((syntaxNode) =>
+            kinds(syntaxNode.children, "[").flatMap((open) =>
+              kinds(syntaxNode.children, "]").map((close) => [open, ...syntaxNode.namedChildren, close])
             )
           )
       ],
       [
         "(array [(number) (string)]+ @atom) @a",
-        (t) =>
-          all(t, "array").flatMap((n) => {
-            const atoms = n.children.filter((c) => c.kind === "number" || c.kind === "string")
-            return Arr.match(atoms, { onEmpty: () => [], onNonEmpty: (some) => [[n, ...some]] })
+        (tree) =>
+          all(tree, "array").flatMap((syntaxNode) => {
+            const atoms = syntaxNode.children.filter((child) => child.kind === "number" || child.kind === "string")
+            return Array.match(atoms, { onEmpty: () => [], onNonEmpty: (some) => [[syntaxNode, ...some]] })
           })
       ],
       [
         "(pair value: (_ (ERROR) @e))",
-        (t) =>
-          all(t, "pair").flatMap((p) => field(p, "value").flatMap((v) => kinds(v.children, "ERROR").map((e) => [e])))
+        (tree) =>
+          all(tree, "pair").flatMap((syntaxNode) =>
+            field(syntaxNode, "value").flatMap((value) => kinds(value.children, "ERROR").map((kind) => [kind]))
+          )
       ],
       [
         '((number) @n (#match? @n "^-"))',
-        (t) =>
-          all(t, "number")
-            .filter((n) => n.text.startsWith("-"))
-            .map((n) => [n])
+        (tree) =>
+          all(tree, "number")
+            .filter((syntaxNode) => syntaxNode.text.startsWith("-"))
+            .map((syntaxNode) => [syntaxNode])
       ],
       [
         "(object (pair value: (_) @v) (pair value: (_) @w) (#eq? @v @w))",
-        (t) =>
-          all(t, "object").flatMap((o) => {
-            const values = kinds(o.children, "pair").flatMap((p) => field(p, "value").filter((v) => v.named))
-            return values.flatMap((v, i) =>
+        (tree) =>
+          all(tree, "object").flatMap((syntaxNode) => {
+            const values = kinds(syntaxNode.children, "pair").flatMap((kind) =>
+              field(kind, "value").filter((value) => value.named)
+            )
+            return values.flatMap((value, index) =>
               values
-                .slice(i + 1)
-                .filter((w) => v.text === w.text)
-                .map((w) => [v, w])
+                .slice(index + 1)
+                .filter((writer) => value.text === writer.text)
+                .map((writer) => [value, writer])
             )
           })
       ]
     ]
     const queries = references.map(([source, walk]) => [compile(source), walk] as const)
-    const describeNodes = (nodes: ReadonlyArray<Node>) => nodes.map((n) => `${n.kind}[${n.start},${n.end})`)
+    const describeNodes = (nodes: ReadonlyArray<Node>) => nodes.map((node) => `${node.kind}[${node.start},${node.end})`)
     const matched = (query: Syntax.Query, tree: Syntax.Tree<unknown>, options?: Syntax.QueryOptions) =>
-      Array.from(Syntax.matches(query, tree, options), (m) => describeNodes(m.captures.map((c) => c.node)))
+      globalThis.Array.from(Syntax.matches(query, tree, options), (queryMatch) =>
+        describeNodes(queryMatch.captures.map((capture) => capture.node))
+      )
     const offset = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1 << 16 }))
     const alphabet = '[]{},:"1a \n-'
 
@@ -360,11 +379,15 @@ describe("Syntax.query", () => {
         const edited = Syntax.replace(tree, start, Math.min(tree.input.length, start + length), "1,")
         const range = [start, start + 2] as const
         const query = compile("(_) @n")
-        const inRange = (n: Node) =>
-          n.start === n.end ? n.start <= range[1] && n.end >= start : n.start < range[1] && n.end > start
+        const inRange = (node: Node) =>
+          node.start === node.end
+            ? node.start <= range[1] && node.end >= start
+            : node.start < range[1] && node.end > start
         assert.deepStrictEqual(
           matched(query, edited, { range }),
-          [...edited.root.descendants()].filter((n) => n.named && inRange(n)).map((n) => describeNodes([n]))
+          [...edited.root.descendants()]
+            .filter((syntaxNode) => syntaxNode.named && inRange(syntaxNode))
+            .map((syntaxNode) => describeNodes([syntaxNode]))
         )
       },
       { arbitrary: { runs: 150 } }

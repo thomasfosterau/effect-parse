@@ -1,5 +1,5 @@
-import * as R from "effect/Record"
-import * as P from "effect/Predicate"
+import * as Record from "effect/Record"
+import * as Predicate from "effect/Predicate"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
@@ -11,8 +11,8 @@ import { expectFailure, expectSuccess, peek } from "./utils.js"
 
 import { at as arrayAt } from "../src/internal/array.js"
 const encoders = {
-  string: (s: string) => s,
-  utf8: (s: string) => new TextEncoder().encode(s),
+  string: (text: string) => text,
+  utf8: (text: string) => new TextEncoder().encode(text),
   utf16le: Encoding.utf16le.encode,
   utf16be: Encoding.utf16be.encode
 }
@@ -24,9 +24,9 @@ const sets: ReadonlyArray<readonly [string, Text.TextParsers<any>, (s: string) =
   ["utf16be", Text.utf16be, encoders.utf16be]
 ]
 
-const partial = <A, E>(p: Parser.Parser<A, E, never, any>, input: any) => {
-  const r = Parser.parsePartial(p, input)
-  return Result.isSuccess(r) ? r.success : { _tag: "Error", offset: r.failure.offset }
+const partial = <A, E>(parser: Parser.Parser<A, E, never, any>, input: any) => {
+  const result = Parser.parsePartial(parser, input)
+  return Result.isSuccess(result) ? result.success : { _tag: "Error", offset: result.failure.offset }
 }
 
 describe("Text predicates", () => {
@@ -62,142 +62,154 @@ describe("Text predicates", () => {
   })
 })
 
-describe.each(sets)("Text.%s", (_, T, enc) => {
-  const ok = <A>(p: Parser.Parser<A, any, never, any>, input: string, expected: A) =>
-    expectSuccess(p, enc(input), expected)
-  const fails = (p: Parser.Parser<any, any, never, any>, input: string) => expectFailure(p, enc(input))
-  const rest = <A>(p: Parser.Parser<A, any, never, any>, input: string) => {
-    const r = peek(p, enc(input))
-    return Result.map(r, ([remaining, a]) => [T.encoding.text(remaining, 0, remaining.length), a])
+describe.each(sets)("Text.%s", (_, textParsers, enc) => {
+  const ok = <A>(parser: Parser.Parser<A, any, never, any>, input: string, expected: A) =>
+    expectSuccess(parser, enc(input), expected)
+  const fails = (parser: Parser.Parser<any, any, never, any>, input: string) => expectFailure(parser, enc(input))
+  const rest = <A>(parser: Parser.Parser<A, any, never, any>, input: string) => {
+    const result = peek(parser, enc(input))
+    return Result.map(result, ([remaining, value]) => [
+      textParsers.encoding.text(remaining, 0, remaining.length),
+      value
+    ])
   }
 
   it("any", () => {
-    ok(Parser.repeat(T.any), "aé😀", ["a", "é", "😀"])
-    expect(fails(T.any, "").expected).toEqual(["any character"])
+    ok(Parser.repeat(textParsers.any), "aé😀", ["a", "é", "😀"])
+    expect(fails(textParsers.any, "").expected).toEqual(["any character"])
   })
 
   it("literal and caseless", () => {
-    ok(T.literal("¡hola!"), "¡hola!", "¡hola!")
-    expect(rest(T.literal("π"), "π=3")).toEqual(Result.succeed(["=3", "π"]))
-    expect(fails(T.literal("πr"), "πR").expected).toEqual(['"πr"'])
-    ok(T.caseless("ΣΟΦΊΑ"), "σοφία", "σοφία")
-    ok(T.caseless("straße"), "STRAẞE", "STRAẞE")
-    ok(T.caseless("kelvin"), "KELVIN", "KELVIN")
-    fails(T.caseless("straße"), "STRASSE")
+    ok(textParsers.literal("¡hola!"), "¡hola!", "¡hola!")
+    expect(rest(textParsers.literal("π"), "π=3")).toEqual(Result.succeed(["=3", "π"]))
+    expect(fails(textParsers.literal("πr"), "πR").expected).toEqual(['"πr"'])
+    ok(textParsers.caseless("ΣΟΦΊΑ"), "σοφία", "σοφία")
+    ok(textParsers.caseless("straße"), "STRAẞE", "STRAẞE")
+    ok(textParsers.caseless("kelvin"), "KELVIN", "KELVIN")
+    fails(textParsers.caseless("straße"), "STRASSE")
   })
 
   it("oneOf / noneOf", () => {
-    ok(T.oneOf(Token.range("α", "ω")), "λ", "λ")
-    ok(T.oneOf("😀😎"), "😎", "😎")
-    expect(fails(T.oneOf("😀😎"), "x").expected).toEqual(['one of "😀😎"'])
-    ok(T.noneOf('"\\'), "ü", "ü")
-    fails(T.noneOf('"\\'), "\\")
+    ok(textParsers.oneOf(Token.range("α", "ω")), "λ", "λ")
+    ok(textParsers.oneOf("😀😎"), "😎", "😎")
+    expect(fails(textParsers.oneOf("😀😎"), "x").expected).toEqual(['one of "😀😎"'])
+    ok(textParsers.noneOf('"\\'), "ü", "ü")
+    fails(textParsers.noneOf('"\\'), "\\")
   })
 
   it("take / takeWhile / takeTill / takeUntil / rest", () => {
-    expect(rest(T.take(2), "😀é😀")).toEqual(Result.succeed(["😀", "😀é"]))
-    fails(T.take(3), "😀é")
-    expect(rest(T.takeWhile(Text.isLetter), "Ελλάδα!")).toEqual(Result.succeed(["!", "Ελλάδα"]))
-    expect(rest(T.takeWhile(Text.isLetter, 2), "Ελλάδα!")).toEqual(Result.succeed(["λάδα!", "Ελ"]))
-    expect(rest(T.takeTill("→"), "a😀→b")).toEqual(Result.succeed(["→b", "a😀"]))
-    expect(rest(T.takeUntil("→"), "a😀→b")).toEqual(Result.succeed(["→b", "a😀"]))
-    fails(T.takeUntil("→", { max: 1 }), "a😀→b")
-    fails(T.takeUntil("→"), "abc")
-    ok(T.rest, "naïve 😀", "naïve 😀")
-    ok(T.taken(Parser.seq(T.alpha1, T.literal("-"), T.digit1)), "ab-٣4", "ab-٣4")
+    expect(rest(textParsers.take(2), "😀é😀")).toEqual(Result.succeed(["😀", "😀é"]))
+    fails(textParsers.take(3), "😀é")
+    expect(rest(textParsers.takeWhile(Text.isLetter), "Ελλάδα!")).toEqual(Result.succeed(["!", "Ελλάδα"]))
+    expect(rest(textParsers.takeWhile(Text.isLetter, 2), "Ελλάδα!")).toEqual(Result.succeed(["λάδα!", "Ελ"]))
+    expect(rest(textParsers.takeTill("→"), "a😀→b")).toEqual(Result.succeed(["→b", "a😀"]))
+    expect(rest(textParsers.takeUntil("→"), "a😀→b")).toEqual(Result.succeed(["→b", "a😀"]))
+    fails(textParsers.takeUntil("→", { max: 1 }), "a😀→b")
+    fails(textParsers.takeUntil("→"), "abc")
+    ok(textParsers.rest, "naïve 😀", "naïve 😀")
+    ok(
+      textParsers.taken(Parser.seq(textParsers.alpha1, textParsers.literal("-"), textParsers.digit1)),
+      "ab-٣4",
+      "ab-٣4"
+    )
   })
 
   it("character classes", () => {
-    expect(rest(T.alpha1, "Ωμέγα rest")).toEqual(Result.succeed([" rest", "Ωμέγα"]))
-    expect(rest(T.digit1, "١٢٣x")).toEqual(Result.succeed(["x", "١٢٣"]))
-    expect(rest(T.alphanumeric1, "abc٣½ x")).toEqual(Result.succeed([" x", "abc٣½"]))
-    expect(rest(T.space1, " \t\u00a0\u3000\nx")).toEqual(Result.succeed(["\nx", " \t\u00a0\u3000"]))
-    expect(rest(T.multispace1, " \n\u2028x")).toEqual(Result.succeed(["x", " \n\u2028"]))
-    ok(T.alpha0, "", "")
-    const err = fails(T.alpha1, "123")
+    expect(rest(textParsers.alpha1, "Ωμέγα rest")).toEqual(Result.succeed([" rest", "Ωμέγα"]))
+    expect(rest(textParsers.digit1, "١٢٣x")).toEqual(Result.succeed(["x", "١٢٣"]))
+    expect(rest(textParsers.alphanumeric1, "abc٣½ x")).toEqual(Result.succeed([" x", "abc٣½"]))
+    expect(rest(textParsers.space1, " \t\u00a0\u3000\nx")).toEqual(Result.succeed(["\nx", " \t\u00a0\u3000"]))
+    expect(rest(textParsers.multispace1, " \n\u2028x")).toEqual(Result.succeed(["x", " \n\u2028"]))
+    ok(textParsers.alpha0, "", "")
+    const err = fails(textParsers.alpha1, "123")
     expect(err.kind).toBe("Alpha")
     expect(err.expected).toEqual(["letter"])
   })
 
   it("identifier", () => {
-    expect(rest(T.identifier, "_über1 x")).toEqual(Result.succeed([" x", "_über1"]))
-    ok(T.identifier, "日本語", "日本語")
-    ok(T.identifier, "e\u0301", "e\u0301")
-    expect(fails(T.identifier, "1abc").expected).toEqual(["identifier"])
+    expect(rest(textParsers.identifier, "_über1 x")).toEqual(Result.succeed([" x", "_über1"]))
+    ok(textParsers.identifier, "日本語", "日本語")
+    ok(textParsers.identifier, "e\u0301", "e\u0301")
+    expect(fails(textParsers.identifier, "1abc").expected).toEqual(["identifier"])
   })
 
   it("line endings", () => {
-    ok(Parser.terminated(T.tillLineEnding, T.lineEnding), "héllo wörld\r\n", "héllo wörld")
-    ok(T.tillLineEnding, "no newline ✓", "no newline ✓")
-    fails(T.tillLineEnding, "bad\rcr")
-    ok(Parser.seq(T.tab, T.newline, T.crlf), "\t\n\r\n", ["\t", "\n", "\r\n"])
+    ok(Parser.terminated(textParsers.tillLineEnding, textParsers.lineEnding), "héllo wörld\r\n", "héllo wörld")
+    ok(textParsers.tillLineEnding, "no newline ✓", "no newline ✓")
+    fails(textParsers.tillLineEnding, "bad\rcr")
+    ok(Parser.seq(textParsers.tab, textParsers.newline, textParsers.crlf), "\t\n\r\n", ["\t", "\n", "\r\n"])
   })
 
   it("numbers", () => {
-    ok(T.decUint, "42", 42)
-    ok(T.decInt, "-17", -17)
-    ok(T.decBigInt, "+12345678901234567890", 12345678901234567890n)
-    ok(T.decBigUint, "9", 9n)
-    ok(T.hexUint, "fF", 255)
-    ok(T.float, "-1.5e3", -1500)
-    ok(T.float, "INF", Infinity)
-    expect(Number.isNaN(Parser.parseSync(T.float, enc("nan")))).toBe(true)
+    ok(textParsers.decUint, "42", 42)
+    ok(textParsers.decInt, "-17", -17)
+    ok(textParsers.decBigInt, "+12345678901234567890", 12345678901234567890n)
+    ok(textParsers.decBigUint, "9", 9n)
+    ok(textParsers.hexUint, "fF", 255)
+    ok(textParsers.float, "-1.5e3", -1500)
+    ok(textParsers.float, "INF", Infinity)
+    expect(Number.isNaN(Parser.parseSync(textParsers.float, enc("nan")))).toBe(true)
     // Only ASCII digits are numbers
-    fails(T.decUint, "١٢")
+    fails(textParsers.decUint, "١٢")
   })
 
   it("escapes", () => {
-    const esc = T.escaped(
-      T.takeTill('\\"'),
+    const esc = textParsers.escaped(
+      textParsers.takeTill('\\"'),
       "\\",
-      Parser.alt(T.literal("n").pipe(Parser.as("\n")), T.literal('"'), T.literal("\\"))
+      Parser.alt(textParsers.literal("n").pipe(Parser.as("\n")), textParsers.literal('"'), textParsers.literal("\\"))
     )
     ok(esc, 'a→\\nb\\"😀', 'a→\nb"😀')
-    ok(T.takeEscaped(T.alpha1, "\\", T.oneOf('"n')), 'äb\\"cd', 'äb\\"cd')
+    ok(textParsers.takeEscaped(textParsers.alpha1, "\\", textParsers.oneOf('"n')), 'äb\\"cd', 'äb\\"cd')
   })
 
   it("bom", () => {
-    ok(Parser.preceded(T.bom, T.alpha1), "\ufeffabc", "abc")
-    ok(Parser.zip(T.bom, T.alpha1), "abc", [false, "abc"])
-    expect(partial(T.bom, enc(""))).toMatchObject({ _tag: "Incomplete" })
+    ok(Parser.preceded(textParsers.bom, textParsers.alpha1), "\ufeffabc", "abc")
+    ok(Parser.zip(textParsers.bom, textParsers.alpha1), "abc", [false, "abc"])
+    expect(partial(textParsers.bom, enc(""))).toMatchObject({ _tag: "Incomplete" })
   })
 
   it("partial input split inside a character is Incomplete", () => {
     const full = enc("é😀")
     // Cut each input in the middle of the emoji
-    const cut = P.isString(full) ? full.slice(0, 2) : full.subarray(0, full.length - 1)
-    expect(partial(T.alpha0, cut)).toMatchObject({ _tag: "Incomplete" })
-    expect(partial(Parser.seq(T.any, T.any), cut)).toMatchObject({ _tag: "Incomplete" })
+    const cut = Predicate.isString(full) ? full.slice(0, 2) : full.subarray(0, full.length - 1)
+    expect(partial(textParsers.alpha0, cut)).toMatchObject({ _tag: "Incomplete" })
+    expect(partial(Parser.seq(textParsers.any, textParsers.any), cut)).toMatchObject({ _tag: "Incomplete" })
     expect(
       partial(
-        T.takeWhile(() => true),
+        textParsers.takeWhile(() => true),
         cut
       )
     ).toMatchObject({ _tag: "Incomplete" })
-    expect(partial(T.literal("é😀"), cut)).toMatchObject({ _tag: "Incomplete" })
+    expect(partial(textParsers.literal("é😀"), cut)).toMatchObject({ _tag: "Incomplete" })
     // ...but the same truncated input in complete mode is malformed
-    fails(T.any.pipe(Parser.zipRight(T.any)), P.isString(full) ? full.slice(0, 2) : "x")
-    expect(partial(T.alpha1, enc("abc!"))).toEqual({ _tag: "Done", value: "abc", offset: enc("abc").length })
+    fails(textParsers.any.pipe(Parser.zipRight(textParsers.any)), Predicate.isString(full) ? full.slice(0, 2) : "x")
+    expect(partial(textParsers.alpha1, enc("abc!"))).toEqual({ _tag: "Done", value: "abc", offset: enc("abc").length })
   })
 })
 
 describe("Token.codePoints in Text parsers", () => {
-  const isNameStart = Token.codePoints("name start", (c) => c === 0x5f || (c >= 0x61 && c <= 0x7a) || c >= 0xc0)
-  const isAstral = Token.codePoints("astral", (c) => c > 0xffff, [[0x10000, 0x10ffff]])
+  const isNameStart = Token.codePoints(
+    "name start",
+    (code) => code === 0x5f || (code >= 0x61 && code <= 0x7a) || code >= 0xc0
+  )
+  const isAstral = Token.codePoints("astral", (code) => code > 0xffff, [[0x10000, 0x10ffff]])
 
-  it.each(sets)("%s", (_, T, encode) => {
+  it.each(sets)("%s", (_, textParsers, encode) => {
     const seen: Array<unknown> = []
-    const spy = Token.codePoints("spy", (c) => (seen.push(c), c !== 0x20))
-    expectSuccess(T.takeWhile(spy), encode("aé😀"), "aé😀")
+    const spy = Token.codePoints("spy", (code) => (seen.push(code), code !== 0x20))
+    expectSuccess(textParsers.takeWhile(spy), encode("aé😀"), "aé😀")
     expect(seen).toEqual([0x61, 0xe9, 0x1f600])
-    expect(peek(T.takeWhile([isNameStart, Token.range("0", "9")], { min: 1 }), encode("x1é😀 y"))).toEqual(
+    expect(peek(textParsers.takeWhile([isNameStart, Token.range("0", "9")], { min: 1 }), encode("x1é😀 y"))).toEqual(
       Result.succeed([encode(" y"), "x1é😀"])
     )
-    expectSuccess(T.oneOf(isAstral), encode("😀"), "😀")
-    expectFailure(T.oneOf(isAstral), encode("é"))
-    expectSuccess(T.noneOf([isAstral, "b"]), encode("é"), "é")
-    expectFailure(T.noneOf([isAstral, "b"]), encode("😀"))
-    expect(expectFailure(T.oneOf([isNameStart, "1"]), encode("2")).message).toContain('expected name start or "1"')
+    expectSuccess(textParsers.oneOf(isAstral), encode("😀"), "😀")
+    expectFailure(textParsers.oneOf(isAstral), encode("é"))
+    expectSuccess(textParsers.noneOf([isAstral, "b"]), encode("é"), "é")
+    expectFailure(textParsers.noneOf([isAstral, "b"]), encode("😀"))
+    expect(expectFailure(textParsers.oneOf([isNameStart, "1"]), encode("2")).message).toContain(
+      'expected name start or "1"'
+    )
   })
 })
 
@@ -239,8 +251,8 @@ describe("Text over bytes", () => {
   })
 
   it("renders errors as text with line and column", () => {
-    const p = Parser.separated(Text.utf8.alpha1, Text.utf8.lineEnding)
-    const err = expectFailure(p, encoders.utf8("héllo\nwörld!"))
+    const parser = Parser.separated(Text.utf8.alpha1, Text.utf8.lineEnding)
+    const err = expectFailure(parser, encoders.utf8("héllo\nwörld!"))
     expect(err.position).toEqual({ line: 2, column: 6 })
     expect(err.message).toBe(
       [
@@ -268,23 +280,28 @@ describe("Text over bytes", () => {
       name: "UTF-32LE",
       unit: 4,
       asciiCompatible: false,
-      decode: (b, i, end) => {
-        if (i + 3 >= end) return -2
+      decode: (bytes, index, end) => {
+        if (index + 3 >= end) return -2
         const cp =
-          (arrayAt(b, i) | (arrayAt(b, i + 1) << 8) | (arrayAt(b, i + 2) << 16) | (arrayAt(b, i + 3) << 24)) >>> 0
+          (arrayAt(bytes, index) |
+            (arrayAt(bytes, index + 1) << 8) |
+            (arrayAt(bytes, index + 2) << 16) |
+            (arrayAt(bytes, index + 3) << 24)) >>>
+          0
         return cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff) ? -1 : cp
       },
       width: () => 4,
-      encode: (s) => new Uint8Array(new Uint32Array(Array.from(s, (c) => c.codePointAt(0) ?? 0)).buffer),
-      text: (b, start, end) => String.fromCodePoint(...new Uint32Array(b.slice(start, end).buffer))
+      encode: (state) =>
+        new Uint8Array(new Uint32Array(Array.from(state, (character) => character.codePointAt(0) ?? 0)).buffer),
+      text: (bytes, start, end) => String.fromCodePoint(...new Uint32Array(bytes.slice(start, end).buffer))
     }
-    const T = Text.make(utf32)
+    const text = Text.make(utf32)
     expectSuccess(
-      Parser.separatedPair(T.alpha1, T.literal("→"), T.decUint),
+      Parser.separatedPair(text.alpha1, text.literal("→"), text.decUint),
       utf32.encode("é😀x→42".replace("😀", "")),
       ["éx", 42]
     )
-    expect(expectFailure(T.alpha1, utf32.encode("😀")).message).toContain('found "😀"')
+    expect(expectFailure(text.alpha1, utf32.encode("😀")).message).toContain('found "😀"')
   })
 
   it("Encoding.sniff", () => {
@@ -298,7 +315,7 @@ describe("Text over bytes", () => {
     Effect.gen(function* () {
       const bytes = encoders.utf8("αβγ\nδεζ\nηθ")
       // One byte per chunk: every multi-byte character is split
-      const chunks = Array.from(bytes, (b) => new Uint8Array([b]))
+      const chunks = Array.from(bytes, (index) => new Uint8Array([index]))
       const word = Parser.terminated(Text.utf8.alpha1, Text.utf8.multispace0)
       const program = Stream.fromIterable(chunks).pipe(ParserStream.parseMany(word), Stream.runCollect)
       expect(yield* program).toEqual(["αβγ", "δεζ", "ηθ"])
@@ -307,62 +324,80 @@ describe("Text over bytes", () => {
 })
 
 describe("UTF-8 strings sliced from a decoded ASCII run", () => {
-  const p = jsonGrammar(Text.utf8)
-  const variants = [p, Compiler.closure(Parser.named(p, "closure")), Compiler.jit(Parser.named(p, "jit"))]
+  const parser = jsonGrammar(Text.utf8)
+  const variants = [
+    parser,
+    Compiler.closure(Parser.named(parser, "closure")),
+    Compiler.jit(Parser.named(parser, "jit"))
+  ]
   type Doc = string | number | ReadonlyArray<Doc> | { readonly [key: string]: Doc }
   // The documents' JSON text, written here: their strings are printable ASCII and their numbers integers
-  const quote = (t: string): string => `"${t.replace(/["\\]/g, (c) => `\\${c}`)}"`
-  const isList = (d: Doc): d is ReadonlyArray<Doc> => Array.isArray(d)
-  const text = (d: Doc): string => {
-    if (P.isString(d)) return quote(d)
-    if (P.isNumber(d)) return `${d}`
-    if (isList(d)) return `[${d.map(text).join(",")}]`
-    return `{${R.toEntries(d)
-      .map(([k, v]) => `${quote(k)}:${text(v)}`)
+  const quote = (target: string): string => `"${target.replace(/["\\]/g, (character) => `\\${character}`)}"`
+  const isList = (doc: Doc): doc is ReadonlyArray<Doc> => Array.isArray(doc)
+  const text = (doc: Doc): string => {
+    if (Predicate.isString(doc)) return quote(doc)
+    if (Predicate.isNumber(doc)) return `${doc}`
+    if (isList(doc)) return `[${doc.map(text).join(",")}]`
+    return `{${Record.toEntries(doc)
+      .map(([key, value]) => `${quote(key)}:${text(value)}`)
       .join(",")}}`
   }
-  const ascii = (n: number, i: number) =>
-    Array.from({ length: n }, (_, j) => String.fromCharCode(32 + ((i * 7 + j * 13) % 95))).join("")
+  const ascii = (count: number, index: number) =>
+    Array.from({ length: count }, (_, innerIndex) =>
+      String.fromCharCode(32 + ((index * 7 + innerIndex * 13) % 95))
+    ).join("")
   const docs: ReadonlyArray<Doc> = [
     // Long ASCII strings, one run, some with escapes splitting them
-    Array.from({ length: 300 }, (_, i) => ascii(25 + ((i * 37) % 180), i)),
+    Array.from({ length: 300 }, (_, index) => ascii(25 + ((index * 37) % 180), index)),
     // Runs ending inside a string, at its quote, or just after it
-    Array.from({ length: 60 }, (_, i) => [`${ascii(30 + i, i)}é${ascii(40, i + 1)}`, ascii(26, i), "ü", ascii(90, i)]),
+    Array.from({ length: 60 }, (_, index) => [
+      `${ascii(30 + index, index)}é${ascii(40, index + 1)}`,
+      ascii(26, index),
+      "ü",
+      ascii(90, index)
+    ]),
     // A string longer than the run is looked for past it, then the strings after it
     [ascii(40_000, 1), ascii(30, 2), ascii(100, 3), `${ascii(50, 4)}😀`, ascii(60, 5)],
     // Keys, numbers and nesting between the strings
-    Array.from({ length: 100 }, (_, i) => ({ [ascii(30, i)]: [i, ascii(28 + i, i + 1), { k: ascii(64, i + 2) }] }))
+    Array.from({ length: 100 }, (_, index) => ({
+      [ascii(30, index)]: [index, ascii(28 + index, index + 1), { k: ascii(64, index + 2) }]
+    }))
   ]
 
-  it.each(docs.map((d, i) => [i, d] as const))("document %i, every backend", (_, doc) => {
+  it.each(docs.map((doc, index) => [index, doc] as const))("document %i, every backend", (_, doc) => {
     const bytes = Encoding.utf8.encode(text(doc))
-    variants.forEach((v) => expectSuccess(v, bytes, doc))
+    variants.forEach((variant) => expectSuccess(variant, bytes, doc))
   })
 
   it("a backtrack decodes a string before the run", () => {
-    const T = Text.utf8
-    const str = Parser.delimited(T.literal('"'), T.takeTill('"'), T.literal('"'))
+    const utf8 = Text.utf8
+    const str = Parser.delimited(utf8.literal('"'), utf8.takeTill('"'), utf8.literal('"'))
     const first = ascii(60, 1).replaceAll('"', "'")
     const second = ascii(50, 2).replaceAll('"', "'")
     const tail = ascii(400, 3)
-    const g = Parser.alt(
+    const altResult = Parser.alt(
       // Decodes the second string first, caching the run from it, then fails
-      Parser.seq(Token.take<Uint8Array>(first.length + 3), str, T.literal("!")),
-      Parser.seq(str, T.literal(","), str, T.rest)
+      Parser.seq(Token.take<Uint8Array>(first.length + 3), str, utf8.literal("!")),
+      Parser.seq(str, utf8.literal(","), str, utf8.rest)
     )
     const input = Encoding.utf8.encode(`"${first}","${second}"${tail}`)
     const expected: [string, ",", string, string] = [first, ",", second, tail]
-    ;[g, Compiler.closure(Parser.named(g, "closure")), Compiler.jit(Parser.named(g, "jit"))].forEach((v) =>
-      expectSuccess(v, input, expected)
-    )
+    ;[
+      altResult,
+      Compiler.closure(Parser.named(altResult, "closure")),
+      Compiler.jit(Parser.named(altResult, "jit"))
+    ].forEach((value) => expectSuccess(value, input, expected))
   })
 
-  it.effect.each(docs.map((d, i) => [i, d] as const))("document %i, streamed", ([, doc]) => {
+  it.effect.each(docs.map((doc, index) => [index, doc] as const))("document %i, streamed", ([, doc]) => {
     const bytes = Encoding.utf8.encode(text(doc))
-    const chunks = Array.from({ length: Math.ceil(bytes.length / 97) }, (_, i) => bytes.subarray(i * 97, (i + 1) * 97))
+    const chunks = Array.from({ length: Math.ceil(bytes.length / 97) }, (_, index) =>
+      bytes.subarray(index * 97, (index + 1) * 97)
+    )
     return Effect.forEach(
       variants,
-      (v) => Effect.map(Stream.fromIterable(chunks).pipe(ParserStream.parseAll(v)), (out) => expect(out).toEqual(doc)),
+      (variant) =>
+        Effect.map(Stream.fromIterable(chunks).pipe(ParserStream.parseAll(variant)), (out) => expect(out).toEqual(doc)),
       { concurrency: 1, discard: true }
     )
   })

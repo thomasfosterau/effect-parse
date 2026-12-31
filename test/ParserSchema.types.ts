@@ -22,10 +22,10 @@ ParserSchema.annotate(Schema.String, Ascii.decUint)
 // @ts-expect-error: a string parser for a literal schema
 Schema.Literal("yes").pipe(ParserSchema.annotate(Ascii.alpha1))
 // A print for the schema's type
-Schema.Int.pipe(ParserSchema.annotate({ parser: Ascii.hexUint, print: (n) => n.toString(16) }))
-ParserSchema.annotate(Schema.Int, { print: (n) => n.toFixed(0) })
+Schema.Int.pipe(ParserSchema.annotate({ parser: Ascii.hexUint, print: (count) => count.toString(16) }))
+ParserSchema.annotate(Schema.Int, { print: (count) => count.toFixed(0) })
 // @ts-expect-error: a print for another type
-ParserSchema.annotate(Schema.Int, { print: (s: string) => s })
+ParserSchema.annotate(Schema.Int, { print: (text: string) => text })
 // @ts-expect-error: the grammar's parser is checked too
 Schema.Int.pipe(ParserSchema.annotate({ parser: Ascii.alpha1, prefix: "#" }))
 
@@ -53,6 +53,6 @@ export const typedDecoded: number = Schema.decodeSync(typed)("7")
 // @ts-expect-error: the decoded type must be the parser's output type
 ParserSchema.make(Ascii.decUint, { type: Schema.String })
 // @ts-expect-error: the printer must take the parser's output type, as without a decoded type
-ParserSchema.make(Ascii.decUint, { type: Schema.Int, encode: (s: string) => s })
+ParserSchema.make(Ascii.decUint, { type: Schema.Int, encode: (text: string) => text })
 // Without a decoded type the schema is a ParserSchema of the parser's output
 export const untyped: ParserSchema.ParserSchema<number> = ParserSchema.make(Ascii.decUint)

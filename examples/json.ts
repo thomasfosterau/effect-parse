@@ -6,14 +6,14 @@
  * `expected` to name grammar rules in error messages. The names given with
  * `named` are for `Grammar`, which draws the grammar's railroad diagrams.
  */
-import * as R from "effect/Record"
+import * as Record from "effect/Record"
 import { Ascii, Parser, Token } from "@thomasfosterau/effect-parse"
 
 export type Json = null | boolean | number | string | ReadonlyArray<Json> | { readonly [key: string]: Json }
 
 const ws = Token.takeWhile(" \t\r\n").pipe(Parser.named("ws"))
 
-const literal = <const L extends string>(s: L) => Token.literal(s)
+const literal = <const L extends string>(state: L) => Token.literal(state)
 
 const hex4 = Token.takeWhile(Ascii.isHexDigit, 4).pipe(
   Parser.map((digits) => parseInt(digits, 16)),
@@ -45,7 +45,7 @@ const escapeChar = Parser.dispatch(Token.any, {
 }).pipe(Parser.expected("escape sequence"))
 
 const stringBody = Ascii.escaped(
-  Token.takeTill((c: string) => c === '"' || c === "\\" || c < " "),
+  Token.takeTill((character: string) => character === '"' || character === "\\" || character < " "),
   "\\",
   Parser.cut(escapeChar)
 )
@@ -57,7 +57,7 @@ export const string: Parser.Parser<string> = Parser.preceded(
 
 const number: Parser.Parser<number> = Ascii.float.pipe(Parser.filter(Number.isFinite))
 
-const lexeme = <A, E>(p: Parser.Parser<A, E>) => Parser.terminated(p, ws)
+const lexeme = <A, E>(parser: Parser.Parser<A, E>) => Parser.terminated(parser, ws)
 
 const comma = lexeme(literal(","))
 
@@ -84,7 +84,7 @@ const object: Parser.Parser<{ readonly [key: string]: Json }> = Parser.preceded(
   lexeme(literal("{")),
   Parser.cut(Parser.terminated(Parser.separated(member, comma), literal("}")))
 ).pipe(
-  Parser.map((members) => R.fromEntries(members)),
+  Parser.map((members) => Record.fromEntries(members)),
   Parser.context("object")
 )
 

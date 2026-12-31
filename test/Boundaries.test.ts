@@ -21,11 +21,11 @@ class Boom extends Schema.TaggedError<Boom, { readonly Boom: unique symbol }>()(
 // streams" sections, and the schemas of the published errors.
 
 describe("ParseError as a schema", () => {
-  const p = Parser.terminated(Parser.repeat(Token.literal("a")), Token.literal(";"))
+  const parser = Parser.terminated(Parser.repeat(Token.literal("a")), Token.literal(";"))
   const input = "aaa!secret"
 
   it("round-trips through JSON without the input", () => {
-    const error = expectFailure(p, input)
+    const error = expectFailure(parser, input)
     const wire = Schema.encodeSync(ParseError.ParseError)(error)
     expect(Object.hasOwn(wire, "input")).toBe(false)
     expect(Object.hasOwn(wire, "cause")).toBe(false)
@@ -74,7 +74,7 @@ describe("ParseError as a schema", () => {
   it.effect("is caught by tag in Effect", () =>
     Effect.gen(function* () {
       const offset = yield* Parser.parseEffect(Ascii.decInt, "x").pipe(
-        Effect.catchTag("ParseError", (e) => Effect.succeed(e.offset))
+        Effect.catchTag("ParseError", (error) => Effect.succeed(error.offset))
       )
       expect(offset).toBe(0)
     })

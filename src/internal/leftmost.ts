@@ -9,8 +9,8 @@
  * reporting only what is certain. A `suspend` can produce a new parser each
  * time it is evaluated, so a search also stops after {@link maxVisited} parsers.
  */
-import * as Arr from "effect/Array"
-import * as P from "effect/Predicate"
+import * as Array from "effect/Array"
+import * as Predicate from "effect/Predicate"
 import type { Node, NodeOf, ParserLike, Tag } from "./node.js"
 import { children, labelOf, nodeOf } from "./node.js"
 import { isEmptyUnits } from "./text.js"
@@ -31,7 +31,7 @@ export const bodyOf = (node: NodeOf<"Suspend">): ParserLike =>
   node.rule === undefined ? node.resolve() : node.rule.body()
 
 /** The name of the parser a `suspend` stands for. */
-export const nameOf = (p: ParserLike): string => labelOf(p) ?? "suspend"
+export const nameOf = (parserLike: ParserLike): string => labelOf(parserLike) ?? "suspend"
 
 /** The parsers that never succeed without consuming input. */
 const consuming: ReadonlySet<Tag> = /*#__PURE__*/ new Set<Tag>(["Fail", "Any", "OneOf", "Identifier"])
@@ -100,21 +100,21 @@ class Search {
   }
 
   /**
-   * Whether `p` can succeed without consuming input: the least fixpoint,
+   * Whether `parserLike` can succeed without consuming input: the least fixpoint,
    * reached by evaluating again until no more parsers turn out to be able to.
    */
-  isNullable(p: ParserLike): boolean {
+  isNullable(parserLike: ParserLike): boolean {
     let known: number
     do {
       known = this.empties.size
       this.visiting = new Set()
-      if (this.nullable(p)) return true
+      if (this.nullable(parserLike)) return true
     } while (this.empties.size > known)
     return false
   }
 
-  private readonly nullable = (p: ParserLike): boolean => {
-    const node = nodeOf(p)
+  private readonly nullable = (parserLike: ParserLike): boolean => {
+    const node = nodeOf(parserLike)
     if (this.empties.has(node)) return true
     if (this.visiting.has(node)) return false
     this.visiting.add(node)
@@ -128,10 +128,10 @@ class Search {
   private rejects(node: Node): boolean {
     return (
       this.checksReject &&
-      (P.isTagged(node, "TryMap") ||
-        P.isTagged(node, "FilterMap") ||
-        P.isTagged(node, "MapOrFail") ||
-        P.isTagged(node, "Filter"))
+      (Predicate.isTagged(node, "TryMap") ||
+        Predicate.isTagged(node, "FilterMap") ||
+        Predicate.isTagged(node, "MapOrFail") ||
+        Predicate.isTagged(node, "Filter"))
     )
   }
 
@@ -180,7 +180,7 @@ class Search {
 
   /** `parsers` up to and including the first that must consume. */
   private prefix(parsers: ReadonlyArray<ParserLike>): ReadonlyArray<ParserLike> {
-    const end = parsers.findIndex((p) => !this.isNullable(p))
+    const end = parsers.findIndex((parser) => !this.isNullable(parser))
     return end < 0 ? parsers : parsers.slice(0, end + 1)
   }
 
@@ -225,12 +225,12 @@ class Search {
     // Breadth first: `queue` grows while it is read
     const queue: Array<Step> = [{ node: target, path: [name] }]
     for (const { node, path } of queue) {
-      for (const p of this.leftmost(node)) {
-        const child = nodeOf(p)
+      for (const parserLike of this.leftmost(node)) {
+        const child = nodeOf(parserLike)
         if (child === target) return [...path, name]
         if (seen.has(child) || (options.outsideRules && isRule(child)) || !this.visit()) continue
         seen.add(child)
-        const label = labelOn(node, child, p, options.nameOf)
+        const label = labelOn(node, child, parserLike, options.nameOf)
         queue.push({ node: child, path: label === undefined ? path : [...path, label] })
       }
     }
@@ -247,7 +247,7 @@ interface LoopOptions {
 
 const byLabel: LoopOptions = { nameOf, outsideRules: false }
 
-const isRule = (node: Node): boolean => P.isTagged(node, "Suspend") && node.rule !== undefined
+const isRule = (node: Node): boolean => Predicate.isTagged(node, "Suspend") && node.rule !== undefined
 
 /** A parser on the way back to a rule, and the names on the way to it. */
 interface Step {
@@ -256,12 +256,12 @@ interface Step {
 }
 
 /**
- * What a path calls `child`, the node of `p`, reached from `node`: a rule
+ * What a path calls `child`, the node of `parserLike`, reached from `node`: a rule
  * names itself, and so does what a `suspend` stands for, unless that is a rule.
  */
-const labelOn = (node: Node, child: Node, p: ParserLike, name: LoopOptions["nameOf"]): string | undefined => {
-  if (P.isTagged(child, "Suspend")) return child.rule?.name
-  return P.isTagged(node, "Suspend") && node.rule === undefined ? name(p) : undefined
+const labelOn = (node: Node, child: Node, parserLike: ParserLike, name: LoopOptions["nameOf"]): string | undefined => {
+  if (Predicate.isTagged(child, "Suspend")) return child.rule?.name
+  return Predicate.isTagged(node, "Suspend") && node.rule === undefined ? name(parserLike) : undefined
 }
 
 /** Whether a rule may re-enter itself where it starts. */
@@ -274,12 +274,12 @@ export const mayGrow = (rule: NodeOf<"Suspend">): boolean => {
 export const reachable = (root: ParserLike): ReadonlySet<Node> => {
   const seen = new Set<Node>()
   const stack = [root]
-  for (let p = stack.pop(); p !== undefined && seen.size < maxVisited; p = stack.pop()) {
-    const node = nodeOf(p)
+  for (let parserLike = stack.pop(); parserLike !== undefined && seen.size < maxVisited; parserLike = stack.pop()) {
+    const node = nodeOf(parserLike)
     if (seen.has(node)) continue
     seen.add(node)
-    const next = P.isTagged(node, "Suspend") ? [bodyOf(node)] : children(node)
-    for (let i = next.length - 1; i >= 0; i--) stack.push(arrayAt(next, i))
+    const next = Predicate.isTagged(node, "Suspend") ? [bodyOf(node)] : children(node)
+    for (let index = next.length - 1; index >= 0; index--) stack.push(arrayAt(next, index))
   }
   return seen
 }
@@ -301,16 +301,16 @@ export const loops = (root: ParserLike): ReadonlyArray<Loop> => loopsAmong(reach
 export const endlessLoops = (root: ParserLike, name: (p: ParserLike) => string): ReadonlyArray<Loop> =>
   loopsAmong(reachable(root), { nameOf: name, outsideRules: true })
 
-/** Whether `p` is known to be able to succeed without consuming input. */
-export const matchesEmpty = (p: ParserLike): boolean => new Search(false, true).isNullable(p)
+/** Whether `parserLike` is known to be able to succeed without consuming input. */
+export const matchesEmpty = (parserLike: ParserLike): boolean => new Search(false, true).isNullable(parserLike)
 
 const loopsAmong = (nodes: ReadonlySet<Node>, options: LoopOptions = byLabel): ReadonlyArray<Loop> => {
   const targets = new Map<Node, string>()
-  for (const node of nodes) if (P.isTagged(node, "Suspend")) targets.set(...targetOf(node, options.nameOf))
+  for (const node of nodes) if (Predicate.isTagged(node, "Suspend")) targets.set(...targetOf(node, options.nameOf))
   const out: Array<Loop> = []
   for (const [target, rule] of targets) {
     // A `suspend` of a rule, or of another `suspend`, is listed as what that stands for
-    if (P.isTagged(target, "Suspend") && (target.rule === undefined || options.outsideRules)) continue
+    if (Predicate.isTagged(target, "Suspend") && (target.rule === undefined || options.outsideRules)) continue
     const path = new Search(false).loop(target, rule, options)
     if (path !== undefined) out.push({ rule, path })
   }
@@ -320,6 +320,6 @@ const loopsAmong = (nodes: ReadonlySet<Node>, options: LoopOptions = byLabel): R
 /** Whether running `root` might loop: some parser is left-recursive, or one that could be hides what it runs. */
 export const mayLoop = (root: ParserLike): boolean => {
   const nodes = reachable(root)
-  for (const node of nodes) if (P.isTagged(node, "Opaque") || P.isTagged(node, "FlatMap")) return true
-  return Arr.isReadonlyArrayNonEmpty(loopsAmong(nodes))
+  for (const node of nodes) if (Predicate.isTagged(node, "Opaque") || Predicate.isTagged(node, "FlatMap")) return true
+  return Array.isReadonlyArrayNonEmpty(loopsAmong(nodes))
 }

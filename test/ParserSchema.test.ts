@@ -1,5 +1,5 @@
 import * as Option from "effect/Option"
-import * as R from "effect/Record"
+import * as Record from "effect/Record"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import * as SchemaIssue from "effect/SchemaIssue"
@@ -76,10 +76,10 @@ describe("ParserSchema.toParser", () => {
         Lower = "lower",
         High = 2
       }
-      const p = toParser(Schema.Enum(Level))
-      expectSuccess(p, "lo", Level.Low)
-      expectSuccess(p, "lower", Level.Lower)
-      expectSuccess(p, "2", Level.High)
+      const parser = toParser(Schema.Enum(Level))
+      expectSuccess(parser, "lo", Level.Low)
+      expectSuccess(parser, "lower", Level.Lower)
+      expectSuccess(parser, "2", Level.High)
     })
 
     it("takes an unannotated string to the end at the top level", () => {
@@ -123,40 +123,40 @@ describe("ParserSchema.toParser", () => {
     })
 
     it("leaves out a missing optional field with its separator", () => {
-      const S = Schema.Struct({
+      const struct = Schema.Struct({
         a: Schema.optionalKey(Schema.Int),
         b: Schema.Int,
         c: Schema.optionalKey(Schema.Int),
         d: Schema.optionalKey(Schema.Int)
       }).pipe(annotate({ separator: "," }))
-      const p = toParser(S)
-      expectSuccess(p, "1,2,3,4", { a: 1, b: 2, c: 3, d: 4 })
-      expectSuccess(p, "2", { b: 2 })
-      expectSuccess(p, "1,2", { a: 1, b: 2 })
+      const parser = toParser(struct)
+      expectSuccess(parser, "1,2,3,4", { a: 1, b: 2, c: 3, d: 4 })
+      expectSuccess(parser, "2", { b: 2 })
+      expectSuccess(parser, "1,2", { a: 1, b: 2 })
       // An optional field is tried before it is left out
-      expectSuccess(p, "2,3", { a: 2, b: 3 })
-      expectSuccess(p, "1,2,3", { a: 1, b: 2, c: 3 })
-      expectFailure(p, ",2")
+      expectSuccess(parser, "2,3", { a: 2, b: 3 })
+      expectSuccess(parser, "1,2,3", { a: 1, b: 2, c: 3 })
+      expectFailure(parser, ",2")
     })
 
     it("parses tuples with optional elements and a rest", () => {
-      const T = Schema.TupleWithRest(Schema.Tuple([Schema.Literal("v"), Schema.optionalKey(Schema.Int)]), [
+      const tupleWithRest = Schema.TupleWithRest(Schema.Tuple([Schema.Literal("v"), Schema.optionalKey(Schema.Int)]), [
         Schema.Boolean
       ]).pipe(annotate({ separator: " " }))
-      const p = toParser(T)
-      expectSuccess(p, "v", ["v"])
-      expectSuccess(p, "v 1", ["v", 1])
-      expectSuccess(p, "v 1 true false", ["v", 1, true, false])
+      const parser = toParser(tupleWithRest)
+      expectSuccess(parser, "v", ["v"])
+      expectSuccess(parser, "v 1", ["v", 1])
+      expectSuccess(parser, "v 1 true false", ["v", 1, true, false])
     })
 
     it("allows whitespace around the text a grammar writes", () => {
-      const p = toParser(
+      const parser = toParser(
         Schema.Struct({ name: Schema.String, age: Schema.Int }).pipe(
           annotate({ prefix: "{", separator: ",", suffix: "}", whitespace: true })
         )
       )
-      expectSuccess(p, " { Ann Lee , 34 } ", { name: "Ann Lee", age: 34 })
-      expectSuccess(p, "{Ann,34}", { name: "Ann", age: 34 })
+      expectSuccess(parser, " { Ann Lee , 34 } ", { name: "Ann Lee", age: 34 })
+      expectSuccess(parser, "{Ann,34}", { name: "Ann", age: 34 })
       // Whitespace around an unannotated string is trimmed even where no grammar text precedes it,
       // and does not count as the string
       const spaced = toParser(
@@ -169,10 +169,10 @@ describe("ParserSchema.toParser", () => {
 
   describe("arrays", () => {
     it("parses elements between separators", () => {
-      const p = toParser(Schema.Array(Schema.Int).pipe(annotate({ prefix: "[", separator: ",", suffix: "]" })))
-      expectSuccess(p, "[]", [])
-      expectSuccess(p, "[1,2,3]", [1, 2, 3])
-      expectFailure(p, "[1,2,]")
+      const parser = toParser(Schema.Array(Schema.Int).pipe(annotate({ prefix: "[", separator: ",", suffix: "]" })))
+      expectSuccess(parser, "[]", [])
+      expectSuccess(parser, "[1,2,3]", [1, 2, 3])
+      expectFailure(parser, "[1,2,]")
     })
 
     it("parses non-empty arrays and arrays without separators", () => {
@@ -182,12 +182,12 @@ describe("ParserSchema.toParser", () => {
     })
 
     it("runs length checks", () => {
-      const p = toParser(
+      const parser = toParser(
         Schema.Array(Schema.Int).pipe(Schema.check(Schema.isMaxLength(2)), annotate({ separator: "," }))
       )
-      expectSuccess(p, "1,2", [1, 2])
-      const e = expectFailure(p, "1,2,3")
-      expect(some(e.cause)).toBeInstanceOf(Schema.SchemaError)
+      expectSuccess(parser, "1,2", [1, 2])
+      const failure = expectFailure(parser, "1,2,3")
+      expect(some(failure.cause)).toBeInstanceOf(Schema.SchemaError)
     })
   })
 
@@ -198,39 +198,39 @@ describe("ParserSchema.toParser", () => {
         port: Schema.Int,
         debug: Schema.optionalKey(Schema.Boolean)
       }).pipe(annotate({ separator: ";", keySeparator: "=" }))
-      const p = toParser(Config)
-      expectSuccess(p, "host=example.com;port=80", { host: "example.com", port: 80 })
-      expectSuccess(p, "port=80;debug=true;host=a", { host: "a", port: 80, debug: true })
+      const parser = toParser(Config)
+      expectSuccess(parser, "host=example.com;port=80", { host: "example.com", port: 80 })
+      expectSuccess(parser, "port=80;debug=true;host=a", { host: "a", port: 80, debug: true })
       // A missing field is expected where its entry could have been
-      const missing = expectFailure(p, "host=a")
+      const missing = expectFailure(parser, "host=a")
       expect(missing.offset).toBe(6)
       expect(missing.message).toContain('"port="')
       // A bad entry is reported, rather than the field it would have given
-      const bad = expectFailure(p, "host=a;port=x")
+      const bad = expectFailure(parser, "host=a;port=x")
       expect(bad.offset).toBe(12)
       expect(bad.message).toContain('expected one of "+-" or digit, found "x"')
-      expect(expectFailure(p, "port=1;port=2;host=a").message).toContain("Duplicate key")
+      expect(expectFailure(parser, "port=1;port=2;host=a").message).toContain("Duplicate key")
     })
 
     it("parses records", () => {
-      const p = toParser(
+      const parser = toParser(
         Schema.Record(Schema.String, Schema.Int).pipe(annotate({ separator: ",", keySeparator: ":", whitespace: true }))
       )
-      expectSuccess(p, "a: 1, b c : 2", { a: 1, "b c": 2 })
-      expectSuccess(p, "", {})
-      expect(R.keys(success(Parser.parse(p, "__proto__:1")))).toEqual(["__proto__"])
+      expectSuccess(parser, "a: 1, b c : 2", { a: 1, "b c": 2 })
+      expectSuccess(parser, "", {})
+      expect(Record.keys(success(Parser.parse(parser, "__proto__:1")))).toEqual(["__proto__"])
     })
 
     it("parses records with known keys", () => {
-      const S = Schema.StructWithRest(Schema.Struct({ id: Schema.Literal("x") }), [
+      const structWithRest = Schema.StructWithRest(Schema.Struct({ id: Schema.Literal("x") }), [
         Schema.Record(Schema.String, Schema.String)
       ]).pipe(annotate({ separator: "&", keySeparator: "=" }))
-      expectSuccess(toParser(S), "a=1&id=x&b=2", { id: "x", a: "1", b: "2" })
+      expectSuccess(toParser(structWithRest), "a=1&id=x&b=2", { id: "x", a: "1", b: "2" })
     })
 
     it("parses entries without a separator", () => {
-      const p = toParser(Schema.Struct({ a: Schema.Int, b: Schema.Int }).pipe(annotate({ keySeparator: ":" })))
-      expectSuccess(p, "b:2a:1", { a: 1, b: 2 })
+      const parser = toParser(Schema.Struct({ a: Schema.Int, b: Schema.Int }).pipe(annotate({ keySeparator: ":" })))
+      expectSuccess(parser, "b:2a:1", { a: 1, b: 2 })
     })
 
     it("needs a key separator for a record", () => {
@@ -240,18 +240,18 @@ describe("ParserSchema.toParser", () => {
 
   describe("unions and recursion", () => {
     it("tries members in order", () => {
-      const p = toParser(Schema.Union([Schema.Int, Schema.Boolean, Schema.Null]))
-      expectSuccess(p, "12", 12)
-      expectSuccess(p, "true", true)
-      expectSuccess(p, "null", null)
-      expect(expectFailure(p, "x").message).toContain("expected")
+      const parser = toParser(Schema.Union([Schema.Int, Schema.Boolean, Schema.Null]))
+      expectSuccess(parser, "12", 12)
+      expectSuccess(parser, "true", true)
+      expectSuccess(parser, "null", null)
+      expect(expectFailure(parser, "x").message).toContain("expected")
     })
 
     it("tries literals longest first", () => {
-      const p = toParser(Schema.Literals(["<", "<=", "<<="]))
-      expectSuccess(p, "<<=", "<<=")
-      expectSuccess(p, "<=", "<=")
-      expectSuccess(p, "<", "<")
+      const parser = toParser(Schema.Literals(["<", "<=", "<<="]))
+      expectSuccess(parser, "<<=", "<<=")
+      expectSuccess(parser, "<=", "<=")
+      expectSuccess(parser, "<", "<")
     })
 
     it("parses recursive schemas", () => {
@@ -278,9 +278,9 @@ describe("ParserSchema.toParser", () => {
   describe("annotations", () => {
     it("uses an annotated parser, then the schema's checks", () => {
       const Word = Schema.String.pipe(annotate(Ascii.alpha1), Schema.check(Schema.isMaxLength(3)))
-      const p = toParser(Schema.Tuple([Word, Word]).pipe(annotate({ separator: " " })))
-      expectSuccess(p, "ab cde", ["ab", "cde"])
-      expect(some(expectFailure(p, "ab cdef").cause)).toBeInstanceOf(Schema.SchemaError)
+      const parser = toParser(Schema.Tuple([Word, Word]).pipe(annotate({ separator: " " })))
+      expectSuccess(parser, "ab cde", ["ab", "cde"])
+      expect(some(expectFailure(parser, "ab cdef").cause)).toBeInstanceOf(Schema.SchemaError)
     })
 
     it("reads the annotation from a checked schema", () => {
@@ -300,16 +300,18 @@ describe("ParserSchema.toParser", () => {
 
     it("turns an annotated parser's causes into schema errors", () => {
       const Even = Schema.Int.pipe(
-        annotate(Parser.tryMap(Ascii.decUint, (n) => (n % 2 === 0 ? Result.succeed(n) : Result.fail("odd"))))
+        annotate(
+          Parser.tryMap(Ascii.decUint, (count) => (count % 2 === 0 ? Result.succeed(count) : Result.fail("odd")))
+        )
       )
-      const e = expectFailure(toParser(Even), "3")
-      expect(some(e.cause)).toBeInstanceOf(Schema.SchemaError)
-      expect(e.message).toContain("odd")
+      const failure = expectFailure(toParser(Even), "3")
+      expect(some(failure.cause)).toBeInstanceOf(Schema.SchemaError)
+      expect(failure.message).toContain("odd")
     })
 
     it("accepts a grammar with a parser", () => {
-      const p = toParser(Schema.Number.pipe(annotate({ parser: Ascii.hexUint, prefix: "0x" })))
-      expectSuccess(p, "0x1f", 31)
+      const parser = toParser(Schema.Number.pipe(annotate({ parser: Ascii.hexUint, prefix: "0x" })))
+      expectSuccess(parser, "0x1f", 31)
     })
 
     it("reports the identifier or expected annotation", () => {
@@ -324,8 +326,8 @@ describe("ParserSchema.toParser", () => {
 
     it("passes an annotated parser's schema errors through", () => {
       const error = new Schema.SchemaError(new SchemaIssue.InvalidValue({ message: "nope" }))
-      const p = toParser(Schema.Int.pipe(annotate(Parser.fail(error))))
-      expect(expectFailure(p, "").cause).toEqual(Option.some(error))
+      const parser = toParser(Schema.Int.pipe(annotate(Parser.fail(error))))
+      expect(expectFailure(parser, "").cause).toEqual(Option.some(error))
       const other = toParser(Schema.Int.pipe(annotate(Parser.fail({ message: "boom" }))))
       expect(expectFailure(other, "").message).toContain("boom")
     })
@@ -340,8 +342,8 @@ describe("ParserSchema.toParser", () => {
 
   describe("transformations", () => {
     it("parses the encoded side and decodes it", () => {
-      const p = toParser(Schema.Tuple([Schema.NumberFromString, Schema.Int]).pipe(annotate({ separator: ":" })))
-      expectSuccess(p, "1.5:2", [1.5, 2])
+      const parser = toParser(Schema.Tuple([Schema.NumberFromString, Schema.Int]).pipe(annotate({ separator: ":" })))
+      expectSuccess(parser, "1.5:2", [1.5, 2])
     })
 
     it("runs a chain of transformations in order", () => {
@@ -355,20 +357,20 @@ describe("ParserSchema.toParser", () => {
         x: Schema.Int,
         y: Schema.Int
       }) {}
-      const P = Point.pipe(annotate({ separator: ",", prefix: "<", suffix: ">" }))
-      const r = success(Parser.parse(toParser(P), "<1,2>"))
-      expect(r).toBeInstanceOf(Point)
-      expect(r).toEqual(new Point({ x: 1, y: 2 }))
-      expect(expectFailure(toParser(P), "<1>").message).toContain('expected digit or ","')
-      expect(expectFailure(toParser(P), "1,2").message).toContain("expected Point")
+      const part = Point.pipe(annotate({ separator: ",", prefix: "<", suffix: ">" }))
+      const successResult = success(Parser.parse(toParser(part), "<1,2>"))
+      expect(successResult).toBeInstanceOf(Point)
+      expect(successResult).toEqual(new Point({ x: 1, y: 2 }))
+      expect(expectFailure(toParser(part), "<1>").message).toContain('expected digit or ","')
+      expect(expectFailure(toParser(part), "1,2").message).toContain("expected Point")
     })
 
     it("reports failed checks and transformations with the schema error", () => {
-      const p = toParser(Schema.Int.check(Schema.isGreaterThan(0)))
-      const e = expectFailure(p, "0")
-      expect(e.kind).toBe("Verify")
-      expect(some(e.cause)).toBeInstanceOf(Schema.SchemaError)
-      expect(e.message).toContain("Expected a value greater than 0")
+      const parser = toParser(Schema.Int.check(Schema.isGreaterThan(0)))
+      const failure = expectFailure(parser, "0")
+      expect(failure.kind).toBe("Verify")
+      expect(some(failure.cause)).toBeInstanceOf(Schema.SchemaError)
+      expect(failure.message).toContain("Expected a value greater than 0")
     })
   })
 })
@@ -402,14 +404,14 @@ describe("ParserSchema.fromSchema", () => {
   })
 
   it("refuses to encode text that reads back as a different value", () => {
-    const S = ParserSchema.fromSchema(
+    const schema = ParserSchema.fromSchema(
       Schema.Struct({ a: Schema.optionalKey(Schema.Int), b: Schema.Int, c: Schema.optionalKey(Schema.Int) }).pipe(
         annotate({ separator: "," })
       )
     )
-    expect(Schema.encodeSync(S)({ a: 1, b: 2 })).toBe("1,2")
+    expect(Schema.encodeSync(schema)({ a: 1, b: 2 })).toBe("1,2")
     // "2,3" reads back as { a: 2, b: 3 }
-    expect(() => Schema.encodeSync(S)({ b: 2, c: 3 })).toThrow(/"2,3", which does not read back/)
+    expect(() => Schema.encodeSync(schema)({ b: 2, c: 3 })).toThrow(/"2,3", which does not read back/)
   })
 
   it("composes with a token parser", () => {
@@ -432,33 +434,33 @@ describe("ParserSchema.toPrinter", () => {
   })
 
   it("prints numbers that read back", () => {
-    const p = toParser(Schema.Number)
-    ;[0, -0.5, 1e21, 1e-7, Infinity, -Infinity].forEach((n) => {
-      expect(success(Parser.parse(p, printed(Schema.Number, n)))).toBe(n)
+    const parser = toParser(Schema.Number)
+    ;[0, -0.5, 1e21, 1e-7, Infinity, -Infinity].forEach((count) => {
+      expect(success(Parser.parse(parser, printed(Schema.Number, count)))).toBe(count)
     })
-    expect(Number.isNaN(success(Parser.parse(p, printed(Schema.Number, NaN))))).toBe(true)
+    expect(Number.isNaN(success(Parser.parse(parser, printed(Schema.Number, NaN))))).toBe(true)
   })
 
   it("prints structs, leaving out missing optional fields with their separators", () => {
-    const S = Schema.Struct({
+    const struct = Schema.Struct({
       a: Schema.optionalKey(Schema.Int),
       b: Schema.Int,
       c: Schema.optionalKey(Schema.Int)
     }).pipe(annotate({ prefix: "(", separator: ",", suffix: ")" }))
-    expect(printed(S, { a: 1, b: 2, c: 3 })).toBe("(1,2,3)")
-    expect(printed(S, { b: 2 })).toBe("(2)")
-    expect(printed(S, { b: 2, c: 3 })).toBe("(2,3)")
+    expect(printed(struct, { a: 1, b: 2, c: 3 })).toBe("(1,2,3)")
+    expect(printed(struct, { b: 2 })).toBe("(2)")
+    expect(printed(struct, { b: 2, c: 3 })).toBe("(2,3)")
   })
 
   it("prints tuples and arrays", () => {
-    const T = Schema.TupleWithRest(Schema.Tuple([Schema.Literal("v"), Schema.optionalKey(Schema.Int)]), [
+    const tupleWithRest = Schema.TupleWithRest(Schema.Tuple([Schema.Literal("v"), Schema.optionalKey(Schema.Int)]), [
       Schema.Boolean
     ]).pipe(annotate({ separator: " " }))
-    expect(printed(T, ["v"])).toBe("v")
-    expect(printed(T, ["v", 1, true, false])).toBe("v 1 true false")
-    const A = Schema.Array(Schema.Int).pipe(annotate({ prefix: "[", separator: ",", suffix: "]" }))
-    expect(printed(A, [])).toBe("[]")
-    expect(printed(A, [1, 2])).toBe("[1,2]")
+    expect(printed(tupleWithRest, ["v"])).toBe("v")
+    expect(printed(tupleWithRest, ["v", 1, true, false])).toBe("v 1 true false")
+    const value = Schema.Array(Schema.Int).pipe(annotate({ prefix: "[", separator: ",", suffix: "]" }))
+    expect(printed(value, [])).toBe("[]")
+    expect(printed(value, [1, 2])).toBe("[1,2]")
   })
 
   it("prints keyed structs in declared order, then records", () => {
@@ -466,10 +468,10 @@ describe("ParserSchema.toPrinter", () => {
     expect(printed(Config.pipe(annotate({ separator: ";", keySeparator: "=" })), { port: 80, host: "a" })).toBe(
       "host=a;port=80"
     )
-    const R = Schema.StructWithRest(Schema.Struct({ id: Schema.Literal("x") }), [
+    const structWithRest = Schema.StructWithRest(Schema.Struct({ id: Schema.Literal("x") }), [
       Schema.Record(Schema.String, Schema.String)
     ]).pipe(annotate({ separator: "&", keySeparator: "=" }))
-    expect(printed(R, { b: "2", id: "x", a: "1" })).toBe("id=x&b=2&a=1")
+    expect(printed(structWithRest, { b: "2", id: "x", a: "1" })).toBe("id=x&b=2&a=1")
   })
 
   it("prints transformations' encoded side", () => {
@@ -485,16 +487,20 @@ describe("ParserSchema.toPrinter", () => {
   })
 
   it("prints a union's value with the first member it belongs to", () => {
-    const U = Schema.Union([Schema.Int, Schema.Boolean, Schema.Array(Schema.Int).pipe(annotate({ separator: "," }))])
-    expect(printed(U, true)).toBe("true")
-    expect(printed(U, [1, 2])).toBe("1,2")
+    const union = Schema.Union([
+      Schema.Int,
+      Schema.Boolean,
+      Schema.Array(Schema.Int).pipe(annotate({ separator: "," }))
+    ])
+    expect(printed(union, true)).toBe("true")
+    expect(printed(union, [1, 2])).toBe("1,2")
   })
 
   it("falls back to the next member that can write the value", () => {
     const Quoted = Schema.String.pipe(
       annotate({
         parser: Parser.delimited(Token.literal('"'), Token.takeTill('"'), Token.literal('"')),
-        print: (s) => `"${s}"`
+        print: (text) => `"${text}"`
       })
     )
     const row = (member: ReadonlyArray<typeof Schema.String>) =>
@@ -529,7 +535,7 @@ describe("ParserSchema.toPrinter", () => {
   })
 
   it("uses an annotation's print", () => {
-    const Hex = Schema.Int.pipe(annotate({ parser: Ascii.hexUint, print: (n) => n.toString(16), prefix: "#" }))
+    const Hex = Schema.Int.pipe(annotate({ parser: Ascii.hexUint, print: (count) => count.toString(16), prefix: "#" }))
     expect(printed(Hex, 255)).toBe("#ff")
     expect(unprinted(Schema.Int.pipe(annotate(Ascii.hexUint)), 255)).toContain("no print")
   })

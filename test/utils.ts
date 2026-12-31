@@ -39,15 +39,18 @@ export const defined = <A>(value: A | undefined): A => {
 
 /** The value of `result`, failing the test when it is a failure. */
 export const succeeded = <A, E>(result: Result.Result<A, E>): A =>
-  Result.match(result, { onFailure: (e) => assert.fail(`expected success, got: ${String(e)}`), onSuccess: (a) => a })
+  Result.match(result, {
+    onFailure: (entry) => assert.fail(`expected success, got: ${String(entry)}`),
+    onSuccess: (value) => value
+  })
 
 /** The value of `option`, failing the test when it is `None`. */
 export const some = <A>(option: Option.Option<A>): A =>
-  Option.match(option, { onNone: () => assert.fail("expected Some, got None"), onSome: (a) => a })
+  Option.match(option, { onNone: () => assert.fail("expected Some, got None"), onSome: (value) => value })
 
 /** nom-style: returns `[remaining, output]`. */
 export const peek = <A, E, I extends Input.Input>(parser: Parser.Parser<A, E, never, I>, input: NoInfer<I>) =>
-  Result.mapError(P.parsePeek(parser, input), (e) => e.message)
+  Result.mapError(P.parsePeek(parser, input), (error) => error.message)
 
 const notA = /[^a]/g
 
@@ -58,9 +61,9 @@ const notA = /[^a]/g
  */
 export const runOfAs = (state: Input.State<string>): string | typeof P.Defer => {
   notA.lastIndex = state.pos
-  const i = notA.test(state.input) ? notA.lastIndex - 1 : state.input.length
-  if (i === state.pos || i >= state.end || state.input.charCodeAt(i) !== 98) return P.Defer
-  const value = state.input.slice(state.pos, i)
-  state.pos = i + 1
+  const difference = notA.test(state.input) ? notA.lastIndex - 1 : state.input.length
+  if (difference === state.pos || difference >= state.end || state.input.charCodeAt(difference) !== 98) return P.Defer
+  const value = state.input.slice(state.pos, difference)
+  state.pos = difference + 1
   return value
 }

@@ -12,7 +12,7 @@
 import { Buffer } from "node:buffer"
 import { Input } from "@thomasfosterau/effect-parse"
 import type { Match, Matcher } from "../regex/compile.ts"
-import * as Arr from "effect/Array"
+import * as Array from "effect/Array"
 
 /**
  * How binary files (those containing a NUL byte) are handled: ripgrep stops
@@ -116,28 +116,29 @@ class LineCounter {
     this.terminator = terminator
   }
   at(offset: number): number {
-    const b = this.buffer
-    const t = this.terminator
+    const buffer = this.buffer
+    const terminator = this.terminator
     if (offset < this.pos) {
       this.pos = 0
       this.line = 1
     }
-    let i = b.indexOf(t, this.pos)
-    while (i >= 0 && i < offset) {
+    let found = buffer.indexOf(terminator, this.pos)
+    while (found >= 0 && found < offset) {
       this.line++
-      i = b.indexOf(t, i + 1)
+      found = buffer.indexOf(terminator, found + 1)
     }
     this.pos = offset
     return this.line
   }
 }
 
-const lineEnd = (b: Uint8Array, t: number, pos: number, limit: number): number => {
-  const i = b.indexOf(t, pos)
-  return i < 0 || i >= limit ? limit : i + 1
+const lineEnd = (bytes: Uint8Array, time: number, pos: number, limit: number): number => {
+  const found = bytes.indexOf(time, pos)
+  return found < 0 || found >= limit ? limit : found + 1
 }
 
-const lineStart = (b: Uint8Array, t: number, pos: number): number => (pos === 0 ? 0 : b.lastIndexOf(t, pos - 1) + 1)
+const lineStart = (bytes: Uint8Array, time: number, pos: number): number =>
+  pos === 0 ? 0 : bytes.lastIndexOf(time, pos - 1) + 1
 
 /** A run of lines to report as a hit, with the matches in it. */
 interface Hit {
@@ -213,24 +214,26 @@ class Search {
   /** The next match starting at or after `from` on a line within the limit. */
   find(from: number): Match | undefined {
     if (from > this.lastLineEnd) return undefined
-    const m =
+    const line =
       this.findLine === undefined ? this.options.matcher.find(this.state, from) : this.findLine(this.state, from)
-    if (m === undefined) return undefined
+    if (line === undefined) return undefined
     // A match must start on a line: before the limit, or at the end of a
     // last line that has no terminator.
     const { lastLineEnd, limit } = this
-    return m.start < limit || (m.start === limit && limit > 0 && lastLineEnd === limit) ? m : undefined
+    return line.start < limit || (line.start === limit && limit > 0 && lastLineEnd === limit) ? line : undefined
   }
 
   /**
-   * The match after `m`, with the regex crate's iteration rules: the search
-   * resumes where `m` ended, an empty match right after a non-empty one is
+   * The match after `match`, with the regex crate's iteration rules: the search
+   * resumes where `match` ended, an empty match right after a non-empty one is
    * skipped, and after an empty match the search moves on one byte.
    */
-  findAfter(m: Match): Match | undefined {
-    if (m.end === m.start) return this.find(m.end + 1)
-    const n = this.find(m.end)
-    return n !== undefined && n.start === m.end && n.end === n.start ? this.find(m.end + 1) : n
+  findAfter(match: Match): Match | undefined {
+    if (match.end === match.start) return this.find(match.end + 1)
+    const findResult = this.find(match.end)
+    return findResult !== undefined && findResult.start === match.end && findResult.end === findResult.start
+      ? this.find(match.end + 1)
+      : findResult
   }
 
   /** The next group of lines touched by matches, with the matches. */
@@ -272,20 +275,20 @@ class Search {
   private extendGroup(first: Match, matches: Array<Match>): number {
     let end = this.lineEnd(Math.max(first.start, first.end - 1))
     if (!this.options.allMatches && !this.options.multiline) return end
-    for (let m = this.findAfter(first); ; m = this.findAfter(m)) {
-      if (m === undefined) {
+    for (let after = this.findAfter(first); ; after = this.findAfter(after)) {
+      if (after === undefined) {
         this.exhausted = true
         return end
       }
       // A further match must start inside the group's lines; one at the very
       // end of an unterminated last line belongs to that line.
-      if (m.start >= end) {
-        if (m.start >= this.limit) this.exhausted = true
-        else this.pending = m
+      if (after.start >= end) {
+        if (after.start >= this.limit) this.exhausted = true
+        else this.pending = after
         return end
       }
-      if (this.options.allMatches) matches.push(m)
-      if (m.end > end) end = this.lineEnd(m.end - 1)
+      if (this.options.allMatches) matches.push(after)
+      if (after.end > end) end = this.lineEnd(after.end - 1)
     }
   }
 
@@ -313,13 +316,13 @@ class Search {
   }
 
   private emitContext(start: number, end: number, kind: "before" | "after" | "other"): void {
-    for (let s = start; s < end;) {
-      const e = this.lineEnd(s)
-      this.separate(s)
-      this.sink.context(this.buffer, this.lines(s, e), kind)
-      this.lastEmittedEnd = e
+    for (let step = start; step < end;) {
+      const lineEndValue = this.lineEnd(step)
+      this.separate(step)
+      this.sink.context(this.buffer, this.lines(step, lineEndValue), kind)
+      this.lastEmittedEnd = lineEndValue
       this.printedAny = true
-      s = e
+      step = lineEndValue
     }
   }
 
@@ -339,11 +342,11 @@ class Search {
     }
     let afterEnd = from
     if (hadHit) {
-      for (let n = 0; n < this.options.after && afterEnd < to; n++) afterEnd = this.lineEnd(afterEnd)
+      for (let count = 0; count < this.options.after && afterEnd < to; count++) afterEnd = this.lineEnd(afterEnd)
       this.emitContext(from, afterEnd, "after")
     }
     let beforeStart = to
-    for (let n = 0; n < this.options.before && beforeStart > afterEnd; n++) {
+    for (let count = 0; count < this.options.before && beforeStart > afterEnd; count++) {
       beforeStart = lineStart(this.buffer, this.t, beforeStart - 1)
     }
     this.emitContext(beforeStart, to, "before")
@@ -354,17 +357,22 @@ class Search {
    * the lines that match there as matches, without counting them.
    */
   trailing(from: number): void {
-    let s = from
-    for (let n = 0; n < this.options.after && s < this.limit; n++) {
-      const e = this.lineEnd(s)
+    let currentFrom = from
+    for (let count = 0; count < this.options.after && currentFrom < this.limit; count++) {
+      const lineEndValue = this.lineEnd(currentFrom)
       const matches: Array<Match> = []
-      for (let m = this.find(s); m !== undefined && m.start < e; m = this.findAfter(m)) matches.push(m)
-      if (Arr.isReadonlyArrayNonEmpty(matches) !== this.options.invert) {
-        this.sink.matched(this.buffer, this.lines(s, e), this.options.invert ? [] : matches)
+      for (
+        let match = this.find(currentFrom);
+        match !== undefined && match.start < lineEndValue;
+        match = this.findAfter(match)
+      )
+        matches.push(match)
+      if (Array.isReadonlyArrayNonEmpty(matches) !== this.options.invert) {
+        this.sink.matched(this.buffer, this.lines(currentFrom, lineEndValue), this.options.invert ? [] : matches)
       } else {
-        this.sink.context(this.buffer, this.lines(s, e), "after")
+        this.sink.context(this.buffer, this.lines(currentFrom, lineEndValue), "after")
       }
-      s = e
+      currentFrom = lineEndValue
     }
   }
 
@@ -464,8 +472,11 @@ const countLines = (buffer: Uint8Array, options: SearchOptions, limit: number): 
   if (!options.countsOnly || options.multiline || options.stopOnNonmatch || count === undefined) return undefined
   const counted = count(limit === buffer.length ? buffer : buffer.subarray(0, limit))
   if (counted === undefined) return undefined
-  const n = Math.min(options.invert ? counted.lines - counted.matched : counted.matched, options.maxCount ?? Infinity)
-  return { hits: n, matchedLines: n, matches: options.invert ? 0 : n }
+  const smallest = Math.min(
+    options.invert ? counted.lines - counted.matched : counted.matched,
+    options.maxCount ?? Infinity
+  )
+  return { hits: smallest, matchedLines: smallest, matches: options.invert ? 0 : smallest }
 }
 
 /** The result for a file without a match, binary or not. */
@@ -479,8 +490,8 @@ const noMatch = (bytes: number): SearchResult => ({
   binaryMatched: false
 })
 
-const afterContextEnd = (b: Uint8Array, t: number, from: number, limit: number, n: number): number => {
+const afterContextEnd = (bytes: Uint8Array, time: number, from: number, limit: number, count: number): number => {
   let end = from
-  for (let i = 0; i < n && end < limit; i++) end = lineEnd(b, t, end, limit)
+  for (let index = 0; index < count && end < limit; index++) end = lineEnd(bytes, time, end, limit)
   return end
 }

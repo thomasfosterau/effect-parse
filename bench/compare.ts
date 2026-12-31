@@ -1,5 +1,5 @@
 /** What `regressions.bench.ts` concludes from the times of two commits. */
-import * as Arr from "effect/Array"
+import * as Array from "effect/Array"
 import * as Option from "effect/Option"
 import * as Order from "effect/Order"
 
@@ -19,8 +19,8 @@ export interface Row {
 }
 
 export const median = (values: ReadonlyArray<number>): number => {
-  const sorted = Arr.sort(values, Order.Number)
-  const at = (i: number) => Option.getOrElse(Arr.get(sorted, i), () => NaN)
+  const sorted = Array.sort(values, Order.Number)
+  const at = (index: number) => Option.getOrElse(Array.get(sorted, index), () => NaN)
   const middle = sorted.length >> 1
   return sorted.length % 2 === 1 ? at(middle) : (at(middle - 1) + at(middle)) / 2
 }
@@ -33,17 +33,17 @@ export const median = (values: ReadonlyArray<number>): number => {
 export const compare = (pairs: ReadonlyArray<Pair>): ReadonlyArray<Row> =>
   Object.keys(pairs[0]?.head ?? {}).flatMap((name) => {
     const times = pairs.flatMap(({ base, head }) => {
-      const b = base[name]
-      const h = head[name]
-      return b === undefined || h === undefined ? [] : [{ base: b, head: h }]
+      const baseEntry = base[name]
+      const headEntry = head[name]
+      return baseEntry === undefined || headEntry === undefined ? [] : [{ base: baseEntry, head: headEntry }]
     })
     if (times.length < pairs.length) return []
     return [
       {
         name,
-        base: median(times.map((t) => t.base)),
-        head: median(times.map((t) => t.head)),
-        ratio: median(times.map((t) => t.head / t.base))
+        base: median(times.map((time) => time.base)),
+        head: median(times.map((time) => time.head)),
+        ratio: median(times.map((time) => time.head / time.base))
       }
     ]
   })

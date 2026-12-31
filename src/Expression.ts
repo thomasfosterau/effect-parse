@@ -34,7 +34,7 @@
  *
  * @since 0.1.0
  */
-import * as P from "effect/Predicate"
+import * as Predicate from "effect/Predicate"
 import type { Input, State } from "./Input.js"
 import { Fail } from "./Input.js"
 import type { Parser } from "./Parser.js"
@@ -158,11 +158,17 @@ export const make = <A, E, R, I extends Input, const Ops extends ReadonlyArray<O
   readonly operand: Parser<A, E, R, I>
   readonly operators: Ops
 }): Parser<A, E | OpError<Ops[number]>, R | OpServices<Ops[number]>, I & OpInput<Ops[number]>> => {
-  const prefixes = options.operators.filter((o): o is Prefix<A, any, any, any> => P.isTagged(o, "Prefix"))
-  const postfixes = options.operators.filter((o): o is Postfix<A, any, any, any> => P.isTagged(o, "Postfix"))
-  const infixes = options.operators.filter((o): o is Infix<A, any, any, any> => P.isTagged(o, "Infix"))
+  const prefixes = options.operators.filter((operator): operator is Prefix<A, any, any, any> =>
+    Predicate.isTagged(operator, "Prefix")
+  )
+  const postfixes = options.operators.filter((operator): operator is Postfix<A, any, any, any> =>
+    Predicate.isTagged(operator, "Postfix")
+  )
+  const infixes = options.operators.filter((operator): operator is Infix<A, any, any, any> =>
+    Predicate.isTagged(operator, "Infix")
+  )
   const operators = [...prefixes, ...postfixes, ...infixes]
-  const parsers = [options.operand, ...operators.map((o) => o.parser)]
+  const parsers = [options.operand, ...operators.map((operator) => operator.parser)]
   // Builds the step from the operand's and the operators' steps, in that
   // order: their own steps when interpreted, compiled ones when compiled
   const build = (steps: ReadonlyArray<Step>) => {
@@ -180,8 +186,8 @@ export const make = <A, E, R, I extends Input, const Ops extends ReadonlyArray<O
     const failures = new TiedFailures()
     const tryOps = (state: State<any>, ops: ReadonlyArray<Step>, mustConsume: boolean): number => {
       const start = state.pos
-      for (let i = 0; i < ops.length; i++) {
-        const out = arrayAt(ops, i)(state)
+      for (let index = 0; index < ops.length; index++) {
+        const out = arrayAt(ops, index)(state)
         if (out !== Fail) {
           // A prefix or postfix operator matching nothing would apply forever
           if (mustConsume && state.pos === start) {
@@ -189,7 +195,7 @@ export const make = <A, E, R, I extends Input, const Ops extends ReadonlyArray<O
             return -2
           }
           matched = out
-          return i
+          return index
         }
         if (state.mode !== "Backtrack") return -2
         state.rewind(start)
@@ -201,10 +207,10 @@ export const make = <A, E, R, I extends Input, const Ops extends ReadonlyArray<O
     const expr = (state: State<any>, minPower: number): A | Fail => {
       let lhs: A | Fail
       failures.clear()
-      const p = tryOps(state, prefixSteps, true)
-      if (p === -2) return Fail
-      if (p >= 0) {
-        const op = arrayAt(prefixes, p)
+      const tryOpsValue = tryOps(state, prefixSteps, true)
+      if (tryOpsValue === -2) return Fail
+      if (tryOpsValue >= 0) {
+        const op = arrayAt(prefixes, tryOpsValue)
         const opOut = matched
         const operandValue = expr(state, op.precedence * 2)
         if (operandValue === Fail) return Fail
@@ -231,10 +237,10 @@ export const make = <A, E, R, I extends Input, const Ops extends ReadonlyArray<O
       while (true) {
         const start = state.pos
         failures.clear()
-        const q = tryOps(state, postfixSteps, true)
-        if (q === -2) return Fail
-        if (q >= 0) {
-          const op = arrayAt(postfixes, q)
+        const quotient = tryOps(state, postfixSteps, true)
+        if (quotient === -2) return Fail
+        if (quotient >= 0) {
+          const op = arrayAt(postfixes, quotient)
           if (op.precedence * 2 < minPower) {
             state.rewind(start)
             break
@@ -243,13 +249,13 @@ export const make = <A, E, R, I extends Input, const Ops extends ReadonlyArray<O
           continue
         }
         // The infix attempts are folded on top of the postfix ones
-        const i = tryOps(state, infixSteps, false)
-        if (i === -2) return Fail
-        if (i < 0) {
+        const index = tryOps(state, infixSteps, false)
+        if (index === -2) return Fail
+        if (index < 0) {
           failures.hint(state)
           break
         }
-        const op = arrayAt(infixes, i)
+        const op = arrayAt(infixes, index)
         const leftPower = op.precedence * 2
         if (leftPower < minPower) {
           state.rewind(start)
@@ -264,7 +270,7 @@ export const make = <A, E, R, I extends Input, const Ops extends ReadonlyArray<O
     }
     return (state: State<any>) => expr(state, 0)
   }
-  return described(build(parsers.map((p) => p.step)), "expression", {
+  return described(build(parsers.map((parser) => parser.step)), "expression", {
     _tag: "Combinator",
     parsers,
     build,

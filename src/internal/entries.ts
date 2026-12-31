@@ -4,7 +4,7 @@
  * repetition of pairs with `Object.fromEntries` (see `Parser.fromEntries`).
  */
 
-import * as P from "effect/Predicate"
+import * as Predicate from "effect/Predicate"
 
 type FromEntries = <K extends PropertyKey, V>(entries: Iterable<readonly [K, V]>) => { [P in K]: V }
 
@@ -23,30 +23,31 @@ const objectPrototype = Object.prototype
  * The check costs about 16 ns per key (13% of `json-fast.ts` on records),
  * but nothing cheaper tells whether `Object.prototype` has changed.
  */
-export const isPlainKey = (key: unknown): key is string => P.isString(key) && !Object.hasOwn(objectPrototype, key)
+export const isPlainKey = (key: unknown): key is string =>
+  Predicate.isString(key) && !Object.hasOwn(objectPrototype, key)
 
-const define = (o: object, key: unknown, value: unknown): void => {
+const define = (options: object, key: unknown, value: unknown): void => {
   // SAFETY: `Object.defineProperty` converts any key to a property key
   // (ToPropertyKey), as `Object.fromEntries` does; its `PropertyKey`
   // parameter type is narrower than what it accepts
-  Object.defineProperty(o, key as PropertyKey, { value, writable: true, enumerable: true, configurable: true })
+  Object.defineProperty(options, key as PropertyKey, { value, writable: true, enumerable: true, configurable: true })
 }
 
 /**
- * Adds an entry whose key is not plain to `o`, given the entries already
+ * Adds an entry whose key is not plain to `options`, given the entries already
  * deferred. Keys that are objects may run code when converted to property
  * keys, which `Object.fromEntries` only does once every entry is parsed:
  * from the first such key on, entries are deferred to {@link flushEntries}.
  * Returns the deferred entries, if any.
  */
 export const addEntry = (
-  o: object,
+  options: object,
   deferred: Array<unknown> | undefined,
   key: unknown,
   value: unknown
 ): Array<unknown> | undefined => {
-  if (deferred === undefined && !P.isObjectOrArray(key) && !P.isFunction(key)) {
-    define(o, key, value)
+  if (deferred === undefined && !Predicate.isObjectOrArray(key) && !Predicate.isFunction(key)) {
+    define(options, key, value)
     return undefined
   }
   if (deferred === undefined) deferred = []
@@ -54,7 +55,7 @@ export const addEntry = (
   return deferred
 }
 
-/** Adds the deferred entries of {@link addEntry} to `o`, in order. */
-export const flushEntries = (o: object, deferred: ReadonlyArray<unknown>): void => {
-  for (let i = 0; i < deferred.length; i += 2) define(o, deferred[i], deferred[i + 1])
+/** Adds the deferred entries of {@link addEntry} to `options`, in order. */
+export const flushEntries = (options: object, deferred: ReadonlyArray<unknown>): void => {
+  for (let index = 0; index < deferred.length; index += 2) define(options, deferred[index], deferred[index + 1])
 }

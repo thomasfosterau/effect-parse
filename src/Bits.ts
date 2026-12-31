@@ -40,17 +40,17 @@ export interface BitInput extends ReadonlyArray<never> {
   readonly [BitInputBrand]: true
 }
 
-const scale = (f: Failure, factor: number): Failure =>
+const scale = (failure: Failure, factor: number): Failure =>
   new Failure(
-    factor < 1 ? Math.floor(f.offset * factor) : f.offset * factor,
-    f.kind,
-    f.expected,
-    f.context,
-    f.hasCause,
-    f.cause,
-    f.message,
-    factor < 1 ? Math.ceil(f.needed * factor) : f.needed * factor,
-    f.contextFrames.map(({ label, start }) => ({ label, start: Math.floor(start * factor) }))
+    factor < 1 ? Math.floor(failure.offset * factor) : failure.offset * factor,
+    failure.kind,
+    failure.expected,
+    failure.context,
+    failure.hasCause,
+    failure.cause,
+    failure.message,
+    factor < 1 ? Math.ceil(failure.needed * factor) : failure.needed * factor,
+    failure.contextFrames.map(({ label, start }) => ({ label, start: Math.floor(start * factor) }))
   )
 
 /**
@@ -63,29 +63,29 @@ const inUnits = <A>(state: State<any>, factor: number, step: (state: State<any>)
   state.deepest = undefined
   state.pos = factor > 1 ? state.pos * factor : Math.ceil(state.pos * factor)
   state.end = end * factor
-  const a = step(state)
+  const stepResult = step(state)
   state.end = end
   const inner = state.deepest
   state.deepest = deepest
-  if (a === Fail) {
+  if (stepResult === Fail) {
     state.pos = factor > 1 ? Math.floor(state.pos / factor) : state.pos / factor
-    const f = state.failure
-    state.failure = scale(f, 1 / factor)
+    const failure = state.failure
+    state.failure = scale(failure, 1 / factor)
     // A committed failure keeps only the failures recorded after the commit
     // (see `Parser.cut`), so none from before these units
     if (state.mode === "Cut") state.deepest = undefined
     if (inner !== undefined) {
-      const d = inner === f ? state.failure : scale(inner, 1 / factor)
-      if (state.deepest === undefined || d.offset >= state.deepest.offset) state.deepest = d
+      const stateFailure = inner === failure ? state.failure : scale(inner, 1 / factor)
+      if (state.deepest === undefined || stateFailure.offset >= state.deepest.offset) state.deepest = stateFailure
     }
     return Fail
   }
   state.pos = factor > 1 ? Math.ceil(state.pos / factor) : state.pos / factor
   if (inner !== undefined) {
-    const d = scale(inner, 1 / factor)
-    if (deepest === undefined || d.offset >= deepest.offset) state.deepest = d
+    const failure = scale(inner, 1 / factor)
+    if (deepest === undefined || failure.offset >= deepest.offset) state.deepest = failure
   }
-  return a
+  return stepResult
 }
 
 /**
@@ -121,11 +121,12 @@ const readBits = (state: State<any>, count: number): number => {
   // As many bits as the current byte holds at once, not one at a time
   while (left > 0) {
     const avail = 8 - (pos & 7)
-    const n = left < avail ? left : avail
+    const currentLeft = left < avail ? left : avail
     // Multiplying, not shifting: the value can have up to 53 bits
-    value = value * (1 << n) + ((byteAt(input, pos >>> 3) >>> (avail - n)) & ((1 << n) - 1))
-    pos += n
-    left -= n
+    value =
+      value * (1 << currentLeft) + ((byteAt(input, pos >>> 3) >>> (avail - currentLeft)) & ((1 << currentLeft) - 1))
+    pos += currentLeft
+    left -= currentLeft
   }
   state.pos = pos
   return value
@@ -168,9 +169,9 @@ export const takeBig = (count: number): Parser<bigint, never, never, BitInput> =
     let value = 0n
     let remaining = count
     while (remaining > 0) {
-      const n = Math.min(remaining, 32)
-      value = (value << BigInt(n)) | BigInt(readBits(state, n))
-      remaining -= n
+      const smallest = Math.min(remaining, 32)
+      value = (value << BigInt(smallest)) | BigInt(readBits(state, smallest))
+      remaining -= smallest
     }
     return value
   }, "takeBig")

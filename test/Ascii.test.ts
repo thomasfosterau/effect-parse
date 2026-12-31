@@ -4,14 +4,17 @@ import { describe, expect, it } from "@effect/vitest"
 import { Ascii, Parser, Token } from "../src/index.js"
 import { expectFailure, expectSuccess, peek } from "./utils.js"
 
-const partial = <A, E>(p: Parser.Parser<A, E, never, any>, input: any) => {
-  const r = Parser.parsePartial(p, input)
-  return Result.isSuccess(r) ? r.success : { _tag: "Error", offset: r.failure.offset }
+const partial = <A, E>(parser: Parser.Parser<A, E, never, any>, input: any) => {
+  const result = Parser.parsePartial(parser, input)
+  return Result.isSuccess(result) ? result.success : { _tag: "Error", offset: result.failure.offset }
 }
-const incomplete = (n?: number) => ({ _tag: "Incomplete", needed: n === undefined ? Option.none() : Option.some(n) })
+const incomplete = (count?: number) => ({
+  _tag: "Incomplete",
+  needed: count === undefined ? Option.none() : Option.some(count)
+})
 const done = <A>(value: A, offset: number) => ({ _tag: "Done", value, offset })
 
-const encode = (s: string) => new TextEncoder().encode(s)
+const encode = (text: string) => new TextEncoder().encode(text)
 
 describe("Ascii", () => {
   it("predicates", () => {

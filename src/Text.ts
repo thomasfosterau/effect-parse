@@ -36,7 +36,7 @@
  *
  * @since 0.1.0
  */
-import * as P from "effect/Predicate"
+import * as Predicate from "effect/Predicate"
 import type { Encoding } from "./Encoding.js"
 import * as Encodings from "./Encoding.js"
 import type { State } from "./Input.js"
@@ -67,23 +67,24 @@ import type { StringTokenSet } from "./Token.js"
  */
 export type CharPredicate = (char: string | number) => boolean
 
-const toCodePoint = (c: string | number): number => (P.isNumber(c) ? c : (c.codePointAt(0) ?? -1))
+const toCodePoint = (current: string | number): number =>
+  Predicate.isNumber(current) ? current : (current.codePointAt(0) ?? -1)
 
 const makePredicate = (name: string, re: RegExp): CharPredicate => {
   // Results for the Basic Multilingual Plane are cached: a table lookup is
   // much faster than a regular expression test.
   let ascii: Uint8Array | undefined
   let bmp: Uint8Array | undefined
-  return codePointPredicate(name, (c: string | number): boolean => {
-    const x = toCodePoint(c)
-    if (x < 0) return false
+  return codePointPredicate(name, (current: string | number): boolean => {
+    const codePoint = toCodePoint(current)
+    if (codePoint < 0) return false
     let table: Uint8Array
-    if (x < 128) table = ascii ??= new Uint8Array(128)
-    else if (x < 0x10000) table = bmp ??= new Uint8Array(0x10000)
-    else return re.test(String.fromCodePoint(x))
-    let v = table[x]
-    if (v === 0) table[x] = v = re.test(String.fromCharCode(x)) ? 2 : 1
-    return v === 2
+    if (codePoint < 128) table = ascii ??= new Uint8Array(128)
+    else if (codePoint < 0x10000) table = bmp ??= new Uint8Array(0x10000)
+    else return re.test(String.fromCodePoint(codePoint))
+    let tableEntry = table[codePoint]
+    if (tableEntry === 0) table[codePoint] = tableEntry = re.test(String.fromCharCode(codePoint)) ? 2 : 1
+    return tableEntry === 2
   })
 }
 
@@ -356,24 +357,26 @@ export interface TextParsers<I extends string | Uint8Array> {
   ) => Parser.Parser<string, E | E2, R | R2, I>
 }
 
-const normalize = (r: Range | undefined): [number, number] => {
-  const { max, min } = bounds(r)
+const normalize = (range: Range | undefined): [number, number] => {
+  const { max, min } = bounds(range)
   return [min, max]
 }
 
-const isAsciiDigit = /*#__PURE__*/ codePointPredicate("isAsciiDigit", (c: number): boolean => c >= 48 && c <= 57, [
-  [48, 57]
-])
+const isAsciiDigit = /*#__PURE__*/ codePointPredicate(
+  "isAsciiDigit",
+  (code: number): boolean => code >= 48 && code <= 57,
+  [[48, 57]]
+)
 const isAsciiHexDigit = /*#__PURE__*/ codePointPredicate(
   "isAsciiHexDigit",
-  (c: number): boolean => (c >= 48 && c <= 57) || (c >= 65 && c <= 70) || (c >= 97 && c <= 102),
+  (code: number): boolean => (code >= 48 && code <= 57) || (code >= 65 && code <= 70) || (code >= 97 && code <= 102),
   [
     [48, 57],
     [65, 70],
     [97, 102]
   ]
 )
-const isLineBreak = (c: number): boolean => c === 10 || c === 13
+const isLineBreak = (code: number): boolean => code === 10 || code === 13
 
 const expectedAny = ["any character"]
 const expectedLineEnding = ["line ending"]
@@ -417,7 +420,7 @@ export const make = <I extends string | Uint8Array>(encoding: Encoding<I>): Text
 
   const takeWhileText = (
     test: (cp: number) => boolean,
-    r: Range | undefined,
+    range: Range | undefined,
     negate: boolean,
     name: string,
     expected: ReadonlyArray<string>,
@@ -425,7 +428,7 @@ export const make = <I extends string | Uint8Array>(encoding: Encoding<I>): Text
     hint: boolean,
     set: unknown = test
   ): Parser.Parser<string, never, never, I> => {
-    const [min, max] = normalize(r)
+    const [min, max] = normalize(range)
     const key = new Key()
     /** Ends a scan entered at `start` that passed `count` characters, up to `offset`. */
     const finish = (
@@ -504,7 +507,7 @@ export const make = <I extends string | Uint8Array>(encoding: Encoding<I>): Text
     const node: Node = { _tag: "Literal", literal: lit, caseless: false, encoding: enc }
     if (len === 1) {
       // Single unit literals (punctuation, mostly) are compared directly
-      const unit = P.isString(encoded) ? encoded.charCodeAt(0) : encoded[0]
+      const unit = Predicate.isString(encoded) ? encoded.charCodeAt(0) : encoded[0]
       return Parser.described<L, never, never, I>(
         (state: State<any>) => {
           const pos = state.pos
@@ -525,9 +528,9 @@ export const make = <I extends string | Uint8Array>(encoding: Encoding<I>): Text
     return Parser.described<L, never, never, I>(
       (state: State<any>) => {
         if (state.inputKind === 1) state.encoding = enc
-        const r = matchLiteral(state, encoded, false)
-        if (r === -1) return backtrack(state, "Literal", expected)
-        if (r === -2) {
+        const matchLiteralValue = matchLiteral(state, encoded, false)
+        if (matchLiteralValue === -1) return backtrack(state, "Literal", expected)
+        if (matchLiteralValue === -2) {
           if (state.partial) return state.incomplete(len - (state.end - state.pos), expected)
           return backtrack(state, "Literal", expected)
         }
@@ -540,19 +543,19 @@ export const make = <I extends string | Uint8Array>(encoding: Encoding<I>): Text
   }
 
   const caseless = (lit: string): Parser.Parser<string, never, never, I> => {
-    const folded = Array.from(lit, (c) => internal.fold(internal.firstCodePoint(c)))
+    const folded = Array.from(lit, (character) => internal.fold(internal.firstCodePoint(character)))
     const expected = [`${JSON.stringify(lit)} (case insensitive)`]
     return Parser.described<string, never, never, I>(
       (state: State<any>) => {
         if (state.inputKind === 1) state.encoding = enc
         const start = state.pos
         let pos = start
-        for (let i = 0; i < folded.length; i++) {
+        for (let index = 0; index < folded.length; index++) {
           const cp = internal.next(enc, state, pos)
           if (cp === internal.End || cp === internal.Truncated) {
             return state.partial ? state.incomplete(1, expected) : backtrack(state, "Literal", expected)
           }
-          if (cp < 0 || internal.fold(cp) !== folded[i]) {
+          if (cp < 0 || internal.fold(cp) !== folded[index]) {
             state.syntax?.read(pos + Math.max(internal.width, 1))
             return backtrack(state, "Literal", expected)
           }
@@ -567,18 +570,18 @@ export const make = <I extends string | Uint8Array>(encoding: Encoding<I>): Text
   }
 
   const oneOfImpl = (set: StringTokenSet, negate: boolean): Parser.Parser<string, never, never, I> => {
-    const m = compile(set, "string")
-    const test = m.code
-    const expected = [negate ? `anything but ${m.description}` : m.description]
+    const matcher = compile(set, "string")
+    const test = matcher.code
+    const expected = [negate ? `anything but ${matcher.description}` : matcher.description]
     const kind: ErrorKind = negate ? "NoneOf" : "OneOf"
     return Parser.described<string, never, never, I>(
       (state: State<any>) => {
         if (state.inputKind === 1) state.encoding = enc
         const cp = internal.next(enc, state)
         if (cp < 0) return internal.failAt(state, cp, kind, expected)
-        const w = internal.width
+        const width = internal.width
         if (test(cp) === negate) return state.backtrack(kind, expected)
-        state.pos += w
+        state.pos += width
         return internal.charOf(cp)
       },
       expected[0],
@@ -608,8 +611,8 @@ export const make = <I extends string | Uint8Array>(encoding: Encoding<I>): Text
     )
   }
 
-  const takeUntil = (lit: string, r?: Range): Parser.Parser<string, never, never, I> => {
-    const [min, max] = normalize(r)
+  const takeUntil = (lit: string, range?: Range): Parser.Parser<string, never, never, I> => {
+    const [min, max] = normalize(range)
     const needle = enc.encode(lit)
     const unit = enc.unit
     const expected = [JSON.stringify(lit)]
@@ -805,13 +808,22 @@ export const make = <I extends string | Uint8Array>(encoding: Encoding<I>): Text
     noneOf: (set) => oneOfImpl(set, true),
     bom,
     take,
-    takeWhile: (set, r) => {
-      const m = compile(set, "string")
-      return takeWhileText(m.code, r, false, "takeWhile", [m.description], "TakeWhile", false, set)
+    takeWhile: (set, range) => {
+      const matcher = compile(set, "string")
+      return takeWhileText(matcher.code, range, false, "takeWhile", [matcher.description], "TakeWhile", false, set)
     },
-    takeTill: (set, r) => {
-      const m = compile(set, "string")
-      return takeWhileText(m.code, r, true, "takeTill", [`anything but ${m.description}`], "TakeWhile", false, set)
+    takeTill: (set, range) => {
+      const matcher = compile(set, "string")
+      return takeWhileText(
+        matcher.code,
+        range,
+        true,
+        "takeTill",
+        [`anything but ${matcher.description}`],
+        "TakeWhile",
+        false,
+        set
+      )
     },
     takeUntil,
     rest,
@@ -833,17 +845,17 @@ export const make = <I extends string | Uint8Array>(encoding: Encoding<I>): Text
     lineEnding: Parser.alt(newline, crlf).pipe(Parser.expected("line ending")),
     tillLineEnding,
     decUint: asciiDigits.pipe(
-      Parser.mapOrFail((s) => safeInteger(Number(s)), overflow),
+      Parser.mapOrFail((text) => safeInteger(Number(text)), overflow),
       Parser.named("decUint")
     ),
     decInt: signed.pipe(
-      Parser.mapOrFail((s) => safeInteger(Number(s)), overflow),
+      Parser.mapOrFail((text) => safeInteger(Number(text)), overflow),
       Parser.named("decInt")
     ),
-    decBigUint: asciiDigits.pipe(Parser.map((s) => BigInt(s))),
-    decBigInt: signed.pipe(Parser.map((s) => BigInt(s.startsWith("+") ? s.slice(1) : s))),
+    decBigUint: asciiDigits.pipe(Parser.map((text) => BigInt(text))),
+    decBigInt: signed.pipe(Parser.map((text) => BigInt(text.startsWith("+") ? text.slice(1) : text))),
     hexUint: hexDigits.pipe(
-      Parser.mapOrFail((s) => safeInteger(parseInt(s, 16)), overflow),
+      Parser.mapOrFail((text) => safeInteger(parseInt(text, 16)), overflow),
       Parser.named("hexUint")
     ),
     float: floatText.pipe(Parser.map(toFloat), Parser.named("float")),
