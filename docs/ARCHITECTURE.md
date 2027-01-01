@@ -84,20 +84,20 @@ The lints read the nodes, as the model leaves out what they need. `NullableRepea
 
 <!-- library-table -->
 
-Node 26.15.1, AMD EPYC 9V45 96-Core Processor:
+Node 26.15.1, AMD EPYC 7763 64-Core Processor:
 
 | Parser                              | 1 KB            | 60 KB           | 600 KB         |
 | ----------------------------------- | --------------- | --------------- | -------------- |
-| `JSON.parse`                        | 3.07 µs         | 0.110 ms        | 1.02 ms        |
-| effect-parse `json-fast.ts`, JIT    | 6.34 µs (2.1×)  | 0.226 ms (2.0×) | 2.18 ms (2.1×) |
-| effect-parse `json.ts`, JIT         | 8.43 µs (2.7×)  | 0.317 ms (2.9×) | 3.13 ms (3.1×) |
-| Chevrotain 13.6.0                   | 21.0 µs (6.9×)  | 0.768 ms (7.0×) | 11.6 ms (11×)  |
-| Peggy 5.1.1                         | 45.2 µs (15×)   | 2.42 ms (22×)   | 25.3 ms (25×)  |
-| effect-parse `json.ts`, interpreted | 45.6 µs (15×)   | 1.81 ms (16×)   | 18.3 ms (18×)  |
-| Parsimmon 1.18.1                    | 0.126 ms (41×)  | 5.26 ms (48×)   | 52.7 ms (52×)  |
-| Parjs 1.3.9                         | 0.226 ms (74×)  | 8.99 ms (81×)   | 105 ms (102×)  |
-| Ohm 17.5.0                          | 1.77 ms (577×)  | 103 ms (931×)   | 1.08 s (1054×) |
-| Arcsecond 5.0.0                     | 8.03 ms (2619×) | —               | —              |
+| `JSON.parse`                        | 5.03 µs         | 0.188 ms        | 1.81 ms        |
+| effect-parse `json-fast.ts`, JIT    | 12.6 µs (2.5×)  | 0.504 ms (2.7×) | 4.96 ms (2.7×) |
+| effect-parse `json.ts`, JIT         | 14.9 µs (3.0×)  | 0.593 ms (3.2×) | 5.90 ms (3.3×) |
+| Chevrotain 13.6.0                   | 33.4 µs (6.6×)  | 1.31 ms (7.0×)  | 18.2 ms (10×)  |
+| Peggy 5.1.1                         | 75.0 µs (15×)   | 3.49 ms (19×)   | 38.7 ms (21×)  |
+| effect-parse `json.ts`, interpreted | 78.5 µs (16×)   | 3.15 ms (17×)   | 31.5 ms (17×)  |
+| Parsimmon 1.18.1                    | 0.205 ms (41×)  | 8.37 ms (44×)   | 84.5 ms (47×)  |
+| Parjs 1.3.9                         | 0.398 ms (79×)  | 15.8 ms (84×)   | 180 ms (100×)  |
+| Ohm 17.5.0                          | 3.06 ms (609×)  | 155 ms (824×)   | 1.59 s (881×)  |
+| Arcsecond 5.0.0                     | 14.5 ms (2888×) | —               | —              |
 
 <!-- /library-table -->
 
